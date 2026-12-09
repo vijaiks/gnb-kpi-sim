@@ -1,0 +1,975 @@
+{
+  "schema_version": "2.0",
+  "scenario_id": "scenario-1",
+  "description": "3 gNBs x 50 NR cells (150 cells), 1-minute ROP, statistical engine, 3GPP TS 28.552 counters per managed object, 24-hour persona-based traffic with weekly pattern, events and labelled faults.",
+  "run": {
+    "start_time": "2026-01-05T00:00:00",
+    "timezone": "America/Los_Angeles",
+    "duration_days": 90,
+    "rop_seconds": 60,
+    "time_mode": "accelerated",
+    "speed_factor": 1440,
+    "seed": 42
+  },
+  "engine": {
+    "type": "statistical",
+    "noise": {
+      "type": "lognormal",
+      "sigma": 0.08
+    },
+    "interference_coupling": 0.25,
+    "consistency_checks": true
+  },
+  "output": {
+    "encoding": "json",
+    "kafka": {
+      "bootstrap_servers": "ran-kafka-kafka-bootstrap.data.svc:9092",
+      "topics": {
+        "pm": "ran.pm.v1",
+        "event": "ran.event.v1",
+        "topology": "ran.topology.v1",
+        "action": "rapp.action.v1",
+        "core_pm": "core.pm.v1"
+      },
+      "key": "meas_obj_ldn"
+    },
+    "redis": {
+      "url": "redis://redis-master.data.svc:6379/0",
+      "latest_kpi_key": "pm:latest:{meas_obj_ldn}",
+      "control_channel": "sim:control"
+    }
+  },
+  "carriers": {
+    "n78_100": {
+      "band": "n78",
+      "duplex": "TDD",
+      "bandwidth_mhz": 100,
+      "scs_khz": 30,
+      "max_prb": 273,
+      "tdd_pattern": "DDDSU",
+      "max_layers_dl": 4,
+      "max_layers_ul": 2,
+      "max_mod_dl": "256QAM",
+      "power_model_w": {
+        "idle": 300,
+        "max": 1000,
+        "sleep": 60
+      }
+    },
+    "n28_20": {
+      "band": "n28",
+      "duplex": "FDD",
+      "bandwidth_mhz": 20,
+      "scs_khz": 15,
+      "max_prb": 106,
+      "max_layers_dl": 2,
+      "max_layers_ul": 1,
+      "max_mod_dl": "256QAM",
+      "power_model_w": {
+        "idle": 150,
+        "max": 400,
+        "sleep": 30
+      }
+    }
+  },
+  "personas": {
+    "business": {
+      "diurnal_profile": [
+        0.1,
+        0.06,
+        0.05,
+        0.05,
+        0.05,
+        0.08,
+        0.2,
+        0.5,
+        0.85,
+        0.95,
+        1.0,
+        0.95,
+        0.9,
+        0.95,
+        1.0,
+        0.95,
+        0.85,
+        0.6,
+        0.35,
+        0.25,
+        0.2,
+        0.18,
+        0.15,
+        0.12
+      ],
+      "weekend_factor": 0.35,
+      "peak_active_ues": 300,
+      "dl_mbps_per_active_ue": 2.0,
+      "ul_dl_ratio": 0.2,
+      "service_mix": {
+        "video": 0.45,
+        "web": 0.3,
+        "vonr": 0.1,
+        "gaming": 0.05,
+        "iot": 0.1
+      },
+      "mobility": "low",
+      "sinr_db": {
+        "mean": 14,
+        "std": 6
+      }
+    },
+    "residential": {
+      "diurnal_profile": [
+        0.25,
+        0.15,
+        0.1,
+        0.08,
+        0.08,
+        0.1,
+        0.2,
+        0.35,
+        0.45,
+        0.45,
+        0.45,
+        0.5,
+        0.55,
+        0.5,
+        0.5,
+        0.55,
+        0.65,
+        0.75,
+        0.85,
+        0.95,
+        1.0,
+        0.95,
+        0.7,
+        0.45
+      ],
+      "weekend_factor": 1.15,
+      "peak_active_ues": 250,
+      "dl_mbps_per_active_ue": 3.0,
+      "ul_dl_ratio": 0.12,
+      "service_mix": {
+        "video": 0.6,
+        "web": 0.2,
+        "vonr": 0.08,
+        "gaming": 0.1,
+        "iot": 0.02
+      },
+      "mobility": "low",
+      "sinr_db": {
+        "mean": 12,
+        "std": 7
+      }
+    },
+    "transport_hub": {
+      "diurnal_profile": [
+        0.1,
+        0.05,
+        0.04,
+        0.04,
+        0.08,
+        0.25,
+        0.6,
+        0.95,
+        1.0,
+        0.7,
+        0.55,
+        0.55,
+        0.6,
+        0.55,
+        0.55,
+        0.6,
+        0.8,
+        1.0,
+        0.95,
+        0.7,
+        0.5,
+        0.4,
+        0.3,
+        0.18
+      ],
+      "weekend_factor": 0.6,
+      "peak_active_ues": 400,
+      "dl_mbps_per_active_ue": 1.5,
+      "ul_dl_ratio": 0.15,
+      "service_mix": {
+        "video": 0.4,
+        "web": 0.35,
+        "vonr": 0.15,
+        "gaming": 0.05,
+        "iot": 0.05
+      },
+      "mobility": "high",
+      "sinr_db": {
+        "mean": 10,
+        "std": 7
+      }
+    },
+    "stadium": {
+      "diurnal_profile": [
+        0.05,
+        0.04,
+        0.03,
+        0.03,
+        0.03,
+        0.04,
+        0.06,
+        0.1,
+        0.12,
+        0.12,
+        0.12,
+        0.12,
+        0.12,
+        0.12,
+        0.12,
+        0.12,
+        0.12,
+        0.12,
+        0.12,
+        0.12,
+        0.1,
+        0.08,
+        0.06,
+        0.05
+      ],
+      "weekend_factor": 1.0,
+      "peak_active_ues": 2500,
+      "dl_mbps_per_active_ue": 0.8,
+      "ul_dl_ratio": 0.35,
+      "service_mix": {
+        "video": 0.35,
+        "web": 0.3,
+        "vonr": 0.1,
+        "gaming": 0.05,
+        "iot": 0.2
+      },
+      "mobility": "low",
+      "sinr_db": {
+        "mean": 8,
+        "std": 6
+      }
+    },
+    "rural": {
+      "diurnal_profile": [
+        0.2,
+        0.12,
+        0.1,
+        0.1,
+        0.1,
+        0.15,
+        0.3,
+        0.5,
+        0.6,
+        0.65,
+        0.7,
+        0.7,
+        0.7,
+        0.7,
+        0.7,
+        0.7,
+        0.75,
+        0.8,
+        0.85,
+        0.85,
+        0.8,
+        0.65,
+        0.45,
+        0.3
+      ],
+      "weekend_factor": 1.0,
+      "peak_active_ues": 60,
+      "dl_mbps_per_active_ue": 2.5,
+      "ul_dl_ratio": 0.15,
+      "service_mix": {
+        "video": 0.5,
+        "web": 0.3,
+        "vonr": 0.1,
+        "gaming": 0.05,
+        "iot": 0.05
+      },
+      "mobility": "medium",
+      "sinr_db": {
+        "mean": 6,
+        "std": 8
+      }
+    }
+  },
+  "gnbs": [
+    {
+      "gnb_id": 1001,
+      "name": "gNB-Downtown",
+      "cell_groups": [
+        {
+          "group_id": "dt-business",
+          "count": 30,
+          "persona": "business",
+          "carrier": "n78_100"
+        },
+        {
+          "group_id": "dt-station",
+          "count": 12,
+          "persona": "transport_hub",
+          "carrier": "n78_100"
+        },
+        {
+          "group_id": "dt-stadium",
+          "count": 8,
+          "persona": "stadium",
+          "carrier": "n78_100"
+        }
+      ]
+    },
+    {
+      "gnb_id": 1002,
+      "name": "gNB-Suburb",
+      "cell_groups": [
+        {
+          "group_id": "sb-residential",
+          "count": 35,
+          "persona": "residential",
+          "carrier": "n78_100"
+        },
+        {
+          "group_id": "sb-coverage",
+          "count": 10,
+          "persona": "residential",
+          "carrier": "n28_20"
+        },
+        {
+          "group_id": "sb-business",
+          "count": 5,
+          "persona": "business",
+          "carrier": "n78_100"
+        }
+      ]
+    },
+    {
+      "gnb_id": 1003,
+      "name": "gNB-Highway-Rural",
+      "cell_groups": [
+        {
+          "group_id": "rr-rural",
+          "count": 30,
+          "persona": "rural",
+          "carrier": "n28_20"
+        },
+        {
+          "group_id": "rr-highway",
+          "count": 10,
+          "persona": "transport_hub",
+          "carrier": "n78_100"
+        },
+        {
+          "group_id": "rr-village",
+          "count": 10,
+          "persona": "residential",
+          "carrier": "n28_20"
+        }
+      ]
+    }
+  ],
+  "cell_naming": {
+    "cell_id_format": "gnb{gnb_id}-c{index:03d}",
+    "pci_assignment": "auto"
+  },
+  "neighbours": {
+    "mode": "auto",
+    "same_group_max": 6,
+    "cross_group_max": 2,
+    "cross_gnb": false
+  },
+  "calendar": {
+    "holidays": [
+      "2026-01-19",
+      "2026-02-16"
+    ],
+    "holiday_treated_as": "weekend"
+  },
+  "events": [
+    {
+      "event_id": "stadium-match",
+      "type": "crowd",
+      "target": {
+        "group_id": "dt-stadium"
+      },
+      "recurrence": {
+        "weekday": "SAT",
+        "start": "18:00",
+        "end": "22:00"
+      },
+      "load_multiplier": 6.0,
+      "ramp_minutes": 45
+    },
+    {
+      "event_id": "neighbour-spillover",
+      "type": "spillover",
+      "description": "When a cell is in outage, its neighbours absorb this share of its offered load.",
+      "absorb_share": 0.7
+    }
+  ],
+  "faults": {
+    "enabled": true,
+    "publish_labels": true,
+    "random": {
+      "cell_outage": {
+        "rate_per_cell_per_day": 0.002,
+        "duration_min": [
+          10,
+          180
+        ]
+      },
+      "sleeping_cell": {
+        "rate_per_cell_per_day": 0.002,
+        "duration_min": [
+          60,
+          720
+        ]
+      },
+      "interference_spike": {
+        "rate_per_cell_per_day": 0.01,
+        "duration_min": [
+          5,
+          60
+        ],
+        "sinr_drop_db": [
+          4,
+          10
+        ]
+      },
+      "transport_bottleneck": {
+        "rate_per_gnb_per_day": 0.01,
+        "duration_min": [
+          15,
+          120
+        ],
+        "capacity_cap_pct": [
+          30,
+          60
+        ]
+      },
+      "gradual_degradation": {
+        "rate_per_cell_per_day": 0.001,
+        "duration_min": [
+          1440,
+          4320
+        ],
+        "sinr_drift_db_per_day": 1.5
+      }
+    },
+    "scheduled": [
+      {
+        "fault_id": "f-001",
+        "type": "cell_outage",
+        "cell_id": "gnb1002-c017",
+        "start": "2026-01-15T02:00:00",
+        "duration_min": 90
+      },
+      {
+        "fault_id": "f-002",
+        "type": "transport_bottleneck",
+        "gnb_id": 1001,
+        "start": "2026-01-22T08:00:00",
+        "duration_min": 60,
+        "capacity_cap_pct": 40
+      }
+    ]
+  },
+  "pm": {
+    "spec": {
+      "measurements": "3GPP TS 28.552 (Rel-18)",
+      "kpis": "3GPP TS 28.554 (Rel-19)"
+    },
+    "granularity_sec": 60,
+    "rollups_sec": [
+      900,
+      3600
+    ],
+    "dn_format": {
+      "NRCellDU": "ManagedElement=gnb{gnb_id},GNBDUFunction=1,NRCellDU={index}",
+      "NRCellCU": "ManagedElement=gnb{gnb_id},GNBCUCPFunction=1,NRCellCU={index}",
+      "GNBCUUPFunction": "ManagedElement=gnb{gnb_id},GNBCUUPFunction=1",
+      "PEE": "ManagedElement=gnb{gnb_id}"
+    },
+    "phase_v1_ran": {
+      "NRCellDU": [
+        {
+          "name": "RRU.PrbUsedDl",
+          "clause": "5.1.1.2",
+          "unit": "PRBs (mean)"
+        },
+        {
+          "name": "RRU.PrbUsedUl",
+          "clause": "5.1.1.2",
+          "unit": "PRBs (mean)"
+        },
+        {
+          "name": "RRU.PrbAvailDl",
+          "clause": "5.1.1.2",
+          "unit": "PRBs"
+        },
+        {
+          "name": "RRU.PrbAvailUl",
+          "clause": "5.1.1.2",
+          "unit": "PRBs"
+        },
+        {
+          "name": "RRU.PrbTotDl",
+          "clause": "5.1.1.2",
+          "unit": "%"
+        },
+        {
+          "name": "RRU.PrbTotUl",
+          "clause": "5.1.1.2",
+          "unit": "%"
+        },
+        {
+          "name": "RRU.PrbTotDlDist",
+          "clause": "5.1.1.2",
+          "unit": "count per bin",
+          "bins": "10 bins of PRB usage %",
+          "verify_name": true
+        },
+        {
+          "name": "DRB.UEThpDl",
+          "clause": "5.1.1.3",
+          "unit": "kbit/s",
+          "subcounters": [
+            "QOS"
+          ]
+        },
+        {
+          "name": "DRB.UEThpUl",
+          "clause": "5.1.1.3",
+          "unit": "kbit/s",
+          "subcounters": [
+            "QOS"
+          ]
+        },
+        {
+          "name": "DRB.MeanActiveUeDl",
+          "clause": "5.1.1.23",
+          "unit": "UEs",
+          "verify_name": true
+        },
+        {
+          "name": "DRB.MaxActiveUeDl",
+          "clause": "5.1.1.23",
+          "unit": "UEs",
+          "verify_name": true
+        },
+        {
+          "name": "DRB.MeanActiveUeUl",
+          "clause": "5.1.1.23",
+          "unit": "UEs",
+          "verify_name": true
+        },
+        {
+          "name": "DRB.MaxActiveUeUl",
+          "clause": "5.1.1.23",
+          "unit": "UEs",
+          "verify_name": true
+        },
+        {
+          "name": "DRB.RlcSduDelayDl",
+          "clause": "5.1.1.1",
+          "unit": "0.1 ms"
+        },
+        {
+          "name": "DRB.AirIfDelayDl",
+          "clause": "5.1.1.1",
+          "unit": "0.1 ms",
+          "verify_name": true
+        },
+        {
+          "name": "TB.TotNbrDl",
+          "clause": "5.1.1.7",
+          "unit": "TBs"
+        },
+        {
+          "name": "TB.ErrTotalNbrDl",
+          "clause": "5.1.1.7",
+          "unit": "TBs"
+        },
+        {
+          "name": "TB.ResidualErrNbrDl",
+          "clause": "5.1.1.7",
+          "unit": "TBs"
+        },
+        {
+          "name": "TB.TotNbrUl",
+          "clause": "5.1.1.7",
+          "unit": "TBs"
+        },
+        {
+          "name": "TB.ErrTotalNbrUl",
+          "clause": "5.1.1.7",
+          "unit": "TBs"
+        },
+        {
+          "name": "TB.ResidualErrNbrUl",
+          "clause": "5.1.1.7",
+          "unit": "TBs"
+        },
+        {
+          "name": "CARR.WBCQIDist",
+          "clause": "5.1.1.11",
+          "unit": "count per bin",
+          "bins": "CQI 0..15"
+        },
+        {
+          "name": "CARR.PDSCHMCSDist",
+          "clause": "5.1.1.12",
+          "unit": "count per bin",
+          "bins": "MCS 0..27 (256QAM table)"
+        },
+        {
+          "name": "CARR.PUSCHMCSDist",
+          "clause": "5.1.1.12",
+          "unit": "count per bin",
+          "bins": "MCS 0..27"
+        },
+        {
+          "name": "RACH.PreambleDedCell",
+          "clause": "5.1.1.20",
+          "unit": "preambles"
+        },
+        {
+          "name": "RACH.PreambleACell",
+          "clause": "5.1.1.20",
+          "unit": "preambles"
+        },
+        {
+          "name": "RACH.PreambleBCell",
+          "clause": "5.1.1.20",
+          "unit": "preambles"
+        },
+        {
+          "name": "CellUnavailableTime",
+          "clause": "5.1.4.1",
+          "unit": "s",
+          "verify_name": true
+        }
+      ],
+      "NRCellCU": [
+        {
+          "name": "RRC.ConnMean",
+          "clause": "5.1.1.4",
+          "unit": "connections"
+        },
+        {
+          "name": "RRC.ConnMax",
+          "clause": "5.1.1.4",
+          "unit": "connections"
+        },
+        {
+          "name": "RRC.ConnEstabAtt",
+          "clause": "5.1.1.15",
+          "unit": "attempts",
+          "subcounters": [
+            "Cause"
+          ]
+        },
+        {
+          "name": "RRC.ConnEstabSucc",
+          "clause": "5.1.1.15",
+          "unit": "successes",
+          "subcounters": [
+            "Cause"
+          ]
+        },
+        {
+          "name": "UECNTX.ConnEstabAtt",
+          "clause": "5.1.1.16",
+          "unit": "attempts",
+          "verify_name": true
+        },
+        {
+          "name": "UECNTX.ConnEstabSucc",
+          "clause": "5.1.1.16",
+          "unit": "successes",
+          "verify_name": true
+        },
+        {
+          "name": "DRB.EstabAtt",
+          "clause": "5.1.1.10",
+          "unit": "DRBs",
+          "subcounters": [
+            "5QI"
+          ]
+        },
+        {
+          "name": "DRB.EstabSucc",
+          "clause": "5.1.1.10",
+          "unit": "DRBs",
+          "subcounters": [
+            "5QI"
+          ]
+        },
+        {
+          "name": "DRB.RelActNbr",
+          "clause": "5.1.1.10",
+          "unit": "DRBs",
+          "subcounters": [
+            "5QI"
+          ]
+        },
+        {
+          "name": "DRB.SessionTime",
+          "clause": "5.1.1.10",
+          "unit": "s",
+          "subcounters": [
+            "5QI"
+          ]
+        },
+        {
+          "name": "RRC.ReEstabAtt",
+          "clause": "5.1.1.17",
+          "unit": "attempts",
+          "verify_name": true
+        },
+        {
+          "name": "RRC.ReEstabSuccWithUeContext",
+          "clause": "5.1.1.17",
+          "unit": "successes",
+          "verify_name": true
+        },
+        {
+          "name": "RRC.ReEstabSuccWithoutUeContext",
+          "clause": "5.1.1.17",
+          "unit": "successes",
+          "verify_name": true
+        },
+        {
+          "name": "MM.HoExeIntraReq",
+          "clause": "5.1.1.6",
+          "unit": "handovers"
+        },
+        {
+          "name": "MM.HoExeIntraSucc",
+          "clause": "5.1.1.6",
+          "unit": "handovers"
+        },
+        {
+          "name": "MM.HoExeInterReq",
+          "clause": "5.1.1.6",
+          "unit": "handovers"
+        },
+        {
+          "name": "MM.HoExeInterSucc",
+          "clause": "5.1.1.6",
+          "unit": "handovers"
+        }
+      ],
+      "GNBCUUPFunction": [
+        {
+          "name": "DRB.PdcpSduVolumeDL",
+          "clause": "5.1.3.6",
+          "unit": "Mbit"
+        },
+        {
+          "name": "DRB.PdcpSduVolumeUL",
+          "clause": "5.1.3.6",
+          "unit": "Mbit"
+        },
+        {
+          "name": "DRB.PdcpSduDelayDl",
+          "clause": "5.1.3.3",
+          "unit": "0.1 ms",
+          "verify_name": true
+        }
+      ],
+      "PEE": [
+        {
+          "name": "PEE.AvgPower",
+          "clause": "5.1.1.19",
+          "unit": "W"
+        },
+        {
+          "name": "PEE.MinPower",
+          "clause": "5.1.1.19",
+          "unit": "W"
+        },
+        {
+          "name": "PEE.MaxPower",
+          "clause": "5.1.1.19",
+          "unit": "W"
+        },
+        {
+          "name": "PEE.Energy",
+          "clause": "5.1.1.19",
+          "unit": "kWh"
+        }
+      ]
+    },
+    "derived_kpis_clickhouse": [
+      {
+        "kpi": "Total DRB accessibility",
+        "clause": "28.554 6.2.7",
+        "formula": "RRC.ConnEstabSucc/RRC.ConnEstabAtt * UECNTX.ConnEstabSucc/UECNTX.ConnEstabAtt * DRB.EstabSucc/DRB.EstabAtt * 100"
+      },
+      {
+        "kpi": "DL RAN UE throughput (NRCellDU)",
+        "clause": "28.554 6.3.6.3.1",
+        "formula": "DRB.UEThpDl"
+      },
+      {
+        "kpi": "UL RAN UE throughput (NRCellDU)",
+        "clause": "28.554 6.3.6.4.1",
+        "formula": "DRB.UEThpUl"
+      },
+      {
+        "kpi": "DL delay in gNB-DU (NRCellDU)",
+        "clause": "28.554 6.3.1.3.1",
+        "formula": "DRB.RlcSduDelayDl (+ DRB.AirIfDelayDl for air interface)"
+      },
+      {
+        "kpi": "Integrated DL delay in RAN (approximation)",
+        "clause": "28.554 6.3.1.2",
+        "formula": "DRB.PdcpSduDelayDl + DRB.RlcSduDelayDl + DRB.AirIfDelayDl"
+      },
+      {
+        "kpi": "High load ratio (PRB distribution)",
+        "clause": "28.554 6.4.10",
+        "formula": "share of RRU.PrbTotDlDist samples above the high-load bin"
+      },
+      {
+        "kpi": "DRB retainability",
+        "clause": "28.554 6.5.2",
+        "formula": "DRB.RelActNbr / DRB.SessionTime (abnormal releases per active time)"
+      },
+      {
+        "kpi": "NG-RAN handover success rate",
+        "clause": "28.554 6.6.1",
+        "formula": "(MM.HoExeIntraSucc + MM.HoExeInterSucc) / (MM.HoExeIntraReq + MM.HoExeInterReq) * 100"
+      },
+      {
+        "kpi": "NG-RAN data energy efficiency",
+        "clause": "28.554 6.7.1",
+        "formula": "(DRB.PdcpSduVolumeDL + DRB.PdcpSduVolumeUL) / PEE.Energy"
+      },
+      {
+        "kpi": "Cell availability",
+        "clause": "28.554 6.11.1",
+        "formula": "(1 - CellUnavailableTime / granularity) * 100"
+      },
+      {
+        "kpi": "DL residual BLER (operator KPI)",
+        "clause": "from 28.552 5.1.1.7",
+        "formula": "TB.ResidualErrNbrDl / TB.TotNbrDl * 100"
+      },
+      {
+        "kpi": "DL initial BLER (operator KPI)",
+        "clause": "from 28.552 5.1.1.7",
+        "formula": "TB.ErrTotalNbrDl / TB.TotNbrDl * 100"
+      }
+    ],
+    "vendor_ext": [
+      {
+        "name": "VS.SinrAvgDb",
+        "object": "NRCellDU",
+        "unit": "dB",
+        "note": "simulator internal; not a 28.552 cell counter"
+      },
+      {
+        "name": "VS.UEThpDlP5",
+        "object": "NRCellDU",
+        "unit": "kbit/s",
+        "note": "cell-edge throughput, operator KPI"
+      }
+    ],
+    "phase_v2_core": {
+      "enabled": false,
+      "note": "Single AMF, SMF and UPF; names to be verified against 28.552 clauses 5.2 to 5.4 before enabling.",
+      "AMF": [
+        {
+          "name": "RM.RegisteredSubNbrMean",
+          "clause": "5.2.1",
+          "unit": "subscribers",
+          "verify_name": true
+        },
+        {
+          "name": "RM.RegisteredSubNbrMax",
+          "clause": "5.2.1",
+          "unit": "subscribers",
+          "verify_name": true
+        },
+        {
+          "name": "RM.RegInitReq",
+          "clause": "5.2.2",
+          "unit": "requests",
+          "verify_name": true
+        },
+        {
+          "name": "RM.RegInitSucc",
+          "clause": "5.2.2",
+          "unit": "successes",
+          "verify_name": true
+        }
+      ],
+      "SMF": [
+        {
+          "name": "SM.PduSessionCreationReq",
+          "clause": "5.3.1",
+          "unit": "requests",
+          "subcounters": [
+            "SNSSAI"
+          ],
+          "verify_name": true
+        },
+        {
+          "name": "SM.PduSessionCreationSucc",
+          "clause": "5.3.1",
+          "unit": "successes",
+          "subcounters": [
+            "SNSSAI"
+          ],
+          "verify_name": true
+        },
+        {
+          "name": "SM.SessionNbrMean",
+          "clause": "5.3.1",
+          "unit": "sessions",
+          "subcounters": [
+            "SNSSAI"
+          ],
+          "verify_name": true
+        },
+        {
+          "name": "SM.SessionNbrMax",
+          "clause": "5.3.1",
+          "unit": "sessions",
+          "subcounters": [
+            "SNSSAI"
+          ],
+          "verify_name": true
+        }
+      ],
+      "UPF": [
+        {
+          "name": "GTP.InDataOctN3UPF",
+          "clause": "5.4.1",
+          "unit": "octets",
+          "verify_name": true
+        },
+        {
+          "name": "GTP.OutDataOctN3UPF",
+          "clause": "5.4.1",
+          "unit": "octets",
+          "verify_name": true
+        },
+        {
+          "name": "GTP.InDataPktN3UPF",
+          "clause": "5.4.1",
+          "unit": "packets",
+          "verify_name": true
+        },
+        {
+          "name": "GTP.OutDataPktN3UPF",
+          "clause": "5.4.1",
+          "unit": "packets",
+          "verify_name": true
+        }
+      ]
+    }
+  }
+}

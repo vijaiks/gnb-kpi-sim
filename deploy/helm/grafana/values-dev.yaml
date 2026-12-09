@@ -1,0 +1,53 @@
+# Values for the grafana-community chart (oci://ghcr.io/grafana-community/helm-charts/grafana).
+# Chart version, image tag and plugin version are pinned in deploy/versions.env and passed by the Makefile.
+
+# Admin credentials come from a Secret created by `make up-dev` (never stored in values).
+admin:
+  existingSecret: grafana-admin
+  userKey: admin-user
+  passwordKey: admin-password
+
+# The datasource password is read from the ClickHouse Secret copied into this namespace.
+envValueFrom:
+  CH_PASSWORD:
+    secretKeyRef:
+      name: clickhouse-auth
+      key: password
+
+datasources:
+  datasources.yaml:
+    apiVersion: 1
+    datasources:
+      - name: ClickHouse
+        uid: clickhouse
+        type: grafana-clickhouse-datasource
+        isDefault: true
+        editable: false
+        jsonData:
+          host: clickhouse.data.svc.cluster.local
+          port: 9000
+          protocol: native
+          secure: false
+          username: default
+          defaultDatabase: default
+        secureJsonData:
+          password: $CH_PASSWORD
+
+# Stay inside the obs namespace: Role/RoleBinding instead of ClusterRole/ClusterRoleBinding.
+rbac:
+  namespaced: true
+
+# Dev profile: provisioned config only, nothing to persist.
+persistence:
+  enabled: false
+
+testFramework:
+  enabled: false
+
+resources:
+  requests:
+    cpu: 100m
+    memory: 128Mi
+  limits:
+    cpu: 500m
+    memory: 512Mi

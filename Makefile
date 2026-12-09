@@ -1,0 +1,85 @@
+# gnb-kpi-sim developer targets. Pinned versions live in deploy/versions.env.
+include deploy/versions.env
+
+SHELL := /bin/bash
+.SHELLFLAGS := -euo pipefail -c
+
+EXPECTED_CONTEXT ?= kind-dev
+CH_NS            ?= data
+OBS_NS           ?= obs
+CH_RELEASE       := clickhouse
+GRAFANA_RELEASE  := grafana
+PYTHON           ?= python3
+VENV             := .venv
+
+KUBECTL := kubectl --context $(EXPECTED_CONTEXT)
+HELM    := helm --kube-context $(EXPECTED_CONTEXT)
+
+CH_ARGS := $(CH_RELEASE) deploy/helm/clickhouse \
+	--namespace $(CH_NS) \
+	-f deploy/helm/clickhouse/values-dev.yaml \
+	--set image.repository=$(CLICKHOUSE_IMAGE) \
+	--set image.tag=$(CLICKHOUSE_IMAGE_TAG)
+
+GRAFANA_ARGS := $(GRAFANA_RELEASE) $(GRAFANA_CHART) \
+	--version $(GRAFANA_CHART_VERSION) \
+	--namespace $(OBS_NS) \
+	-f deploy/helm/grafana/values-dev.yaml \
+	--set image.tag=$(GRAFANA_IMAGE_TAG) \
+	--set 'plugins[0]=grafana-clickhouse-datasource@$(CLICKHOUSE_DATASOURCE_PLUGIN_VERSION)'
+
+.PHONY: help install lint format test versions check-context template up-dev migrate verify-dev \
+	grafana-port-forward down docker-build
+
+help: ## List targets
+	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-22s %s\n", $$1, $$2}'
+
+install: ## Create .venv and install the package with dev extras
+	$(PYTHON) -m venv $(VENV)
+	$(VENV)/bin/pip install -e ".[dev]"
+
+lint: ## ruff check + format check
+	ruff check . && ruff format --check .
+
+format: ## Apply ruff fixes and formatting
+	ruff check --fix . && ruff format .
+
+test: ## Run pytest
+	pytest -q
+
+versions: ## Print pinned versions
+	@grep -E '^[A-Z_]+=' deploy/versions.env
+
+check-context: ## Fail unless kubectl's current context is EXPECTED_CONTEXT
+	@current="$$(kubectl config current-context)"; \
+	if [ "$$current" != "$(EXPECTED_CONTEXT)" ]; then \
+		echo "current context is '$$current', expected '$(EXPECTED_CONTEXT)'"; exit 1; \
+	fi; echo "context OK: $$current"
+
+template: ## Render both releases locally (no cluster changes)
+	$(HELM) template $(CH_ARGS)
+	$(HELM) template $(GRAFANA_ARGS)
+
+up-dev: check-context ## Install ClickHouse (ns data) and Grafana (ns obs); idempotent
+	deploy/scripts/ensure-secrets.sh $(EXPECTED_CONTEXT) $(CH_NS) $(OBS_NS)
+	$(HELM) upgrade --install $(CH_ARGS) --wait --timeout 5m
+	$(HELM) upgrade --install $(GRAFANA_ARGS) --wait --timeout 5m
+
+migrate: check-context ## Apply clickhouse/migrations/*.sql; already-applied files are skipped
+	$(KUBECTL) -n $(CH_NS) wait --for=condition=Ready pod/$(CH_RELEASE)-0 --timeout=120s
+	deploy/scripts/migrate.sh $(EXPECTED_CONTEXT) $(CH_NS) $(CH_RELEASE)-0
+
+verify-dev: check-context ## Prove Grafana can query ClickHouse (read-only)
+	deploy/scripts/verify-dev.sh $(EXPECTED_CONTEXT) $(OBS_NS) $(GRAFANA_RELEASE)
+
+grafana-port-forward: check-context ## Open Grafana on http://localhost:3000
+	@echo "user: admin  password: kubectl --context $(EXPECTED_CONTEXT) -n $(OBS_NS) get secret grafana-admin -o jsonpath='{.data.admin-password}' | base64 -d"
+	$(KUBECTL) -n $(OBS_NS) port-forward svc/$(GRAFANA_RELEASE) 3000:80
+
+down: check-context ## Uninstall both releases and delete the data and obs namespaces (incl. PVCs, Secrets)
+	-$(HELM) uninstall $(GRAFANA_RELEASE) --namespace $(OBS_NS) --wait
+	-$(HELM) uninstall $(CH_RELEASE) --namespace $(CH_NS) --wait
+	$(KUBECTL) delete namespace $(OBS_NS) $(CH_NS) --ignore-not-found --wait
+
+docker-build: ## Build the simulator image locally
+	docker build -f sim/Dockerfile --build-arg PYTHON_IMAGE_TAG=$(PYTHON_IMAGE_TAG) -t gnb-kpi-sim:dev .

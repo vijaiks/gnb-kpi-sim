@@ -1,0 +1,45 @@
+{
+  "begin_time": "2026-01-05T08:00:00-08:00",
+  "end_time": "2026-01-05T08:01:00-08:00",
+  "granularity_sec": 60,
+  "run_id": "scn1-r001",
+  "seed": 42,
+  "gnb_id": 1001,
+  "meas_obj_class": "NRCellDU",
+  "meas_obj_ldn": "ManagedElement=gnb1001,GNBDUFunction=1,NRCellDU=17",
+  "cell_id": "gnb1001-c017",
+  "persona": "business",
+  "suspect": false,
+  "measurements": {
+    "RRU.PrbUsedDl": 131.0,
+    "RRU.PrbAvailDl": 273,
+    "RRU.PrbTotDl": 48.0,
+    "DRB.UEThpDl": 38500,
+    "DRB.UEThpDl.QOS.9": 36200,
+    "TB.TotNbrDl": 52000,
+    "TB.ErrTotalNbrDl": 4700,
+    "TB.ResidualErrNbrDl": 40,
+    "CARR.WBCQIDist": [
+      0,
+      2,
+      5,
+      9,
+      20,
+      41,
+      77,
+      130,
+      190,
+      260,
+      300,
+      280,
+      210,
+      140,
+      70,
+      25
+    ]
+  },
+  "vendor_ext": {
+    "VS.SinrAvgDb": 13.4
+  },
+  "active_faults": []
+}

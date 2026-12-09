@@ -1,0 +1,12 @@
+# Dev profile on kind-dev: kind's default "standard" StorageClass, small footprint.
+persistence:
+  storageClass: standard
+  size: 5Gi
+
+resources:
+  requests:
+    cpu: 250m
+    memory: 512Mi
+  limits:
+    cpu: "1"
+    memory: 2Gi
