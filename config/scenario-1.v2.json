@@ -333,21 +333,21 @@
           "count": 30,
           "persona": "business",
           "carrier": "n78_100",
-          "load_scale": 1.0
+          "load_scale": 0.92
         },
         {
           "group_id": "dt-station",
           "count": 12,
           "persona": "transport_hub",
           "carrier": "n78_100",
-          "load_scale": 0.7
+          "load_scale": 0.52
         },
         {
           "group_id": "dt-stadium",
           "count": 8,
           "persona": "stadium",
           "carrier": "n78_100",
-          "load_scale": 1.0
+          "load_scale": 0.87
         }
       ]
     },
@@ -360,21 +360,21 @@
           "count": 35,
           "persona": "residential",
           "carrier": "n78_100",
-          "load_scale": 0.75
+          "load_scale": 0.55
         },
         {
           "group_id": "sb-coverage",
           "count": 10,
           "persona": "residential",
           "carrier": "n28_20",
-          "load_scale": 0.15
+          "load_scale": 0.14
         },
         {
           "group_id": "sb-business",
           "count": 5,
           "persona": "business",
           "carrier": "n78_100",
-          "load_scale": 1.0
+          "load_scale": 0.92
         }
       ]
     },
@@ -387,21 +387,21 @@
           "count": 30,
           "persona": "rural",
           "carrier": "n28_20",
-          "load_scale": 0.45
+          "load_scale": 0.3
         },
         {
           "group_id": "rr-highway",
           "count": 10,
           "persona": "transport_hub",
           "carrier": "n78_100",
-          "load_scale": 0.7
+          "load_scale": 0.53
         },
         {
           "group_id": "rr-village",
           "count": 10,
           "persona": "residential",
           "carrier": "n28_20",
-          "load_scale": 0.15
+          "load_scale": 0.13
         }
       ]
     }
