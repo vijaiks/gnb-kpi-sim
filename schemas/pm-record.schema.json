@@ -1,0 +1,107 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "ran.pm.v1",
+  "title": "3GPP-style PM record: one managed object instance, one granularity period",
+  "type": "object",
+  "required": [
+    "begin_time",
+    "end_time",
+    "granularity_sec",
+    "run_id",
+    "seed",
+    "gnb_id",
+    "meas_obj_class",
+    "meas_obj_ldn",
+    "measurements"
+  ],
+  "properties": {
+    "begin_time": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "end_time": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "granularity_sec": {
+      "type": "integer",
+      "enum": [
+        60,
+        900,
+        3600
+      ]
+    },
+    "run_id": {
+      "type": "string"
+    },
+    "seed": {
+      "type": "integer"
+    },
+    "gnb_id": {
+      "type": "integer"
+    },
+    "meas_obj_class": {
+      "enum": [
+        "NRCellDU",
+        "NRCellCU",
+        "GNBCUUPFunction",
+        "PEE"
+      ]
+    },
+    "meas_obj_ldn": {
+      "type": "string",
+      "description": "3GPP-style DN, e.g. ManagedElement=gnb1001,GNBDUFunction=1,NRCellDU=17"
+    },
+    "cell_id": {
+      "type": "string",
+      "description": "Simulator cell ID, present for cell objects"
+    },
+    "persona": {
+      "enum": [
+        "business",
+        "residential",
+        "transport_hub",
+        "stadium",
+        "rural"
+      ]
+    },
+    "suspect": {
+      "type": "boolean",
+      "description": "True when the period is incomplete (3GPP suspect flag idea)"
+    },
+    "measurements": {
+      "type": "object",
+      "description": "Key = 28.552 measurement name, optionally with subcounter (e.g. DRB.UEThpDl.QOS.9). Value = number, or array of bin counts for distributions.",
+      "patternProperties": {
+        "^[A-Z][A-Za-z0-9]*(\\.[A-Za-z0-9.\\-_]+)?$": {
+          "oneOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "array",
+              "items": {
+                "type": "integer",
+                "minimum": 0
+              }
+            }
+          ]
+        }
+      },
+      "additionalProperties": false
+    },
+    "vendor_ext": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "number"
+      }
+    },
+    "active_faults": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    }
+  },
+  "additionalProperties": false
+}

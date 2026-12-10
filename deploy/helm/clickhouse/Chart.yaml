@@ -1,0 +1,7 @@
+apiVersion: v2
+name: clickhouse
+description: Minimal single-node ClickHouse for gnb-kpi-sim (official clickhouse/clickhouse-server image, no Bitnami)
+type: application
+version: 0.1.0
+# appVersion is informational; the image tag comes from deploy/versions.env via --set image.tag
+appVersion: "26.8"

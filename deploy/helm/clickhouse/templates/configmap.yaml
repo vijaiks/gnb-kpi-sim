@@ -1,0 +1,18 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "clickhouse.fullname" . }}-config
+  labels:
+    {{- include "clickhouse.labels" . | nindent 4 }}
+data:
+  zz-gnb-kpi-sim.xml: |
+    <clickhouse>
+      <logger>
+        <level>{{ .Values.server.logLevel }}</level>
+        <console>1</console>
+      </logger>
+      <listen_host>0.0.0.0</listen_host>
+      <http_port>{{ .Values.service.httpPort }}</http_port>
+      <tcp_port>{{ .Values.service.nativePort }}</tcp_port>
+      <max_server_memory_usage_to_ram_ratio>{{ .Values.server.maxServerMemoryUsageToRamRatio }}</max_server_memory_usage_to_ram_ratio>
+    </clickhouse>

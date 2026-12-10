@@ -1,0 +1,48 @@
+#!/usr/bin/env bash
+# Create the data/obs namespaces and the dev Secrets if they do not exist yet. Safe to re-run:
+# existing Secrets are left unchanged. Passwords are random and only ever stored in the cluster.
+# Usage: ensure-secrets.sh <kube-context> <clickhouse-namespace> <grafana-namespace>
+set -euo pipefail
+
+CONTEXT="$1"
+CH_NS="$2"
+OBS_NS="$3"
+K=(kubectl --context "$CONTEXT")
+
+rand() { python3 -c 'import secrets; print(secrets.token_urlsafe(24))'; }
+
+for ns in "$CH_NS" "$OBS_NS"; do
+  "${K[@]}" create namespace "$ns" --dry-run=client -o yaml | "${K[@]}" apply -f - >/dev/null
+done
+
+has_secret() { "${K[@]}" -n "$1" get secret "$2" >/dev/null 2>&1; }
+
+# Secret values are piped as a manifest on stdin, so they never appear in process arguments.
+apply_secret() {
+  local ns="$1" name="$2"
+  shift 2
+  {
+    printf 'apiVersion: v1\nkind: Secret\nmetadata:\n  name: %s\n  namespace: %s\n' "$name" "$ns"
+    printf 'type: Opaque\nstringData:\n'
+    while [ $# -gt 0 ]; do printf '  %s: "%s"\n' "$1" "$2"; shift 2; done
+  } | "${K[@]}" apply -f - >/dev/null
+}
+
+if has_secret "$CH_NS" clickhouse-auth; then
+  echo "keep   $CH_NS/clickhouse-auth"
+else
+  apply_secret "$CH_NS" clickhouse-auth password "$(rand)"
+  echo "create $CH_NS/clickhouse-auth"
+fi
+
+# Grafana's datasource needs the same ClickHouse password in its own namespace: always re-sync it.
+CH_PASS="$("${K[@]}" -n "$CH_NS" get secret clickhouse-auth -o jsonpath='{.data.password}' | base64 -d)"
+apply_secret "$OBS_NS" clickhouse-auth password "$CH_PASS"
+echo "sync   $OBS_NS/clickhouse-auth"
+
+if has_secret "$OBS_NS" grafana-admin; then
+  echo "keep   $OBS_NS/grafana-admin"
+else
+  apply_secret "$OBS_NS" grafana-admin admin-user admin admin-password "$(rand)"
+  echo "create $OBS_NS/grafana-admin"
+fi

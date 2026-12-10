@@ -1,0 +1,44 @@
+# Defaults for the minimal ClickHouse chart. Environment overrides: values-dev.yaml.
+# image.tag has no default on purpose: pass it from deploy/versions.env (make up-dev does this).
+image:
+  repository: clickhouse/clickhouse-server
+  tag: ""
+  pullPolicy: IfNotPresent
+
+# Password is never stored in values: it is read from an existing Secret.
+auth:
+  user: default
+  existingSecret: clickhouse-auth
+  passwordKey: password
+
+service:
+  type: ClusterIP
+  httpPort: 8123
+  nativePort: 9000
+
+persistence:
+  storageClass: ""
+  size: 5Gi
+
+resources:
+  requests:
+    cpu: 250m
+    memory: 512Mi
+  limits:
+    cpu: "1"
+    memory: 2Gi
+
+readinessProbe:
+  initialDelaySeconds: 5
+  periodSeconds: 5
+  failureThreshold: 12
+
+livenessProbe:
+  initialDelaySeconds: 30
+  periodSeconds: 15
+  failureThreshold: 4
+
+# Server settings rendered into config.d/zz-gnb-kpi-sim.xml
+server:
+  logLevel: warning
+  maxServerMemoryUsageToRamRatio: 0.8
