@@ -15,13 +15,17 @@ fi
 kubectl --context "$CONTEXT" -n "$NS" exec -i clickhouse-0 -- \
   sh -c 'exec clickhouse-client --user "$CLICKHOUSE_USER" --password "$CLICKHOUSE_PASSWORD" "$@"' _ \
   --param_run="$RUN_ID" <<'SQL'
+-- Never alias anything as a real column name (e.g. run_id): ClickHouse would use the alias in
+-- WHERE and the filter would silently match every run.
 SELECT
-    {run:String} AS run_id,
+    {run:String} AS checked_run,
     count() AS rows,
     uniqExact(meas_obj_ldn) AS objects,
     uniqExact(begin_time) AS rops,
     objects * rops AS expected_rows,
-    rows = expected_rows AS complete,
+    uniqExact(meas_obj_ldn, begin_time) AS unique_keys,
+    -- groupBitXor cancels identical duplicate rows, so completeness also requires unique keys
+    rows = expected_rows AND unique_keys = rows AS complete,
     min(begin_time) AS first_rop,
     max(begin_time) AS last_rop,
     groupBitXor(cityHash64(*)) AS checksum
