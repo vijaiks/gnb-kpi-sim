@@ -7,7 +7,9 @@
 - Scenario 1 (3 gNBs x 50 cells): `config/scenario-1.v2.json`
 - PM record contract: `schemas/pm-record.schema.json`
 
-Status: Phase 0 (skeleton).
+Status: Phase 1 (simulator MVP): 150 cells, NRCellDU + NRCellCU records at 1-minute
+granularity, backfill into ClickHouse `pm_1m`, Grafana PRB dashboard. Modelling assumptions:
+[`sim/engine/ASSUMPTIONS.md`](sim/engine/ASSUMPTIONS.md).
 
 ## Quickstart
 
@@ -22,6 +24,13 @@ make migrate       # apply clickhouse/migrations (re-runnable)
 make verify-dev    # Grafana queries the ClickHouse smoke_test table
 make grafana-port-forward   # http://localhost:3000
 make down          # remove both releases and namespaces
+
+# Simulator (Phase 1)
+make backfill-dev DAYS=7 RUN_ID=scn1-dev   # build + kind-load image, run the backfill Job (ns sim)
+make pm-check RUN_ID=scn1-dev              # rows, completeness, checksum
+make backfill-local DAYS=1 RUN_ID=local    # same, but run on this machine via port-forward
+uv run python -m sim.run --config config/scenario-1.v2.json --days 1 --run-id t --output none
+make dashboards                            # re-ship dashboards/grafana/*.json to Grafana
 
 # Simulator image (no registry: loaded straight into the kind cluster "dev")
 make docker-build  # gnb-kpi-sim:dev

@@ -8,7 +8,11 @@ The simulator generates 3GPP TS 28.552 counters from a 24-hour traffic model; Cl
 - Work **one phase at a time** (see docs/phase-prompts.md). Do not build ahead of the current phase.
 - **Plan first.** Propose the plan and file list before writing code, and wait for approval.
 - The simulator **only produces** data. Consumers (ClickHouse, rApps, ML) never call into the simulator except through Kafka topics or the control API.
-- Every PM record must validate against `schemas/pm-record.schema.json` before it is written or published.
+- PM records must conform to `schemas/pm-record.schema.json` before they are written or published:
+  every value of every record passes the engine invariant checks (`engine.consistency_checks`),
+  and the full JSON-schema check runs on all records (`--validate all`, used by the tests) or on a
+  sample (`--validate sample`, the default: first ROP plus every 1000th record). A schema failure
+  aborts the run.
 - Use 3GPP TS 28.552 measurement names exactly as listed in `config/scenario-1.v2.json` (`pm.phase_v1_ran`). Never invent new 3GPP-looking names; non-standard values go in `vendor_ext` with a `VS.` prefix.
 - KPIs (TS 28.554 formulas) are computed in ClickHouse views, not in the simulator.
 - Runs must be reproducible: same `run.seed` + same config = identical output.
