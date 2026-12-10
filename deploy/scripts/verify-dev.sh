@@ -27,15 +27,15 @@ for _ in $(seq 1 30); do
   sleep 1
 done
 
-echo "1/3 Grafana health"
+echo "1/4 Grafana health"
 curl -fsS "${BASE}/api/health"
 echo
 
-echo "2/3 ClickHouse datasource health"
+echo "2/4 ClickHouse datasource health"
 "${CURL[@]}" "${BASE}/api/datasources/uid/clickhouse/health"
 echo
 
-echo "3/3 Query default.smoke_test through Grafana"
+echo "3/4 Query default.smoke_test through Grafana"
 QUERY='{
   "from": "now-1h", "to": "now",
   "queries": [{
@@ -60,3 +60,7 @@ if n <= 0:
     sys.exit(f"FAIL: smoke_test returned {n} rows")
 print(f"PASS: Grafana queried ClickHouse, smoke_test has {n} rows")
 PY
+
+echo "4/4 Provisioned dashboard"
+"${CURL[@]}" "${BASE}/api/dashboards/uid/gnb-pm-overview" >/dev/null
+echo "PASS: dashboard gnb-pm-overview is provisioned"

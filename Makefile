@@ -37,7 +37,7 @@ GRAFANA_ARGS := $(GRAFANA_RELEASE) $(GRAFANA_CHART) \
 
 .PHONY: help install lock lint format test versions check-context template up-dev migrate verify-dev \
 	grafana-port-forward down docker-build kind-load ch-port-forward backfill-local pm-check \
-	backfill-dev
+	backfill-dev dashboards
 
 help: ## List targets
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-22s %s\n", $$1, $$2}'
@@ -72,6 +72,7 @@ template: ## Render both releases locally (no cluster changes)
 
 up-dev: check-context ## Install ClickHouse (ns data) and Grafana (ns obs); idempotent
 	deploy/scripts/ensure-secrets.sh $(EXPECTED_CONTEXT) $(CH_NS) $(OBS_NS) $(SIM_NS)
+	$(MAKE) --no-print-directory dashboards
 	$(HELM) upgrade --install $(CH_ARGS) --wait --timeout 5m
 	$(HELM) upgrade --install $(GRAFANA_ARGS) --wait --timeout 5m
 
@@ -115,3 +116,7 @@ backfill-dev: check-context docker-build kind-load ## Build, load and run the ba
 	deploy/scripts/ensure-secrets.sh $(EXPECTED_CONTEXT) $(CH_NS) $(OBS_NS) $(SIM_NS)
 	deploy/scripts/backfill-dev.sh $(EXPECTED_CONTEXT) $(SIM_NS) $(DAYS) $(RUN_ID) $(VALIDATE) \
 		$(SIM_IMAGE_REPO) $(SIM_IMAGE_TAG)
+
+dashboards: check-context ## Ship dashboards/grafana/*.json to Grafana as a ConfigMap (picked up within ~1 min)
+	$(KUBECTL) create configmap grafana-dashboards-gnb-kpi-sim -n $(OBS_NS) \
+		--from-file=dashboards/grafana/ --dry-run=client -o yaml | $(KUBECTL) apply -f -
