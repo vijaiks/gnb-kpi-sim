@@ -17,11 +17,15 @@ dependencies = [
     "jsonschema",
 ]
 
-[project.optional-dependencies]
+# Dev-only tools (PEP 735). `uv sync` installs this group by default; exact versions live in uv.lock.
+[dependency-groups]
 dev = [
     "pytest",
     "ruff",
 ]
+
+[tool.uv]
+required-version = "==0.13.7"  # keep in step with UV_VERSION in deploy/versions.env
 
 [tool.hatch.build.targets.wheel]
 packages = ["sim"]

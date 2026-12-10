@@ -12,8 +12,9 @@ Status: Phase 0 (skeleton).
 ## Quickstart
 
 ```bash
-make install && . .venv/bin/activate
-make lint test
+# Requires uv (https://docs.astral.sh/uv/); it installs Python 3.11 itself if needed
+make install       # uv sync --locked
+make lint test     # uv run ruff / uv run pytest
 
 # Dev cluster (kubectl context must be kind-dev); pinned versions: deploy/versions.env
 make up-dev        # ClickHouse in ns "data", Grafana in ns "obs"

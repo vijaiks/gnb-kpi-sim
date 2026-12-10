@@ -9,8 +9,7 @@ CH_NS            ?= data
 OBS_NS           ?= obs
 CH_RELEASE       := clickhouse
 GRAFANA_RELEASE  := grafana
-PYTHON           ?= python3
-VENV             := .venv
+UV               ?= uv
 
 KUBECTL := kubectl --context $(EXPECTED_CONTEXT)
 HELM    := helm --kube-context $(EXPECTED_CONTEXT)
@@ -28,24 +27,26 @@ GRAFANA_ARGS := $(GRAFANA_RELEASE) $(GRAFANA_CHART) \
 	--set image.tag=$(GRAFANA_IMAGE_TAG) \
 	--set 'plugins[0]=grafana-clickhouse-datasource@$(CLICKHOUSE_DATASOURCE_PLUGIN_VERSION)'
 
-.PHONY: help install lint format test versions check-context template up-dev migrate verify-dev \
+.PHONY: help install lock lint format test versions check-context template up-dev migrate verify-dev \
 	grafana-port-forward down docker-build
 
 help: ## List targets
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-22s %s\n", $$1, $$2}'
 
-install: ## Create .venv and install the package with dev extras
-	$(PYTHON) -m venv $(VENV)
-	$(VENV)/bin/pip install -e ".[dev]"
+install: ## Create .venv (Python from .python-version) and install exactly what uv.lock pins
+	$(UV) sync --locked
+
+lock: ## Re-resolve dependencies and update uv.lock (after editing pyproject.toml)
+	$(UV) lock
 
 lint: ## ruff check + format check
-	ruff check . && ruff format --check .
+	$(UV) run --locked ruff check . && $(UV) run --locked ruff format --check .
 
 format: ## Apply ruff fixes and formatting
-	ruff check --fix . && ruff format .
+	$(UV) run --locked ruff check --fix . && $(UV) run --locked ruff format .
 
 test: ## Run pytest
-	pytest -q
+	$(UV) run --locked pytest -q
 
 versions: ## Print pinned versions
 	@grep -E '^[A-Z_]+=' deploy/versions.env
@@ -82,4 +83,7 @@ down: check-context ## Uninstall both releases and delete the data and obs names
 	$(KUBECTL) delete namespace $(OBS_NS) $(CH_NS) --ignore-not-found --wait
 
 docker-build: ## Build the simulator image locally
-	docker build -f sim/Dockerfile --build-arg PYTHON_IMAGE_TAG=$(PYTHON_IMAGE_TAG) -t gnb-kpi-sim:dev .
+	docker build -f sim/Dockerfile \
+		--build-arg PYTHON_IMAGE_TAG=$(PYTHON_IMAGE_TAG) \
+		--build-arg UV_VERSION=$(UV_VERSION) \
+		-t gnb-kpi-sim:dev .

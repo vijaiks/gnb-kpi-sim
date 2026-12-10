@@ -26,6 +26,7 @@ The simulator generates 3GPP TS 28.552 counters from a 24-hour traffic model; Cl
 ## Tech stack
 
 - Python 3.11+, FastAPI, pydantic v2, NumPy, pandas; pytest; ruff for lint and format
+- uv for environments and dependencies; `uv.lock` pins every Python package (reproducible installs)
 - Kafka (Strimzi, KRaft), Apicurio schema registry, ClickHouse, Redis, MLflow
 - Prometheus, Grafana, Loki, Tempo, OpenTelemetry
 - k3s + Helm; GitHub Actions for CI (local dev cluster today: kind, context `kind-dev`)
@@ -60,11 +61,13 @@ The simulator generates 3GPP TS 28.552 counters from a 24-hour traffic model; Cl
 
 ## Commands
 
-- Install: `python -m venv .venv && . .venv/bin/activate && pip install -e ".[dev]"`
-- Test: `pytest -q`
-- Lint: `ruff check . && ruff format --check .`
+- Install: `uv sync --locked` (or `make install`); Python version from `.python-version` (3.11)
+- Test: `uv run pytest -q` (or `make test`)
+- Lint: `uv run ruff check . && uv run ruff format --check .` (or `make lint`)
+- Add or change a dependency: `uv add <pkg>` / `uv add --dev <pkg>`, then commit `pyproject.toml` and `uv.lock` together.
+  Never use `pip install` in this repo.
 - Dev cluster: `make up-dev`, `make migrate`, `make verify-dev`, `make down` (see `make help`)
-- Run simulator locally (phase 1): `python -m sim.run --config config/scenario-1.v2.json --mode backfill --days 7`
+- Run simulator locally (phase 1): `uv run python -m sim.run --config config/scenario-1.v2.json --mode backfill --days 7`
 
 ## Coding conventions
 
