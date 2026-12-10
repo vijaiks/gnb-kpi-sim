@@ -12,6 +12,9 @@ SIM_IMAGE        ?= gnb-kpi-sim:dev
 CH_RELEASE       := clickhouse
 GRAFANA_RELEASE  := grafana
 UV               ?= uv
+DAYS             ?= 7
+RUN_ID           ?= scn1-dev
+VALIDATE         ?= sample
 
 KUBECTL := kubectl --context $(EXPECTED_CONTEXT)
 HELM    := helm --kube-context $(EXPECTED_CONTEXT)
@@ -30,7 +33,7 @@ GRAFANA_ARGS := $(GRAFANA_RELEASE) $(GRAFANA_CHART) \
 	--set 'plugins[0]=grafana-clickhouse-datasource@$(CLICKHOUSE_DATASOURCE_PLUGIN_VERSION)'
 
 .PHONY: help install lock lint format test versions check-context template up-dev migrate verify-dev \
-	grafana-port-forward down docker-build kind-load
+	grafana-port-forward down docker-build kind-load ch-port-forward backfill-local pm-check
 
 help: ## List targets
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-22s %s\n", $$1, $$2}'
@@ -93,3 +96,13 @@ docker-build: ## Build the simulator image locally
 kind-load: check-context ## Load the simulator image into the kind cluster (no registry)
 	@docker image inspect $(SIM_IMAGE) >/dev/null 2>&1 || { echo "$(SIM_IMAGE) not found: run make docker-build"; exit 1; }
 	kind load docker-image $(SIM_IMAGE) --name $(KIND_CLUSTER)
+
+ch-port-forward: check-context ## Expose ClickHouse HTTP on localhost:8123 (foreground)
+	@echo "password: kubectl --context $(EXPECTED_CONTEXT) -n $(CH_NS) get secret clickhouse-auth -o jsonpath='{.data.password}' | base64 -d"
+	$(KUBECTL) -n $(CH_NS) port-forward svc/$(CH_RELEASE) 8123:8123
+
+backfill-local: check-context ## Run the backfill on this machine via port-forward (DAYS, RUN_ID, VALIDATE)
+	deploy/scripts/backfill-local.sh $(EXPECTED_CONTEXT) $(CH_NS) $(DAYS) $(RUN_ID) $(VALIDATE)
+
+pm-check: check-context ## Row count, completeness and checksum of one run in pm_1m (RUN_ID)
+	deploy/scripts/pm-check.sh $(EXPECTED_CONTEXT) $(CH_NS) $(RUN_ID)
