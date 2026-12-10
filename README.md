@@ -22,4 +22,8 @@ make migrate       # apply clickhouse/migrations (re-runnable)
 make verify-dev    # Grafana queries the ClickHouse smoke_test table
 make grafana-port-forward   # http://localhost:3000
 make down          # remove both releases and namespaces
+
+# Simulator image (no registry: loaded straight into the kind cluster "dev")
+make docker-build  # gnb-kpi-sim:dev
+make kind-load     # kind load docker-image gnb-kpi-sim:dev --name dev
 ```

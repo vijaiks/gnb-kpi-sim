@@ -7,6 +7,8 @@ SHELL := /bin/bash
 EXPECTED_CONTEXT ?= kind-dev
 CH_NS            ?= data
 OBS_NS           ?= obs
+KIND_CLUSTER     ?= dev
+SIM_IMAGE        ?= gnb-kpi-sim:dev
 CH_RELEASE       := clickhouse
 GRAFANA_RELEASE  := grafana
 UV               ?= uv
@@ -28,7 +30,7 @@ GRAFANA_ARGS := $(GRAFANA_RELEASE) $(GRAFANA_CHART) \
 	--set 'plugins[0]=grafana-clickhouse-datasource@$(CLICKHOUSE_DATASOURCE_PLUGIN_VERSION)'
 
 .PHONY: help install lock lint format test versions check-context template up-dev migrate verify-dev \
-	grafana-port-forward down docker-build
+	grafana-port-forward down docker-build kind-load
 
 help: ## List targets
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-22s %s\n", $$1, $$2}'
@@ -86,4 +88,8 @@ docker-build: ## Build the simulator image locally
 	docker build -f sim/Dockerfile \
 		--build-arg PYTHON_IMAGE_TAG=$(PYTHON_IMAGE_TAG) \
 		--build-arg UV_VERSION=$(UV_VERSION) \
-		-t gnb-kpi-sim:dev .
+		-t $(SIM_IMAGE) .
+
+kind-load: check-context ## Load the simulator image into the kind cluster (no registry)
+	@docker image inspect $(SIM_IMAGE) >/dev/null 2>&1 || { echo "$(SIM_IMAGE) not found: run make docker-build"; exit 1; }
+	kind load docker-image $(SIM_IMAGE) --name $(KIND_CLUSTER)
