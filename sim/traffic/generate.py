@@ -1,0 +1,73 @@
+"""Per cell per minute: active UEs and offered DL/UL load.
+
+active_ues = peak_active_ues * load_scale * profile(local hour) * day_factor * noise
+offered_dl = active_ues * dl_mbps_per_active_ue;  offered_ul = offered_dl * ul_dl_ratio
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from datetime import datetime, timedelta
+
+import numpy as np
+
+from sim.config.models import Scenario
+from sim.rng import Purpose, cell_stream
+from sim.timeutil import local_start_to_utc
+from sim.topology.build import Topology
+from sim.traffic.noise import Ar1LogNoise
+from sim.traffic.profile import TimeGrid, day_factor, profile_level, time_grid
+
+MINUTES_PER_DAY = 1440
+
+
+@dataclass(frozen=True)
+class TrafficDay:
+    grid: TimeGrid
+    active_ues: np.ndarray  # (n_cells, n_minutes)
+    offered_dl_mbps: np.ndarray
+    offered_ul_mbps: np.ndarray
+
+
+class TrafficGenerator:
+    """Generates the run day by day (UTC days of 1440 minutes from run.start_time)."""
+
+    def __init__(self, scn: Scenario, topo: Topology) -> None:
+        self._scn = scn
+        self._topo = topo
+        self.start_utc: datetime = local_start_to_utc(scn.run.start_time, scn.run.timezone)
+        noise = scn.engine.noise
+        phi = scn.engine.model.ar1_phi
+        self._noise = [
+            Ar1LogNoise(
+                cell_stream(scn.run.seed, c.gnb_id, c.index, Purpose.TRAFFIC), noise.sigma, phi
+            )
+            for c in topo.cells
+        ]
+        self._next_day = 0
+
+    def day(self, day_index: int) -> TrafficDay:
+        if day_index != self._next_day:
+            raise ValueError(f"days must be generated in order: expected {self._next_day}")
+        self._next_day += 1
+        scn = self._scn
+        start = self.start_utc + timedelta(minutes=MINUTES_PER_DAY * day_index)
+        grid = time_grid(start, MINUTES_PER_DAY, scn.run.timezone, scn.calendar.holidays)
+
+        shape = (len(self._topo.cells), MINUTES_PER_DAY)
+        active = np.empty(shape)
+        dl = np.empty(shape)
+        ul = np.empty(shape)
+        base_cache: dict[str, np.ndarray] = {}
+        for c in self._topo.cells:
+            p = scn.personas[c.persona]
+            if c.persona not in base_cache:
+                base_cache[c.persona] = profile_level(
+                    p.diurnal_profile, grid.local_hour
+                ) * day_factor(grid.weekend, p.weekend_factor)
+            row = p.peak_active_ues * c.load_scale * base_cache[c.persona]
+            row = row * self._noise[c.pos].next(MINUTES_PER_DAY)
+            active[c.pos] = row
+            dl[c.pos] = row * p.dl_mbps_per_active_ue
+            ul[c.pos] = dl[c.pos] * p.ul_dl_ratio
+        return TrafficDay(grid=grid, active_ues=active, offered_dl_mbps=dl, offered_ul_mbps=ul)
