@@ -1,6 +1,7 @@
 """Per cell per minute: active UEs and offered DL/UL load.
 
-active_ues = peak_active_ues * load_scale * profile(local hour) * day_factor * noise
+active_ues = peak_active_ues * load_scale * cell_load_mult * profile(local hour) * day_factor
+             * noise
 offered_dl = active_ues * dl_mbps_per_active_ue;  offered_ul = offered_dl * ul_dl_ratio
 """
 
@@ -15,6 +16,7 @@ from sim.config.models import Scenario
 from sim.rng import Purpose, cell_stream
 from sim.timeutil import local_start_to_utc
 from sim.topology.build import Topology
+from sim.topology.variation import CellVariation, cell_variations
 from sim.traffic.noise import Ar1LogNoise
 from sim.traffic.profile import TimeGrid, day_factor, profile_level, time_grid
 
@@ -32,9 +34,12 @@ class TrafficDay:
 class TrafficGenerator:
     """Generates the run day by day (UTC days of 1440 minutes from run.start_time)."""
 
-    def __init__(self, scn: Scenario, topo: Topology) -> None:
+    def __init__(
+        self, scn: Scenario, topo: Topology, variations: list[CellVariation] | None = None
+    ) -> None:
         self._scn = scn
         self._topo = topo
+        self._var = variations if variations is not None else cell_variations(scn, topo)
         self.start_utc: datetime = local_start_to_utc(scn.run.start_time, scn.run.timezone)
         noise = scn.engine.noise
         phi = scn.engine.model.ar1_phi
@@ -65,7 +70,8 @@ class TrafficGenerator:
                 base_cache[c.persona] = profile_level(
                     p.diurnal_profile, grid.local_hour
                 ) * day_factor(grid.weekend, p.weekend_factor)
-            row = p.peak_active_ues * c.load_scale * base_cache[c.persona]
+            scale = p.peak_active_ues * c.load_scale * self._var[c.pos].load_mult
+            row = scale * base_cache[c.persona]
             row = row * self._noise[c.pos].next(MINUTES_PER_DAY)
             active[c.pos] = row
             dl[c.pos] = row * p.dl_mbps_per_active_ue

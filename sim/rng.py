@@ -16,6 +16,7 @@ import numpy as np
 class Purpose(IntEnum):
     TRAFFIC = 0
     ENGINE = 1
+    CELL_STATIC = 2  # fixed per-cell offsets (sim/topology/variation.py)
 
 
 def cell_stream(seed: int, gnb_id: int, index: int, purpose: Purpose) -> np.random.Generator:

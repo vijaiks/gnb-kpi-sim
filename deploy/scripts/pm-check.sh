@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Report row count, expected count and table checksum for one run in pm_1m (read-only).
+# Report row count, expected count and table checksum for one run in pm_1m, and the run's
+# sim_runs entry (seed, config hash). Read-only.
 # Usage: pm-check.sh <kube-context> <ch-namespace> <run-id>
 set -euo pipefail
 
@@ -30,6 +31,11 @@ SELECT
     max(begin_time) AS last_rop,
     groupBitXor(cityHash64(*)) AS checksum
 FROM default.pm_1m
+WHERE run_id = {run:String}
+FORMAT Vertical;
+
+SELECT run_id, seed, config_hash, schema_version, scenario_id, start_utc, days, rows, finished_at
+FROM default.sim_runs FINAL
 WHERE run_id = {run:String}
 FORMAT Vertical;
 SQL

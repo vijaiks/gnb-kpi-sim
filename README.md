@@ -27,9 +27,10 @@ make down          # remove both releases and namespaces
 
 # Simulator (Phase 1)
 make backfill-dev DAYS=7 RUN_ID=scn1-dev   # build + kind-load image, run the backfill Job (ns sim)
-make pm-check RUN_ID=scn1-dev              # rows, completeness, checksum
+make pm-check RUN_ID=scn1-dev              # rows, completeness, checksum, config hash (sim_runs)
 make backfill-local DAYS=1 RUN_ID=local    # same, but run on this machine via port-forward
 uv run python -m sim.run --config config/scenario-1.v2.json --days 1 --run-id t --output none
+uv run python -m sim.calibrate --config config/scenario-1.v2.json --days 5   # busy-hour PRB spread
 make dashboards                            # re-ship dashboards/grafana/*.json to Grafana
 
 # Simulator image (no registry: loaded straight into the kind cluster "dev")

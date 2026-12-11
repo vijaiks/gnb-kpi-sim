@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+from dataclasses import astuple, dataclass
 from datetime import datetime
 from typing import Any, Protocol
 
@@ -21,6 +22,16 @@ COLUMNS = (
     "dists",
     "vendor_ext",
     "active_faults",
+)
+RUN_COLUMNS = (
+    "run_id",
+    "seed",
+    "config_hash",
+    "schema_version",
+    "scenario_id",
+    "start_utc",
+    "days",
+    "rows",
 )
 RUN_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$")
 
@@ -60,9 +71,24 @@ def record_to_row(rec: dict[str, Any]) -> tuple:
     )
 
 
+@dataclass(frozen=True)
+class RunInfo:
+    """One sim_runs row (clickhouse/migrations/002_sim_runs.sql); field order = RUN_COLUMNS."""
+
+    run_id: str
+    seed: int
+    config_hash: str
+    schema_version: str
+    scenario_id: str
+    start_utc: datetime
+    days: int
+    rows: int
+
+
 class Writer(Protocol):
     def prepare_run(self, run_id: str) -> None: ...
     def write(self, records: list[dict[str, Any]]) -> int: ...
+    def finish_run(self, info: RunInfo) -> None: ...
     def close(self) -> None: ...
 
 
@@ -79,6 +105,9 @@ class NullWriter:
         self.rows += len(records)
         return len(records)
 
+    def finish_run(self, info: RunInfo) -> None:
+        pass
+
     def close(self) -> None:
         pass
 
@@ -92,6 +121,7 @@ class ClickHouseWriter:
         password: str,
         database: str = "default",
         table: str = "pm_1m",
+        runs_table: str = "sim_runs",
         client: Any | None = None,
     ) -> None:
         if client is None:
@@ -102,14 +132,17 @@ class ClickHouseWriter:
             )
         self._client = client
         self._table = table
+        self._runs_table = runs_table
         self.rows = 0
-        exists = self._client.command(f"EXISTS TABLE {self._table}")
-        if str(exists).strip() != "1":
-            raise RuntimeError(f"table {database}.{table} does not exist: run `make migrate` first")
+        for t in (table, runs_table):
+            exists = self._client.command(f"EXISTS TABLE {t}")
+            if str(exists).strip() != "1":
+                raise RuntimeError(f"table {database}.{t} does not exist: run `make migrate` first")
 
     def prepare_run(self, run_id: str) -> None:
-        """Drop the run's partition so a re-run of the same run-id replaces it."""
-        check_run_id(run_id)  # validated, so the literal below cannot inject SQL
+        """Forget the run (sim_runs row, then pm_1m partition) so a re-run replaces it."""
+        check_run_id(run_id)  # validated, so the literals below cannot inject SQL
+        self._client.command(f"DELETE FROM {self._runs_table} WHERE run_id = '{run_id}'")
         self._client.command(f"ALTER TABLE {self._table} DROP PARTITION '{run_id}'")
 
     def write(self, records: list[dict[str, Any]]) -> int:
@@ -117,6 +150,10 @@ class ClickHouseWriter:
         self._client.insert(self._table, rows, column_names=list(COLUMNS))
         self.rows += len(rows)
         return len(rows)
+
+    def finish_run(self, info: RunInfo) -> None:
+        """Record the completed run (called only after every pm_1m row is written)."""
+        self._client.insert(self._runs_table, [astuple(info)], column_names=list(RUN_COLUMNS))
 
     def close(self) -> None:
         self._client.close()

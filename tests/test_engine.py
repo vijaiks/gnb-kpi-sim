@@ -17,7 +17,7 @@ from sim.engine.model import (
     simulate_cell,
     ue_throughput_kbps,
 )
-from sim.topology import build_topology
+from sim.topology import build_topology, cell_variations
 from sim.traffic import TrafficGenerator
 
 from .conftest import REPO_ROOT
@@ -103,9 +103,29 @@ def test_ue_throughput_processor_sharing() -> None:
 
 
 def test_rrc_success_falls_with_congestion(m) -> None:
-    p = rrc_success_probability(np.array([0.5, 0.85, 1.0]), m)
-    assert p[0] == p[1] == m.rrc_succ_base
-    assert p[2] == pytest.approx(m.rrc_succ_min)
+    good = np.full(3, 30.0)  # high SINR: only the baseline radio failure remains
+    p = rrc_success_probability(np.array([0.5, 0.85, 1.0]), good, m)
+    assert p[0] == p[1] == pytest.approx(1.0 - m.rrc_fail_base, abs=1e-6)
+    assert p[2] == pytest.approx((1.0 - m.rrc_fail_base) * (1.0 - m.rrc_congestion_fail_max))
+
+
+def test_rrc_failure_rises_at_low_sinr(m) -> None:
+    p = rrc_success_probability(np.zeros(3), np.array([30.0, 0.0, -20.0]), m)
+    assert 1.0 - p[0] == pytest.approx(m.rrc_fail_base, abs=1e-6)  # baseline ~0.3%
+    assert p[0] > p[1] > p[2]
+    assert 1.0 - p[2] == pytest.approx(m.rrc_fail_base + m.rrc_fail_low_sinr_extra, abs=1e-4)
+
+
+def test_idle_floor_without_traffic(scn) -> None:
+    u = prb_utilisation(np.zeros(2), np.full(2, 500.0), scn.carriers["n78_100"].idle_prb_floor)
+    assert (u == 0.05).all()
+
+
+def test_ul_capacity_uses_ul_overhead(m) -> None:
+    se, rk = np.array([2.0]), np.array([1.0])
+    assert R.capacity_mbps(106, 15, se, rk, 1.0, m.overhead_ul)[0] / R.capacity_mbps(
+        106, 15, se, rk, 1.0, m.overhead_dl
+    )[0] == pytest.approx(0.92 / 0.86)
 
 
 def test_bler_higher_at_low_sinr(m) -> None:
@@ -143,9 +163,9 @@ def test_invariants_hold_for_a_day(day) -> None:
 def test_interference_lowers_sinr(day, scn) -> None:
     topo, _, res = day
     c = topo.cells[0]
-    persona_mean = scn.personas[c.persona].sinr_db.mean
-    assert (res[c.pos].sinr_db <= persona_mean).all()
-    assert res[c.pos].sinr_db.min() < persona_mean - 0.5  # neighbours load up during the day
+    cell_mean = scn.personas[c.persona].sinr_db.mean + cell_variations(scn, topo)[0].sinr_offset_db
+    assert (res[c.pos].sinr_db <= cell_mean + 1e-9).all()
+    assert res[c.pos].sinr_db.min() < cell_mean - 0.5  # neighbours load up during the day
 
 
 def test_check_invariants_rejects_bad_output(day) -> None:

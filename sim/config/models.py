@@ -16,6 +16,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 from sim.timeutil import load_zone
 
 MANAGED_OBJECT_CLASSES = ("NRCellDU", "NRCellCU", "GNBCUUPFunction", "PEE")
+SUPPORTED_SCHEMA_VERSIONS = ("2.1",)
 
 
 class Strict(BaseModel):
@@ -76,9 +77,12 @@ class ModelConfig(Strict):
     rrc_conn_per_active_ue: float = Field(2.5, ge=1)
     conn_max_z: float = Field(2.0, ge=0)
     rrc_session_s: float = Field(120, gt=0)
-    rrc_succ_base: float = Field(0.995, gt=0, le=1)
-    rrc_succ_min: float = Field(0.95, gt=0, le=1)
+    rrc_fail_base: float = Field(0.003, ge=0, lt=1)
+    rrc_fail_low_sinr_extra: float = Field(0.05, ge=0, lt=1)
+    rrc_fail_sinr_ref_db: float = 0.0
+    rrc_fail_sinr_slope_db: float = Field(2.0, gt=0)
     rrc_congestion_start_util: float = Field(0.85, gt=0, lt=1)
+    rrc_congestion_fail_max: float = Field(0.05, ge=0, lt=1)
     inr_full_load: float = Field(4.0, ge=0)
     cqi1_sinr_db: float = -6.7
     cqi_step_db: float = Field(1.9, gt=0)
@@ -87,22 +91,29 @@ class ModelConfig(Strict):
     rank_sinr_offset_db: float = 3.0
     rank_db_per_layer: float = Field(6.0, gt=0)
     special_slot_symbols: SpecialSlotSymbols = SpecialSlotSymbols(dl=10, gp=2, ul=2)
-    overhead: float = Field(0.14, ge=0, lt=1)
-    prb_floor: float = Field(0.01, ge=0, lt=1)
+    overhead_dl: float = Field(0.14, ge=0, lt=1)
+    overhead_ul: float = Field(0.08, ge=0, lt=1)
     max_ue_per_slot: int = Field(4, gt=0)
     bler_target: float = Field(0.10, gt=0, lt=1)
     bler_low_sinr_extra: float = Field(0.20, ge=0, lt=1)
     bler_sinr_ref_db: float = 5.0
     bler_sinr_slope_db: float = Field(2.0, gt=0)
-    harq_residual_exponent: float = Field(2, gt=0)
+    harq_residual_exponent: float = Field(3, gt=0)
 
     @model_validator(mode="after")
     def _ranges(self) -> ModelConfig:
-        if self.rrc_succ_min > self.rrc_succ_base:
-            raise ValueError("rrc_succ_min must be <= rrc_succ_base")
+        if self.rrc_fail_base + self.rrc_fail_low_sinr_extra >= 1:
+            raise ValueError("rrc_fail_base + rrc_fail_low_sinr_extra must be < 1")
         if self.bler_target + self.bler_low_sinr_extra >= 1:
             raise ValueError("bler_target + bler_low_sinr_extra must be < 1")
         return self
+
+
+class CellVariationConfig(Strict):
+    """Fixed per-cell offsets, drawn once per cell from the seed (ASSUMPTIONS.md L6)."""
+
+    load_sigma: float = Field(0.25, ge=0, lt=1)
+    sinr_offset_sd_db: float = Field(3.0, ge=0)
 
 
 class EngineConfig(Strict):
@@ -110,6 +121,7 @@ class EngineConfig(Strict):
     noise: NoiseConfig
     interference_coupling: float = Field(ge=0, le=1)
     consistency_checks: bool = True
+    cell_variation: CellVariationConfig = CellVariationConfig()
     model: ModelConfig = ModelConfig()
 
 
@@ -132,6 +144,9 @@ class Carrier(Strict):
     max_layers_dl: int = Field(ge=1, le=8)
     max_layers_ul: int = Field(ge=1, le=4)
     max_mod_dl: Literal["64QAM", "256QAM"]
+    idle_prb_floor: float = Field(
+        0.05, ge=0, lt=1, description="PRB share used by common channels with no traffic"
+    )
     power_model_w: PowerModel
 
     @model_validator(mode="after")
@@ -296,6 +311,11 @@ class Scenario(Strict):
     @model_validator(mode="after")
     def _cross_refs(self) -> Scenario:
         errors: list[str] = []
+        if self.schema_version not in SUPPORTED_SCHEMA_VERSIONS:
+            errors.append(
+                f"schema_version {self.schema_version!r} is not supported "
+                f"(expected one of {SUPPORTED_SCHEMA_VERSIONS})"
+            )
         gnb_ids = [g.gnb_id for g in self.gnbs]
         if len(set(gnb_ids)) != len(gnb_ids):
             errors.append(f"duplicate gnb_id in gnbs: {gnb_ids}")

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 from pathlib import Path
 
@@ -31,12 +32,24 @@ def parse_scenario(data: dict) -> Scenario:
         ) from None
 
 
-def load_scenario(path: str | Path) -> Scenario:
+def config_hash(data: dict) -> str:
+    """sha256 (hex) of the config in canonical JSON form: keys sorted, no whitespace, UTF-8.
+
+    Formatting and key order do not change the hash; any value change does.
+    """
+    canonical = json.dumps(data, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+    return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+
+
+def read_config(path: str | Path) -> dict:
     p = Path(path)
     try:
-        data = json.loads(p.read_text(encoding="utf-8"))
+        return json.loads(p.read_text(encoding="utf-8"))
     except FileNotFoundError:
         raise ConfigError(f"config file not found: {p}") from None
     except json.JSONDecodeError as err:
         raise ConfigError(f"config file is not valid JSON: {p}: {err}") from None
-    return parse_scenario(data)
+
+
+def load_scenario(path: str | Path) -> Scenario:
+    return parse_scenario(read_config(path))

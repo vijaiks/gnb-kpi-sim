@@ -17,9 +17,10 @@ from sim.engine import radio
 class CellRadio:
     """Static radio parameters of a cell (from its persona and carrier)."""
 
-    sinr_mean_db: float
+    sinr_mean_db: float  # persona mean + the cell's fixed offset (ASSUMPTIONS.md R11)
     sinr_std_db: float
     max_prb: int
+    idle_prb_floor: float
     scs_khz: int
     layers_dl: int
     layers_ul: int
@@ -28,12 +29,15 @@ class CellRadio:
     se_table: np.ndarray
 
     @classmethod
-    def from_config(cls, persona: Persona, carrier: Carrier, m: ModelConfig) -> CellRadio:
+    def from_config(
+        cls, persona: Persona, carrier: Carrier, m: ModelConfig, sinr_offset_db: float = 0.0
+    ) -> CellRadio:
         dl, ul = radio.direction_fractions(carrier, m)
         return cls(
-            sinr_mean_db=persona.sinr_db.mean,
+            sinr_mean_db=persona.sinr_db.mean + sinr_offset_db,
             sinr_std_db=persona.sinr_db.std,
             max_prb=carrier.max_prb,
+            idle_prb_floor=carrier.idle_prb_floor,
             scs_khz=carrier.scs_khz,
             layers_dl=carrier.max_layers_dl,
             layers_ul=carrier.max_layers_ul,
@@ -47,6 +51,7 @@ class CellRadio:
 class CellMinutes:
     """Engine output for one cell over T minutes."""
 
+    active_ues: np.ndarray  # mean active DL UEs (from traffic)
     sinr_db: np.ndarray  # mean DL SINR after interference
     util_dl: np.ndarray  # PRB utilisation 0..1
     util_ul: np.ndarray
@@ -73,12 +78,13 @@ def link_capacity_mbps(
     se = radio.mean_spectral_efficiency(probs, r.se_table)
     layers = r.layers_ul if uplink else r.layers_dl
     frac = r.ul_fraction if uplink else r.dl_fraction
+    overhead = m.overhead_ul if uplink else m.overhead_dl
     rk = radio.rank(sinr_db, layers, m)
-    return radio.capacity_mbps(r.max_prb, r.scs_khz, se, rk, frac, m.overhead), probs
+    return radio.capacity_mbps(r.max_prb, r.scs_khz, se, rk, frac, overhead), probs
 
 
 def prb_utilisation(offered_mbps: np.ndarray, capacity: np.ndarray, floor: float) -> np.ndarray:
-    """Share of PRBs in use: control floor + offered/capacity, capped at 1 (= max_prb)."""
+    """Share of PRBs in use: idle (common-channel) floor + offered/capacity, capped at 1."""
     return np.clip(floor + offered_mbps / capacity, 0.0, 1.0)
 
 
@@ -86,7 +92,7 @@ def nominal_utilisation(offered_dl: np.ndarray, r: CellRadio, m: ModelConfig) ->
     """DL utilisation ignoring interference (used as the neighbours' load; avoids a cycle)."""
     sinr = np.full(len(offered_dl), r.sinr_mean_db)
     cap, _ = link_capacity_mbps(sinr, r, m, uplink=False)
-    return prb_utilisation(offered_dl, cap, m.prb_floor)
+    return prb_utilisation(offered_dl, cap, r.idle_prb_floor)
 
 
 def interference_loss_db(u_nbr: np.ndarray, coupling: float, inr_full_load: float) -> np.ndarray:
@@ -103,11 +109,18 @@ def ue_throughput_kbps(
     return capacity * share * 1000.0
 
 
-def rrc_success_probability(util_dl: np.ndarray, m: ModelConfig) -> np.ndarray:
-    """rrc_succ_base until congestion starts, then linear down to rrc_succ_min at 100% PRB."""
+def rrc_success_probability(util_dl: np.ndarray, sinr_db: np.ndarray, m: ModelConfig) -> np.ndarray:
+    """(1 - radio failure) x (1 - congestion failure).
+
+    Radio failure: rrc_fail_base plus up to rrc_fail_low_sinr_extra at low SINR (sigmoid around
+    rrc_fail_sinr_ref_db). Congestion failure: 0 until rrc_congestion_start_util, then linear up
+    to rrc_congestion_fail_max at 100% PRB.
+    """
+    x_sinr = (m.rrc_fail_sinr_ref_db - sinr_db) / m.rrc_fail_sinr_slope_db
+    radio_fail = m.rrc_fail_base + m.rrc_fail_low_sinr_extra / (1.0 + np.exp(-x_sinr))
     start = m.rrc_congestion_start_util
-    x = np.clip((util_dl - start) / (1.0 - start), 0.0, 1.0)
-    return m.rrc_succ_base - (m.rrc_succ_base - m.rrc_succ_min) * x
+    x_cong = np.clip((util_dl - start) / (1.0 - start), 0.0, 1.0)
+    return (1.0 - radio_fail) * (1.0 - m.rrc_congestion_fail_max * x_cong)
 
 
 def initial_bler(sinr_db: np.ndarray, m: ModelConfig) -> np.ndarray:
@@ -139,8 +152,8 @@ def simulate_cell(
 
     cap_dl, probs_dl = link_capacity_mbps(sinr, r, m, uplink=False)
     cap_ul, _ = link_capacity_mbps(sinr - m.ul_sinr_offset_db, r, m, uplink=True)
-    util_dl = prb_utilisation(offered_dl, cap_dl, m.prb_floor)
-    util_ul = prb_utilisation(offered_ul, cap_ul, m.prb_floor)
+    util_dl = prb_utilisation(offered_dl, cap_dl, r.idle_prb_floor)
+    util_ul = prb_utilisation(offered_ul, cap_ul, r.idle_prb_floor)
 
     conn_mean = active_ues * m.rrc_conn_per_active_ue
 
@@ -153,12 +166,13 @@ def simulate_cell(
 
     # Fixed draw order: attempts, successes, TB errors, residual errors, CQI reports.
     att = rng.poisson(conn_mean * 60.0 / m.rrc_session_s)
-    succ = rng.binomial(att, rrc_success_probability(util_dl, m))
+    succ = rng.binomial(att, rrc_success_probability(util_dl, sinr, m))
     err = rng.binomial(tb_tot, bler)
     resid = rng.binomial(err, bler**m.harq_residual_exponent)
     cqi = rng.multinomial(reports, probs_dl)
 
     return CellMinutes(
+        active_ues=active_ues,
         sinr_db=sinr,
         util_dl=util_dl,
         util_ul=util_ul,

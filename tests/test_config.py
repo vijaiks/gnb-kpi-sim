@@ -5,7 +5,7 @@ from datetime import datetime
 
 import pytest
 
-from sim.config import ConfigError, load_scenario, parse_scenario
+from sim.config import ConfigError, config_hash, load_scenario, parse_scenario
 from sim.timeutil import load_zone, local_start_to_utc
 
 from .conftest import REPO_ROOT
@@ -40,7 +40,19 @@ def test_load_scale_defaults_to_one(raw: dict) -> None:
 
 def test_model_defaults_when_block_missing(raw: dict) -> None:
     del raw["engine"]["model"]
-    assert parse_scenario(raw).engine.model.overhead == 0.14
+    m = parse_scenario(raw).engine.model
+    assert (m.overhead_dl, m.overhead_ul) == (0.14, 0.08)  # TS 38.306 4.1.2, FR1
+
+
+def test_schema_version_must_be_supported(raw: dict) -> None:
+    raw["schema_version"] = "2.0"
+    with pytest.raises(ConfigError, match="schema_version"):
+        parse_scenario(raw)
+
+
+def test_idle_prb_floor_defaults_per_carrier(raw: dict) -> None:
+    del raw["carriers"]["n28_20"]["idle_prb_floor"]
+    assert parse_scenario(raw).carriers["n28_20"].idle_prb_floor == 0.05
 
 
 @pytest.mark.parametrize(
@@ -85,3 +97,12 @@ def test_zones_come_from_tzdata_package() -> None:
     assert tzdata.IANA_VERSION  # the pinned package is importable
     with pytest.raises(ValueError):
         load_zone("../etc/passwd")
+
+
+def test_config_hash_ignores_formatting_but_not_values(raw: dict) -> None:
+    h = config_hash(raw)
+    assert len(h) == 64
+    reordered = json.loads(json.dumps(raw, indent=4, sort_keys=True))
+    assert config_hash(reordered) == h
+    raw["run"]["seed"] += 1
+    assert config_hash(raw) != h

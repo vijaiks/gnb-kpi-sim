@@ -1,4 +1,5 @@
 import copy
+from dataclasses import astuple
 from datetime import UTC, datetime
 
 import pytest
@@ -8,8 +9,10 @@ from sim.counters import RecordBuilder
 from sim.engine import Engine
 from sim.output import (
     COLUMNS,
+    RUN_COLUMNS,
     ClickHouseWriter,
     RecordValidator,
+    RunInfo,
     SchemaValidationError,
     check_run_id,
     record_to_row,
@@ -102,10 +105,18 @@ def test_writer_drops_partition_then_inserts(day_rops) -> None:
     fake = FakeClient()
     w = ClickHouseWriter("h", 8123, "u", "p", client=fake)
     w.prepare_run("scn1-dev")
-    assert fake.commands[-1] == "ALTER TABLE pm_1m DROP PARTITION 'scn1-dev'"
+    assert fake.commands[-2:] == [
+        "DELETE FROM sim_runs WHERE run_id = 'scn1-dev'",
+        "ALTER TABLE pm_1m DROP PARTITION 'scn1-dev'",
+    ]
     assert w.write(day_rops[0]) == 300
     table, rows, cols = fake.inserts[0]
     assert table == "pm_1m" and cols == list(COLUMNS) and len(rows) == 300
+    info = RunInfo("scn1-dev", 42, "ab" * 32, "2.1", "scenario-1", datetime(2026, 1, 5, 8), 7, 300)
+    w.finish_run(info)
+    table, rows, cols = fake.inserts[1]
+    assert table == "sim_runs" and cols == list(RUN_COLUMNS)
+    assert rows == [astuple(info)] and rows[0][2] == "ab" * 32
 
 
 def test_writer_requires_table() -> None:

@@ -78,10 +78,35 @@ def test_residential_prb_peak_19_to_21(week) -> None:
     assert 19 <= int(np.argmax(h)) <= 21
 
 
-def test_busy_hour_not_saturated(week) -> None:
-    # D1 calibration: busy-hour mean PRB use around 80%, not a flat 100% plateau
-    for persona in ("business", "residential", "transport_hub", "stadium", "rural"):
-        assert 0.6 < weekday_hourly_prb(week, persona).max() < 0.95, persona
+def cell_busy_hour_prb_pct(week) -> np.ndarray:
+    """Per cell: max over local hours of the weekday-mean DL PRB% (as in sim.calibrate)."""
+    topo, days = week
+    sums, counts = np.zeros((len(topo.cells), 24)), np.zeros(24)
+    for t, res in days:
+        wd = ~t.grid.weekend
+        h = np.floor(t.grid.local_hour).astype(int)[wd]
+        np.add.at(counts, h, 1)
+        for c in topo.cells:
+            np.add.at(sums[c.pos], h, res[c.pos].util_dl[wd] * 100.0)
+    return (sums / counts).max(axis=1)
+
+
+def test_busy_hour_prb_spread_across_cells(week) -> None:
+    # Calibration (ASSUMPTIONS.md): most cells 40-80% at their weekday busy hour, ~10% hot (>90%)
+    v = cell_busy_hour_prb_pct(week)
+    assert 45 < np.median(v) < 60
+    assert ((v >= 40) & (v <= 80)).mean() > 0.5
+    assert 0.05 <= (v > 90).mean() <= 0.2
+    assert v.min() > 10  # no dead cells
+
+
+def test_idle_floor_at_night(week) -> None:
+    topo, days = week
+    t, res = days[0]
+    night = (t.grid.local_hour >= 3) & (t.grid.local_hour < 4)
+    for c in topo.cells:
+        assert res[c.pos].util_dl.min() >= 0.05  # common channels (idle_prb_floor)
+        assert res[c.pos].util_dl[night].mean() < 0.3, c.cell_id
 
 
 # --- determinism ---

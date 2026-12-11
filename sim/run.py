@@ -17,7 +17,7 @@ import sys
 import time
 from dataclasses import asdict, dataclass
 
-from sim.config import ConfigError, load_scenario
+from sim.config import ConfigError, config_hash, parse_scenario, read_config
 from sim.config.models import Scenario
 from sim.counters import RecordBuilder
 from sim.engine import Engine, InvariantError
@@ -25,11 +25,12 @@ from sim.output import (
     ClickHouseWriter,
     NullWriter,
     RecordValidator,
+    RunInfo,
     SchemaValidationError,
     Writer,
     check_run_id,
 )
-from sim.topology import build_topology
+from sim.topology import build_topology, cell_variations
 from sim.traffic import TrafficGenerator
 
 log = logging.getLogger("sim")
@@ -39,6 +40,8 @@ log = logging.getLogger("sim")
 class Summary:
     run_id: str
     seed: int
+    config_hash: str
+    schema_version: str
     days: int
     rows: int
     schema_checked: int
@@ -54,13 +57,16 @@ def backfill(
     validator: RecordValidator,
     writer: Writer,
     batch_minutes: int = 60,
+    *,
+    cfg_hash: str,
 ) -> Summary:
     """Generate `days` x 1440 ROPs from run.start_time and write them in batches."""
     check_run_id(run_id)
     t0 = time.monotonic()
     topo = build_topology(scn)
-    traffic = TrafficGenerator(scn, topo)
-    engine = Engine(scn, topo)
+    variations = cell_variations(scn, topo)
+    traffic = TrafficGenerator(scn, topo, variations)
+    engine = Engine(scn, topo, variations)
     builder = RecordBuilder(scn, topo, run_id)
 
     writer.prepare_run(run_id)
@@ -87,9 +93,23 @@ def backfill(
         )
     if batch:
         rows += writer.write(batch)
+    writer.finish_run(
+        RunInfo(
+            run_id=run_id,
+            seed=scn.run.seed,
+            config_hash=cfg_hash,
+            schema_version=scn.schema_version,
+            scenario_id=scn.scenario_id,
+            start_utc=traffic.start_utc,
+            days=days,
+            rows=rows,
+        )
+    )
     return Summary(
         run_id=run_id,
         seed=scn.run.seed,
+        config_hash=cfg_hash,
+        schema_version=scn.schema_version,
         days=days,
         rows=rows,
         schema_checked=validator.stats.checked,
@@ -136,10 +156,19 @@ def main(argv: list[str] | None = None) -> int:
     writer: Writer | None = None
     try:
         check_run_id(args.run_id)
-        scn = load_scenario(args.config)
+        raw = read_config(args.config)
+        scn = parse_scenario(raw)
         validator = RecordValidator(args.schema, mode=args.validate)
         writer = make_writer(args.output)
-        summary = backfill(scn, args.run_id, args.days, validator, writer, args.batch_minutes)
+        summary = backfill(
+            scn,
+            args.run_id,
+            args.days,
+            validator,
+            writer,
+            args.batch_minutes,
+            cfg_hash=config_hash(raw),
+        )
     except (ConfigError, ValueError, RuntimeError) as err:
         if isinstance(err, SchemaValidationError):
             log.error("schema validation failed; the run is incomplete: %s", err)

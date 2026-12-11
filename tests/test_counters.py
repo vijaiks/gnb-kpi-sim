@@ -62,9 +62,20 @@ def test_counter_relationships(first_hour) -> None:
                 assert m["RRU.PrbTotDl"] == pytest.approx(expected, abs=0.01)
                 assert m["TB.ResidualErrNbrDl"] <= m["TB.ErrTotalNbrDl"] <= m["TB.TotNbrDl"]
                 assert min(m["CARR.WBCQIDist"]) >= 0
+                assert m["DRB.MeanActiveUeDl"] >= 0
             else:
                 assert m["RRC.ConnEstabSucc"] <= m["RRC.ConnEstabAtt"]
                 assert m["RRC.ConnMax"] >= m["RRC.ConnMean"]
+
+
+def test_active_ues_and_rrc_connections_match(first_hour) -> None:
+    scn, _, rops = first_hour
+    k = scn.engine.model.rrc_conn_per_active_ue
+    for rop in rops:
+        for du, cu in zip(rop[::2], rop[1::2], strict=True):
+            assert du["cell_id"] == cu["cell_id"]
+            active = du["measurements"]["DRB.MeanActiveUeDl"]
+            assert cu["measurements"]["RRC.ConnMean"] == pytest.approx(k * active, abs=0.02)
 
 
 def test_prb_avail_from_carrier(first_hour) -> None:

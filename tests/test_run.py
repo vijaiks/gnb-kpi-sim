@@ -2,6 +2,7 @@ import json
 
 import pytest
 
+from sim.config import config_hash
 from sim.run import main, parse_args
 
 from .conftest import REPO_ROOT
@@ -33,6 +34,8 @@ def test_one_day_backfill_without_output(capsys) -> None:
     expected = 300 + sum(1 for n in range(300, 150 * 2 * 1440) if n % 1000 == 0)
     assert summary["schema_checked"] == expected == 731
     assert summary["validate"] == "sample"
+    assert summary["schema_version"] == "2.1"
+    assert summary["config_hash"] == config_hash(json.loads(open(CONFIG).read()))
 
 
 def test_invalid_run_id_exits_1() -> None:

@@ -8,6 +8,7 @@ from sim.config.models import Scenario
 from sim.engine.model import CellMinutes, CellRadio, nominal_utilisation, simulate_cell
 from sim.rng import Purpose, cell_stream
 from sim.topology.build import Topology
+from sim.topology.variation import CellVariation, cell_variations
 from sim.traffic.generate import TrafficDay
 
 
@@ -16,12 +17,17 @@ class InvariantError(AssertionError):
 
 
 class Engine:
-    def __init__(self, scn: Scenario, topo: Topology) -> None:
+    def __init__(
+        self, scn: Scenario, topo: Topology, variations: list[CellVariation] | None = None
+    ) -> None:
         self._scn = scn
         self._topo = topo
         m = scn.engine.model
+        var = variations if variations is not None else cell_variations(scn, topo)
         self._radios = [
-            CellRadio.from_config(scn.personas[c.persona], scn.carriers[c.carrier], m)
+            CellRadio.from_config(
+                scn.personas[c.persona], scn.carriers[c.carrier], m, var[c.pos].sinr_offset_db
+            )
             for c in topo.cells
         ]
         self._rngs = [

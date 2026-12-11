@@ -109,7 +109,7 @@ ch-port-forward: check-context ## Expose ClickHouse HTTP on localhost:8123 (fore
 backfill-local: check-context ## Run the backfill on this machine via port-forward (DAYS, RUN_ID, VALIDATE)
 	deploy/scripts/backfill-local.sh $(EXPECTED_CONTEXT) $(CH_NS) $(DAYS) $(RUN_ID) $(VALIDATE)
 
-pm-check: check-context ## Row count, completeness and checksum of one run in pm_1m (RUN_ID)
+pm-check: check-context ## Rows, completeness, checksum and sim_runs entry of one run (RUN_ID)
 	deploy/scripts/pm-check.sh $(EXPECTED_CONTEXT) $(CH_NS) $(RUN_ID)
 
 backfill-dev: check-context docker-build kind-load ## Build, load and run the backfill Job in-cluster (DAYS, RUN_ID, VALIDATE)

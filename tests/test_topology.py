@@ -1,10 +1,13 @@
 from collections import Counter
 
+import numpy as np
 import pytest
 
 from sim.config import load_scenario
-from sim.topology import build_topology
+from sim.config.models import CellVariationConfig
+from sim.topology import CellVariation, build_topology, cell_variations
 from sim.topology.build import cross_group_neighbours, ring_neighbours
+from sim.topology.variation import draw_variation
 
 from .conftest import REPO_ROOT
 
@@ -82,3 +85,30 @@ def test_ring_neighbours() -> None:
 def test_cross_group_neighbours() -> None:
     assert cross_group_neighbours(0, 30, 12, 2) == [0, 1]
     assert cross_group_neighbours(29, 30, 12, 2) == [11, 0]
+
+
+# --- per-cell heterogeneity (ASSUMPTIONS.md L6, R11) ---
+
+
+def test_cell_variation_is_fixed_by_seed_and_identity(scn, topo) -> None:
+    a, b = cell_variations(scn, topo), cell_variations(scn, topo)
+    assert a == b
+    c = topo.cells[17]
+    assert draw_variation(scn.run.seed, c, scn.engine.cell_variation) == a[c.pos]
+    assert draw_variation(scn.run.seed + 1, c, scn.engine.cell_variation) != a[c.pos]
+
+
+def test_cell_variation_distribution(scn, topo) -> None:
+    v = cell_variations(scn, topo)
+    load = np.array([x.load_mult for x in v])
+    sinr = np.array([x.sinr_offset_db for x in v])
+    assert (load > 0).all()
+    assert abs(load.mean() - 1.0) < 0.08  # mean-1 lognormal
+    assert 0.18 < np.log(load).std() < 0.32  # sigma 0.25
+    assert abs(sinr.mean()) < 0.7 and 2.4 < sinr.std() < 3.6  # sd 3 dB
+
+
+def test_cell_variation_can_be_switched_off(scn, topo) -> None:
+    off = CellVariationConfig(load_sigma=0.0, sinr_offset_sd_db=0.0)
+    for c in topo.cells[:5]:
+        assert draw_variation(scn.run.seed, c, off) == CellVariation(1.0, 0.0)
