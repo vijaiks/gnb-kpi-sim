@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import re
-from dataclasses import astuple, dataclass
+from dataclasses import dataclass
 from datetime import datetime
 from typing import Any, Protocol
 
@@ -153,7 +153,8 @@ class ClickHouseWriter:
 
     def finish_run(self, info: RunInfo) -> None:
         """Record the completed run (called only after every pm_1m row is written)."""
-        self._client.insert(self._runs_table, [astuple(info)], column_names=list(RUN_COLUMNS))
+        row = tuple(getattr(info, c) for c in RUN_COLUMNS)  # no astuple: it deep-copies tzinfo
+        self._client.insert(self._runs_table, [row], column_names=list(RUN_COLUMNS))
 
     def close(self) -> None:
         self._client.close()
