@@ -52,6 +52,7 @@ class Engine:
                     t.offered_ul_mbps[i],
                     neighbour_mean(u0, self._nbrs[i], len(t.grid)),
                     self._rngs[i],
+                    t.conn_ratio[i],
                 )
             )
         if self._scn.engine.consistency_checks:

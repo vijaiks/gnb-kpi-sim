@@ -1,5 +1,5 @@
 {
-  "schema_version": "2.1",
+  "schema_version": "2.2",
   "scenario_id": "scenario-1",
   "description": "3 gNBs x 50 NR cells (150 cells), 1-minute ROP, statistical engine, 3GPP TS 28.552 counters per managed object, 24-hour persona-based traffic with weekly pattern, events and labelled faults.",
   "run": {
@@ -25,7 +25,8 @@
     },
     "model": {
       "ar1_phi": 0.95,
-      "rrc_conn_per_active_ue": 2.5,
+      "rrc_conn_night_boost": 0.8,
+      "rrc_conn_noise_sigma": 0.05,
       "conn_max_z": 2.0,
       "rrc_session_s": 120,
       "rrc_fail_base": 0.003,
@@ -153,7 +154,8 @@
       "sinr_db": {
         "mean": 14,
         "std": 6
-      }
+      },
+      "rrc_conn_per_active_ue": 2.0
     },
     "residential": {
       "diurnal_profile": [
@@ -197,7 +199,8 @@
       "sinr_db": {
         "mean": 12,
         "std": 7
-      }
+      },
+      "rrc_conn_per_active_ue": 3.0
     },
     "transport_hub": {
       "diurnal_profile": [
@@ -241,7 +244,8 @@
       "sinr_db": {
         "mean": 10,
         "std": 7
-      }
+      },
+      "rrc_conn_per_active_ue": 1.8
     },
     "stadium": {
       "diurnal_profile": [
@@ -285,7 +289,8 @@
       "sinr_db": {
         "mean": 8,
         "std": 6
-      }
+      },
+      "rrc_conn_per_active_ue": 1.5
     },
     "rural": {
       "diurnal_profile": [
@@ -329,7 +334,8 @@
       "sinr_db": {
         "mean": 6,
         "std": 8
-      }
+      },
+      "rrc_conn_per_active_ue": 2.5
     }
   },
   "gnbs": [

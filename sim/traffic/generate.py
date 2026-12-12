@@ -3,6 +3,8 @@
 active_ues = peak_active_ues * load_scale * cell_load_mult * profile(local hour) * day_factor
              * noise
 offered_dl = active_ues * dl_mbps_per_active_ue;  offered_ul = offered_dl * ul_dl_ratio
+conn_ratio = rrc_conn_per_active_ue * (1 + rrc_conn_night_boost * (1 - shape)) * noise_rrc
+  where shape = profile * day_factor / max(profile), in [0, 1] (1 at the weekday busy hour)
 """
 
 from __future__ import annotations
@@ -29,6 +31,7 @@ class TrafficDay:
     active_ues: np.ndarray  # (n_cells, n_minutes)
     offered_dl_mbps: np.ndarray
     offered_ul_mbps: np.ndarray
+    conn_ratio: np.ndarray  # RRC-connected UEs per active UE (ASSUMPTIONS.md C3)
 
 
 class TrafficGenerator:
@@ -49,6 +52,15 @@ class TrafficGenerator:
             )
             for c in topo.cells
         ]
+        m = scn.engine.model
+        self._rrc_noise = [
+            Ar1LogNoise(
+                cell_stream(scn.run.seed, c.gnb_id, c.index, Purpose.RRC_RATIO),
+                m.rrc_conn_noise_sigma,
+                phi,
+            )
+            for c in topo.cells
+        ]
         self._next_day = 0
 
     def day(self, day_index: int) -> TrafficDay:
@@ -63,6 +75,8 @@ class TrafficGenerator:
         active = np.empty(shape)
         dl = np.empty(shape)
         ul = np.empty(shape)
+        ratio = np.empty(shape)
+        boost = scn.engine.model.rrc_conn_night_boost
         base_cache: dict[str, np.ndarray] = {}
         for c in self._topo.cells:
             p = scn.personas[c.persona]
@@ -76,4 +90,16 @@ class TrafficGenerator:
             active[c.pos] = row
             dl[c.pos] = row * p.dl_mbps_per_active_ue
             ul[c.pos] = dl[c.pos] * p.ul_dl_ratio
-        return TrafficDay(grid=grid, active_ues=active, offered_dl_mbps=dl, offered_ul_mbps=ul)
+            norm = np.clip(base_cache[c.persona] / max(p.diurnal_profile), 0.0, 1.0)
+            ratio[c.pos] = (
+                p.rrc_conn_per_active_ue
+                * (1.0 + boost * (1.0 - norm))
+                * self._rrc_noise[c.pos].next(MINUTES_PER_DAY)
+            )
+        return TrafficDay(
+            grid=grid,
+            active_ues=active,
+            offered_dl_mbps=dl,
+            offered_ul_mbps=ul,
+            conn_ratio=ratio,
+        )

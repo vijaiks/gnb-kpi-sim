@@ -180,7 +180,7 @@ def test_simulate_cell_is_deterministic(scn, m) -> None:
     args = (np.full(60, 50.0), np.full(60, 100.0), np.full(60, 20.0), np.full(60, 0.5))
 
     def run():
-        return simulate_cell(r, m, 0.25, *args, np.random.default_rng(7))
+        return simulate_cell(r, m, 0.25, *args, np.random.default_rng(7), 2.0)
 
     a, b = run(), run()
     assert np.array_equal(a.cqi_counts, b.cqi_counts) and np.array_equal(a.tb_err_dl, b.tb_err_dl)

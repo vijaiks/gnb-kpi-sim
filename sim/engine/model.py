@@ -146,6 +146,7 @@ def simulate_cell(
     offered_ul: np.ndarray,
     u_nbr: np.ndarray,
     rng: np.random.Generator,
+    conn_ratio: np.ndarray | float,
 ) -> CellMinutes:
     """Engine for one cell. Random draws happen in a fixed order from the cell's own stream."""
     sinr = r.sinr_mean_db - interference_loss_db(u_nbr, coupling, m.inr_full_load)
@@ -155,7 +156,7 @@ def simulate_cell(
     util_dl = prb_utilisation(offered_dl, cap_dl, r.idle_prb_floor)
     util_ul = prb_utilisation(offered_ul, cap_ul, r.idle_prb_floor)
 
-    conn_mean = active_ues * m.rrc_conn_per_active_ue
+    conn_mean = active_ues * conn_ratio
 
     dl_slots_per_min = radio.slots_per_second(r.scs_khz) * 60.0 * r.dl_fraction
     tb_tot = np.rint(util_dl * dl_slots_per_min * np.minimum(active_ues, m.max_ue_per_slot)).astype(

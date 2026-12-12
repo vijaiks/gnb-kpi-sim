@@ -16,7 +16,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 from sim.timeutil import load_zone
 
 MANAGED_OBJECT_CLASSES = ("NRCellDU", "NRCellCU", "GNBCUUPFunction", "PEE")
-SUPPORTED_SCHEMA_VERSIONS = ("2.1",)
+SUPPORTED_SCHEMA_VERSIONS = ("2.2",)
 
 
 class Strict(BaseModel):
@@ -74,7 +74,8 @@ class ModelConfig(Strict):
     """Statistical engine constants. Every field is documented in sim/engine/ASSUMPTIONS.md."""
 
     ar1_phi: float = Field(0.95, ge=0, lt=1)
-    rrc_conn_per_active_ue: float = Field(2.5, ge=1)
+    rrc_conn_night_boost: float = Field(0.8, ge=0)
+    rrc_conn_noise_sigma: float = Field(0.05, ge=0, lt=1)
     conn_max_z: float = Field(2.0, ge=0)
     rrc_session_s: float = Field(120, gt=0)
     rrc_fail_base: float = Field(0.003, ge=0, lt=1)
@@ -173,6 +174,9 @@ class Persona(Strict):
     service_mix: dict[str, float]
     mobility: Literal["low", "medium", "high"]
     sinr_db: SinrDb
+    rrc_conn_per_active_ue: float = Field(
+        ge=1, description="RRC-connected UEs per active UE at the busy hour (ASSUMPTIONS.md C3)"
+    )
 
     @field_validator("diurnal_profile")
     @classmethod

@@ -68,14 +68,16 @@ def test_counter_relationships(first_hour) -> None:
                 assert m["RRC.ConnMax"] >= m["RRC.ConnMean"]
 
 
-def test_active_ues_and_rrc_connections_match(first_hour) -> None:
+def test_rrc_connections_per_active_ue_in_model_range(first_hour) -> None:
+    # Night (first hour = local 00:00-01:00): ratio between base and base x (1 + boost), +- noise
     scn, _, rops = first_hour
-    k = scn.engine.model.rrc_conn_per_active_ue
+    boost = scn.engine.model.rrc_conn_night_boost
     for rop in rops:
         for du, cu in zip(rop[::2], rop[1::2], strict=True):
             assert du["cell_id"] == cu["cell_id"]
-            active = du["measurements"]["DRB.MeanActiveUeDl"]
-            assert cu["measurements"]["RRC.ConnMean"] == pytest.approx(k * active, abs=0.02)
+            base = scn.personas[du["persona"]].rrc_conn_per_active_ue
+            ratio = cu["measurements"]["RRC.ConnMean"] / du["measurements"]["DRB.MeanActiveUeDl"]
+            assert 0.8 * base < ratio < 1.25 * base * (1 + boost)
 
 
 def test_prb_avail_from_carrier(first_hour) -> None:

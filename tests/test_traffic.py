@@ -166,3 +166,35 @@ def test_adding_a_cell_keeps_existing_traffic(mutate) -> None:
     # Growing dt-business moves the boundary IDs c031 (station -> business) and c043
     # (stadium -> station); every other existing cell must be compared and identical.
     assert compared >= len(topo_a.cells) - 2
+
+
+# --- RRC-connected per active UE (ASSUMPTIONS.md C3) ---
+
+
+def test_conn_ratio_higher_at_night_than_at_busy_hour() -> None:
+    scn = scenario()
+    topo = build_topology(scn)
+    t = TrafficGenerator(scn, topo).day(0)  # Monday
+    boost = scn.engine.model.rrc_conn_night_boost
+    hours = t.grid.local_hour
+    for persona, p in scn.personas.items():
+        rows = [c.pos for c in topo.cells if c.persona == persona]
+        r = t.conn_ratio[rows]
+        busy = int(np.argmax(p.diurnal_profile))
+        quiet = int(np.argmin(p.diurnal_profile))
+        at_busy = r[:, (hours >= busy) & (hours < busy + 1)].mean()
+        at_quiet = r[:, (hours >= quiet) & (hours < quiet + 1)].mean()
+        assert at_busy == pytest.approx(p.rrc_conn_per_active_ue, rel=0.08), persona
+        assert at_quiet > at_busy * (1 + 0.5 * boost), persona
+
+
+def test_conn_ratio_noise_has_mean_one() -> None:
+    scn = scenario()
+    topo = build_topology(scn)
+    t = TrafficGenerator(scn, topo).day(0)
+    boost = scn.engine.model.rrc_conn_night_boost
+    for c in topo.cells[:20]:
+        p = scn.personas[c.persona]
+        shape = profile_level(p.diurnal_profile, t.grid.local_hour) / max(p.diurnal_profile)
+        expected = p.rrc_conn_per_active_ue * (1 + boost * (1 - shape))
+        assert (t.conn_ratio[c.pos] / expected).mean() == pytest.approx(1.0, abs=0.03)
