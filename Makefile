@@ -129,6 +129,7 @@ grafana-port-forward: check-context ## Open Grafana on http://localhost:3000
 	@echo "user: admin  password: kubectl --context $(EXPECTED_CONTEXT) -n $(OBS_NS) get secret grafana-admin -o jsonpath='{.data.admin-password}' | base64 -d"
 	$(KUBECTL) -n $(OBS_NS) port-forward svc/$(GRAFANA_RELEASE) 3000:80
 
+# Helm never deletes CRDs; Strimzi's are cluster-scoped, so down removes them explicitly.
 down: check-context ## Remove all releases, the Strimzi CRDs and the sim, obs and data namespaces (incl. PVCs, Secrets)
 	-$(HELM) uninstall $(SIM_RELEASE) --namespace $(SIM_NS) --wait
 	-$(HELM) uninstall $(GRAFANA_RELEASE) --namespace $(OBS_NS) --wait
@@ -138,7 +139,6 @@ down: check-context ## Remove all releases, the Strimzi CRDs and the sim, obs an
 	-$(HELM) uninstall $(KAFKA_RELEASE) --namespace $(CH_NS) --wait
 	-$(KUBECTL) -n $(CH_NS) wait --for=delete pod -l strimzi.io/cluster=ran-kafka --timeout=180s
 	-$(HELM) uninstall $(STRIMZI_RELEASE) --namespace $(CH_NS) --wait
-	# Helm never deletes CRDs; Strimzi's are cluster-scoped, so remove them explicitly
 	$(KUBECTL) get crd -o name | { grep '\.strimzi\.io$$' || true; } | xargs -r $(KUBECTL) delete --wait
 	$(KUBECTL) delete namespace $(SIM_NS) $(OBS_NS) $(CH_NS) --ignore-not-found --wait
 

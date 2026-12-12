@@ -35,9 +35,16 @@ def _q(s: str) -> str:
     return "'" + s.replace("\\", "\\\\").replace("'", "\\'") + "'"
 
 
-def _col(scn: Scenario, name: str) -> str:
+# Rollups read pm_1m through a subquery that renames these columns, so an aggregate never sees
+# an output alias of the same name (e.g. DRB.UEThpDl in the output `counters` map is computed
+# from the input `vendor_ext` map, while `vendor_ext` is also an output column).
+SRC = "src_"
+_SRC_COLS = ("seed", "gnb_id", "cell_id", "persona", "suspect", "counters", "dists", "vendor_ext")
+
+
+def _col(scn: Scenario, name: str, prefix: str = "") -> str:
     _, column, _ = scn.pm.locate(name)
-    return f"{column}[{_q(name)}]"
+    return f"{prefix}{column}[{_q(name)}]"
 
 
 def _produced(scn: Scenario, name: str) -> bool:
@@ -49,7 +56,7 @@ def _produced(scn: Scenario, name: str) -> bool:
 
 def _rollup_expr(scn: Scenario, name: str) -> str:
     _, _, e = scn.pm.locate(name)
-    c = _col(scn, name)
+    c = _col(scn, name, SRC)
     rule = e.aggregation
     if rule == "sum":
         return f"toFloat64(sum({c}))"
@@ -63,7 +70,7 @@ def _rollup_expr(scn: Scenario, name: str) -> str:
         return f"toFloat64(argMax({c}, begin_time))"
     if rule == "ratio_of_sums":
         assert e.ratio is not None
-        num, den = _col(scn, e.ratio.num), _col(scn, e.ratio.den)
+        num, den = _col(scn, e.ratio.num, SRC), _col(scn, e.ratio.den, SRC)
         return f"if(sum({den}) > 0, {e.ratio.scale!r} * sum({num}) / sum({den}), nan)"
     raise ValueError(f"{name}: rule {rule!r} is not a scalar rollup")
 
@@ -83,29 +90,32 @@ def _class_select(scn: Scenario, cls: str, minutes: int) -> str:
         if m.aggregation is None:
             continue
         if m.aggregation == "bin_sum":
-            dists.append((m.name, f"sumForEach(dists[{_q(m.name)}])"))
+            dists.append((m.name, f"sumForEach({SRC}dists[{_q(m.name)}])"))
         else:
             counters.append((m.name, _rollup_expr(scn, m.name)))
     for v in scn.pm.vendor_ext:
         if v.object == cls and v.aggregation is not None:
             vendor.append((v.name, _rollup_expr(scn, v.name)))
+    src = ", ".join(f"{c} AS {SRC}{c}" for c in _SRC_COLS)
     return f"""SELECT
         toStartOfInterval(begin_time, INTERVAL {minutes} MINUTE) AS bucket_start,
         toUInt32({minutes * 60}) AS granularity_sec,
         run_id,
         meas_obj_class,
         meas_obj_ldn,
-        any(seed) AS seed,
-        any(gnb_id) AS gnb_id,
-        any(cell_id) AS cell_id,
-        any(persona) AS persona,
-        max(suspect) AS suspect,
+        any(src_seed) AS seed,
+        any(src_gnb_id) AS gnb_id,
+        any(src_cell_id) AS cell_id,
+        any(src_persona) AS persona,
+        max(src_suspect) AS suspect,
         count() AS rops,
         {_map(counters, "Float64")} AS counters,
         {_map(dists, "Array(UInt64)")} AS dists,
         {_map(vendor, "Float64")} AS vendor_ext
-    FROM default.pm_1m FINAL
-    WHERE meas_obj_class = {_q(cls)}
+    FROM (
+        SELECT begin_time, run_id, meas_obj_class, meas_obj_ldn, {src}
+        FROM default.pm_1m FINAL
+        WHERE meas_obj_class = {_q(cls)})
     GROUP BY bucket_start, run_id, meas_obj_class, meas_obj_ldn"""
 
 

@@ -14,7 +14,7 @@ kubectl --context "$CONTEXT" -n "$NS" rollout status deploy/apicurio-registry --
 kubectl --context "$CONTEXT" -n "$NS" port-forward svc/apicurio-registry "$PORT:8080" >/dev/null 2>&1 &
 PF=$!
 trap 'kill $PF 2>/dev/null || true' EXIT
-for _ in $(seq 30); do curl -fs "http://localhost:$PORT/health/ready" >/dev/null && break; sleep 1; done
+for _ in $(seq 30); do curl -fs "http://localhost:$PORT/apis/registry/v3/system/info" >/dev/null && break; sleep 1; done
 
 register() {
   local artifact="$1" file="$2"
@@ -31,7 +31,13 @@ print(json.dumps({
 PY
   curl -fsS -X POST -H 'Content-Type: application/json' --data-binary @- \
     "http://localhost:$PORT/apis/registry/v3/groups/$GROUP/artifacts?ifExists=FIND_OR_CREATE_VERSION" |
-    python3 -c 'import json,sys; d=json.load(sys.stdin); v=d.get("version", d); print(f"registered {v.get(\"groupId\")}/{v.get(\"artifactId\")} version {v.get(\"version\")} (globalId {v.get(\"globalId\")})")'
+    python3 -c '
+import json, sys
+d = json.load(sys.stdin)
+v = d.get("version", d)
+print("registered %s/%s version %s (globalId %s)"
+      % (v.get("groupId"), v.get("artifactId"), v.get("version"), v.get("globalId")))
+'
 }
 
 register ran.pm.v1-value "$ROOT/schemas/pm-record.schema.json"

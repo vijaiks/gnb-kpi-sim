@@ -9,35 +9,37 @@ CREATE OR REPLACE VIEW default.pm_15m AS
         run_id,
         meas_obj_class,
         meas_obj_ldn,
-        any(seed) AS seed,
-        any(gnb_id) AS gnb_id,
-        any(cell_id) AS cell_id,
-        any(persona) AS persona,
-        max(suspect) AS suspect,
+        any(src_seed) AS seed,
+        any(src_gnb_id) AS gnb_id,
+        any(src_cell_id) AS cell_id,
+        any(src_persona) AS persona,
+        max(src_suspect) AS suspect,
         count() AS rops,
         map(
-            'RRU.PrbUsedDl', avg(counters['RRU.PrbUsedDl']),
-            'RRU.PrbUsedUl', avg(counters['RRU.PrbUsedUl']),
-            'RRU.PrbAvailDl', toFloat64(argMax(counters['RRU.PrbAvailDl'], begin_time)),
-            'RRU.PrbAvailUl', toFloat64(argMax(counters['RRU.PrbAvailUl'], begin_time)),
-            'RRU.PrbTotDl', avg(counters['RRU.PrbTotDl']),
-            'RRU.PrbTotUl', avg(counters['RRU.PrbTotUl']),
-            'DRB.UEThpDl', if(sum(vendor_ext['VS.ThpTimeDl']) > 0, 1000.0 * sum(vendor_ext['VS.ThpVolDl']) / sum(vendor_ext['VS.ThpTimeDl']), nan),
-            'DRB.UEThpUl', if(sum(vendor_ext['VS.ThpTimeUl']) > 0, 1000.0 * sum(vendor_ext['VS.ThpVolUl']) / sum(vendor_ext['VS.ThpTimeUl']), nan),
-            'DRB.MeanActiveUeDl', avg(counters['DRB.MeanActiveUeDl']),
-            'TB.TotNbrDl', toFloat64(sum(counters['TB.TotNbrDl'])),
-            'TB.ErrTotalNbrDl', toFloat64(sum(counters['TB.ErrTotalNbrDl'])),
-            'TB.ResidualErrNbrDl', toFloat64(sum(counters['TB.ResidualErrNbrDl']))) AS counters,
+            'RRU.PrbUsedDl', avg(src_counters['RRU.PrbUsedDl']),
+            'RRU.PrbUsedUl', avg(src_counters['RRU.PrbUsedUl']),
+            'RRU.PrbAvailDl', toFloat64(argMax(src_counters['RRU.PrbAvailDl'], begin_time)),
+            'RRU.PrbAvailUl', toFloat64(argMax(src_counters['RRU.PrbAvailUl'], begin_time)),
+            'RRU.PrbTotDl', avg(src_counters['RRU.PrbTotDl']),
+            'RRU.PrbTotUl', avg(src_counters['RRU.PrbTotUl']),
+            'DRB.UEThpDl', if(sum(src_vendor_ext['VS.ThpTimeDl']) > 0, 1000.0 * sum(src_vendor_ext['VS.ThpVolDl']) / sum(src_vendor_ext['VS.ThpTimeDl']), nan),
+            'DRB.UEThpUl', if(sum(src_vendor_ext['VS.ThpTimeUl']) > 0, 1000.0 * sum(src_vendor_ext['VS.ThpVolUl']) / sum(src_vendor_ext['VS.ThpTimeUl']), nan),
+            'DRB.MeanActiveUeDl', avg(src_counters['DRB.MeanActiveUeDl']),
+            'TB.TotNbrDl', toFloat64(sum(src_counters['TB.TotNbrDl'])),
+            'TB.ErrTotalNbrDl', toFloat64(sum(src_counters['TB.ErrTotalNbrDl'])),
+            'TB.ResidualErrNbrDl', toFloat64(sum(src_counters['TB.ResidualErrNbrDl']))) AS counters,
         map(
-            'CARR.WBCQIDist', sumForEach(dists['CARR.WBCQIDist'])) AS dists,
+            'CARR.WBCQIDist', sumForEach(src_dists['CARR.WBCQIDist'])) AS dists,
         map(
-            'VS.SinrAvgDb', avg(vendor_ext['VS.SinrAvgDb']),
-            'VS.ThpVolDl', toFloat64(sum(vendor_ext['VS.ThpVolDl'])),
-            'VS.ThpTimeDl', toFloat64(sum(vendor_ext['VS.ThpTimeDl'])),
-            'VS.ThpVolUl', toFloat64(sum(vendor_ext['VS.ThpVolUl'])),
-            'VS.ThpTimeUl', toFloat64(sum(vendor_ext['VS.ThpTimeUl']))) AS vendor_ext
-    FROM default.pm_1m FINAL
-    WHERE meas_obj_class = 'NRCellDU'
+            'VS.SinrAvgDb', avg(src_vendor_ext['VS.SinrAvgDb']),
+            'VS.ThpVolDl', toFloat64(sum(src_vendor_ext['VS.ThpVolDl'])),
+            'VS.ThpTimeDl', toFloat64(sum(src_vendor_ext['VS.ThpTimeDl'])),
+            'VS.ThpVolUl', toFloat64(sum(src_vendor_ext['VS.ThpVolUl'])),
+            'VS.ThpTimeUl', toFloat64(sum(src_vendor_ext['VS.ThpTimeUl']))) AS vendor_ext
+    FROM (
+        SELECT begin_time, run_id, meas_obj_class, meas_obj_ldn, seed AS src_seed, gnb_id AS src_gnb_id, cell_id AS src_cell_id, persona AS src_persona, suspect AS src_suspect, counters AS src_counters, dists AS src_dists, vendor_ext AS src_vendor_ext
+        FROM default.pm_1m FINAL
+        WHERE meas_obj_class = 'NRCellDU')
     GROUP BY bucket_start, run_id, meas_obj_class, meas_obj_ldn
     UNION ALL
     SELECT
@@ -46,21 +48,23 @@ CREATE OR REPLACE VIEW default.pm_15m AS
         run_id,
         meas_obj_class,
         meas_obj_ldn,
-        any(seed) AS seed,
-        any(gnb_id) AS gnb_id,
-        any(cell_id) AS cell_id,
-        any(persona) AS persona,
-        max(suspect) AS suspect,
+        any(src_seed) AS seed,
+        any(src_gnb_id) AS gnb_id,
+        any(src_cell_id) AS cell_id,
+        any(src_persona) AS persona,
+        max(src_suspect) AS suspect,
         count() AS rops,
         map(
-            'RRC.ConnMean', avg(counters['RRC.ConnMean']),
-            'RRC.ConnMax', toFloat64(max(counters['RRC.ConnMax'])),
-            'RRC.ConnEstabAtt', toFloat64(sum(counters['RRC.ConnEstabAtt'])),
-            'RRC.ConnEstabSucc', toFloat64(sum(counters['RRC.ConnEstabSucc']))) AS counters,
+            'RRC.ConnMean', avg(src_counters['RRC.ConnMean']),
+            'RRC.ConnMax', toFloat64(max(src_counters['RRC.ConnMax'])),
+            'RRC.ConnEstabAtt', toFloat64(sum(src_counters['RRC.ConnEstabAtt'])),
+            'RRC.ConnEstabSucc', toFloat64(sum(src_counters['RRC.ConnEstabSucc']))) AS counters,
         CAST(map(), 'Map(String, Array(UInt64))') AS dists,
         CAST(map(), 'Map(String, Float64)') AS vendor_ext
-    FROM default.pm_1m FINAL
-    WHERE meas_obj_class = 'NRCellCU'
+    FROM (
+        SELECT begin_time, run_id, meas_obj_class, meas_obj_ldn, seed AS src_seed, gnb_id AS src_gnb_id, cell_id AS src_cell_id, persona AS src_persona, suspect AS src_suspect, counters AS src_counters, dists AS src_dists, vendor_ext AS src_vendor_ext
+        FROM default.pm_1m FINAL
+        WHERE meas_obj_class = 'NRCellCU')
     GROUP BY bucket_start, run_id, meas_obj_class, meas_obj_ldn;
 
 CREATE OR REPLACE VIEW default.pm_1h AS
@@ -70,35 +74,37 @@ CREATE OR REPLACE VIEW default.pm_1h AS
         run_id,
         meas_obj_class,
         meas_obj_ldn,
-        any(seed) AS seed,
-        any(gnb_id) AS gnb_id,
-        any(cell_id) AS cell_id,
-        any(persona) AS persona,
-        max(suspect) AS suspect,
+        any(src_seed) AS seed,
+        any(src_gnb_id) AS gnb_id,
+        any(src_cell_id) AS cell_id,
+        any(src_persona) AS persona,
+        max(src_suspect) AS suspect,
         count() AS rops,
         map(
-            'RRU.PrbUsedDl', avg(counters['RRU.PrbUsedDl']),
-            'RRU.PrbUsedUl', avg(counters['RRU.PrbUsedUl']),
-            'RRU.PrbAvailDl', toFloat64(argMax(counters['RRU.PrbAvailDl'], begin_time)),
-            'RRU.PrbAvailUl', toFloat64(argMax(counters['RRU.PrbAvailUl'], begin_time)),
-            'RRU.PrbTotDl', avg(counters['RRU.PrbTotDl']),
-            'RRU.PrbTotUl', avg(counters['RRU.PrbTotUl']),
-            'DRB.UEThpDl', if(sum(vendor_ext['VS.ThpTimeDl']) > 0, 1000.0 * sum(vendor_ext['VS.ThpVolDl']) / sum(vendor_ext['VS.ThpTimeDl']), nan),
-            'DRB.UEThpUl', if(sum(vendor_ext['VS.ThpTimeUl']) > 0, 1000.0 * sum(vendor_ext['VS.ThpVolUl']) / sum(vendor_ext['VS.ThpTimeUl']), nan),
-            'DRB.MeanActiveUeDl', avg(counters['DRB.MeanActiveUeDl']),
-            'TB.TotNbrDl', toFloat64(sum(counters['TB.TotNbrDl'])),
-            'TB.ErrTotalNbrDl', toFloat64(sum(counters['TB.ErrTotalNbrDl'])),
-            'TB.ResidualErrNbrDl', toFloat64(sum(counters['TB.ResidualErrNbrDl']))) AS counters,
+            'RRU.PrbUsedDl', avg(src_counters['RRU.PrbUsedDl']),
+            'RRU.PrbUsedUl', avg(src_counters['RRU.PrbUsedUl']),
+            'RRU.PrbAvailDl', toFloat64(argMax(src_counters['RRU.PrbAvailDl'], begin_time)),
+            'RRU.PrbAvailUl', toFloat64(argMax(src_counters['RRU.PrbAvailUl'], begin_time)),
+            'RRU.PrbTotDl', avg(src_counters['RRU.PrbTotDl']),
+            'RRU.PrbTotUl', avg(src_counters['RRU.PrbTotUl']),
+            'DRB.UEThpDl', if(sum(src_vendor_ext['VS.ThpTimeDl']) > 0, 1000.0 * sum(src_vendor_ext['VS.ThpVolDl']) / sum(src_vendor_ext['VS.ThpTimeDl']), nan),
+            'DRB.UEThpUl', if(sum(src_vendor_ext['VS.ThpTimeUl']) > 0, 1000.0 * sum(src_vendor_ext['VS.ThpVolUl']) / sum(src_vendor_ext['VS.ThpTimeUl']), nan),
+            'DRB.MeanActiveUeDl', avg(src_counters['DRB.MeanActiveUeDl']),
+            'TB.TotNbrDl', toFloat64(sum(src_counters['TB.TotNbrDl'])),
+            'TB.ErrTotalNbrDl', toFloat64(sum(src_counters['TB.ErrTotalNbrDl'])),
+            'TB.ResidualErrNbrDl', toFloat64(sum(src_counters['TB.ResidualErrNbrDl']))) AS counters,
         map(
-            'CARR.WBCQIDist', sumForEach(dists['CARR.WBCQIDist'])) AS dists,
+            'CARR.WBCQIDist', sumForEach(src_dists['CARR.WBCQIDist'])) AS dists,
         map(
-            'VS.SinrAvgDb', avg(vendor_ext['VS.SinrAvgDb']),
-            'VS.ThpVolDl', toFloat64(sum(vendor_ext['VS.ThpVolDl'])),
-            'VS.ThpTimeDl', toFloat64(sum(vendor_ext['VS.ThpTimeDl'])),
-            'VS.ThpVolUl', toFloat64(sum(vendor_ext['VS.ThpVolUl'])),
-            'VS.ThpTimeUl', toFloat64(sum(vendor_ext['VS.ThpTimeUl']))) AS vendor_ext
-    FROM default.pm_1m FINAL
-    WHERE meas_obj_class = 'NRCellDU'
+            'VS.SinrAvgDb', avg(src_vendor_ext['VS.SinrAvgDb']),
+            'VS.ThpVolDl', toFloat64(sum(src_vendor_ext['VS.ThpVolDl'])),
+            'VS.ThpTimeDl', toFloat64(sum(src_vendor_ext['VS.ThpTimeDl'])),
+            'VS.ThpVolUl', toFloat64(sum(src_vendor_ext['VS.ThpVolUl'])),
+            'VS.ThpTimeUl', toFloat64(sum(src_vendor_ext['VS.ThpTimeUl']))) AS vendor_ext
+    FROM (
+        SELECT begin_time, run_id, meas_obj_class, meas_obj_ldn, seed AS src_seed, gnb_id AS src_gnb_id, cell_id AS src_cell_id, persona AS src_persona, suspect AS src_suspect, counters AS src_counters, dists AS src_dists, vendor_ext AS src_vendor_ext
+        FROM default.pm_1m FINAL
+        WHERE meas_obj_class = 'NRCellDU')
     GROUP BY bucket_start, run_id, meas_obj_class, meas_obj_ldn
     UNION ALL
     SELECT
@@ -107,19 +113,21 @@ CREATE OR REPLACE VIEW default.pm_1h AS
         run_id,
         meas_obj_class,
         meas_obj_ldn,
-        any(seed) AS seed,
-        any(gnb_id) AS gnb_id,
-        any(cell_id) AS cell_id,
-        any(persona) AS persona,
-        max(suspect) AS suspect,
+        any(src_seed) AS seed,
+        any(src_gnb_id) AS gnb_id,
+        any(src_cell_id) AS cell_id,
+        any(src_persona) AS persona,
+        max(src_suspect) AS suspect,
         count() AS rops,
         map(
-            'RRC.ConnMean', avg(counters['RRC.ConnMean']),
-            'RRC.ConnMax', toFloat64(max(counters['RRC.ConnMax'])),
-            'RRC.ConnEstabAtt', toFloat64(sum(counters['RRC.ConnEstabAtt'])),
-            'RRC.ConnEstabSucc', toFloat64(sum(counters['RRC.ConnEstabSucc']))) AS counters,
+            'RRC.ConnMean', avg(src_counters['RRC.ConnMean']),
+            'RRC.ConnMax', toFloat64(max(src_counters['RRC.ConnMax'])),
+            'RRC.ConnEstabAtt', toFloat64(sum(src_counters['RRC.ConnEstabAtt'])),
+            'RRC.ConnEstabSucc', toFloat64(sum(src_counters['RRC.ConnEstabSucc']))) AS counters,
         CAST(map(), 'Map(String, Array(UInt64))') AS dists,
         CAST(map(), 'Map(String, Float64)') AS vendor_ext
-    FROM default.pm_1m FINAL
-    WHERE meas_obj_class = 'NRCellCU'
+    FROM (
+        SELECT begin_time, run_id, meas_obj_class, meas_obj_ldn, seed AS src_seed, gnb_id AS src_gnb_id, cell_id AS src_cell_id, persona AS src_persona, suspect AS src_suspect, counters AS src_counters, dists AS src_dists, vendor_ext AS src_vendor_ext
+        FROM default.pm_1m FINAL
+        WHERE meas_obj_class = 'NRCellCU')
     GROUP BY bucket_start, run_id, meas_obj_class, meas_obj_ldn;

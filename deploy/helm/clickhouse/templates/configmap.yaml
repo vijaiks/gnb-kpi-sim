@@ -23,3 +23,15 @@ data:
       </named_collections>
       {{- end }}
     </clickhouse>
+  {{- if .Values.kafka.enabled }}
+  # The Kafka engine tables read broker settings from the named collection kafka_ran; the
+  # migration user needs the right to use it (XML users cannot be granted rights with SQL).
+  zz-gnb-kpi-sim-users.xml: |
+    <clickhouse>
+      <users>
+        <{{ .Values.auth.user }}>
+          <named_collection_control>1</named_collection_control>
+        </{{ .Values.auth.user }}>
+      </users>
+    </clickhouse>
+  {{- end }}

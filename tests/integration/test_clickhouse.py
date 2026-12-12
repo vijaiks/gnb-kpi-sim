@@ -108,12 +108,12 @@ def test_bad_messages_go_to_the_error_table(ch, loaded) -> None:
     before = int(ch.command(f"SELECT count() FROM {DB}.pm_1m"))
     ch.insert(f"{DB}.pm_ingest", [["not json"], ['{"run_id": "x"}']], column_names=["raw"])
     errors = ch.query(f"SELECT stage, raw FROM {DB}.pm_kafka_errors ORDER BY raw").result_rows
-    assert errors == [("parse", '{"run_id": "x"}'), ("parse", "not json")]
+    assert errors == [("parse", "not json"), ("parse", '{"run_id": "x"}')]  # byte order
     assert int(ch.command(f"SELECT count() FROM {DB}.pm_1m")) == before
 
 
-def test_duplicate_deliveries_collapse(ch, first_hour) -> None:
-    dup = [dict(copy.deepcopy(r), run_id="it-dup") for r in first_hour[0]]
+def test_duplicate_deliveries_collapse(ch, loaded) -> None:
+    dup = [dict(copy.deepcopy(r), run_id="it-dup") for r in loaded[0]]
     ingest(ch, dup)
     ingest(ch, dup)  # e.g. a consumer restart re-reads an uncommitted block
     q = f"FROM {DB}.pm_1m WHERE run_id = 'it-dup'"
@@ -123,11 +123,13 @@ def test_duplicate_deliveries_collapse(ch, first_hour) -> None:
     assert int(ch.command(f"SELECT count() {q}")) == 300
     keys = ch.command(f"SELECT uniqExact(run_id, meas_obj_ldn, begin_time) {q}")
     assert int(keys) == 300
+    # same (ldn, begin_time) in another run must not replace this run's rows under FINAL
+    n = ch.command(f"SELECT count() FROM {DB}.pm_1m FINAL WHERE run_id = '{RUN}'")
+    assert int(n) == 60 * 300
 
 
 def hand_rollup(records: list[dict]) -> dict:
     m = [r["measurements"] for r in records]
-    v = [r["vendor_ext"] for r in records]
     out: dict = {}
     if "RRC.ConnEstabAtt" in m[0]:
         out["RRC.ConnEstabAtt"] = sum(x["RRC.ConnEstabAtt"] for x in m)
@@ -135,6 +137,7 @@ def hand_rollup(records: list[dict]) -> dict:
         out["RRC.ConnMax"] = max(x["RRC.ConnMax"] for x in m)
         out["RRC.ConnMean"] = float(np.mean([x["RRC.ConnMean"] for x in m]))
         return out
+    v = [r["vendor_ext"] for r in records]  # NRCellDU only
     out["TB.TotNbrDl"] = sum(x["TB.TotNbrDl"] for x in m)
     out["RRU.PrbTotDl"] = float(np.mean([x["RRU.PrbTotDl"] for x in m]))
     out["RRU.PrbAvailDl"] = m[-1]["RRU.PrbAvailDl"]

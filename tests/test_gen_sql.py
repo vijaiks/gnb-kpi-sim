@@ -17,14 +17,18 @@ def test_committed_migrations_match_the_config() -> None:
 
 def test_rollup_rules() -> None:
     sql = render(load_scenario(CONFIG), "c")[ROLLUPS_FILE]
-    assert "'RRC.ConnEstabAtt', toFloat64(sum(counters['RRC.ConnEstabAtt']))" in sql
-    assert "'RRC.ConnMax', toFloat64(max(counters['RRC.ConnMax']))" in sql
-    assert "'RRC.ConnMean', avg(counters['RRC.ConnMean'])" in sql
-    assert "'CARR.WBCQIDist', sumForEach(dists['CARR.WBCQIDist'])" in sql
+    assert "'RRC.ConnEstabAtt', toFloat64(sum(src_counters['RRC.ConnEstabAtt']))" in sql
+    assert "'RRC.ConnMax', toFloat64(max(src_counters['RRC.ConnMax']))" in sql
+    assert "'RRC.ConnMean', avg(src_counters['RRC.ConnMean'])" in sql
+    assert "'CARR.WBCQIDist', sumForEach(src_dists['CARR.WBCQIDist'])" in sql
     # UE throughput: volume / time, never an average of per-minute throughputs
-    assert "1000.0 * sum(vendor_ext['VS.ThpVolDl']) / sum(vendor_ext['VS.ThpTimeDl'])" in sql
-    assert "avg(counters['DRB.UEThpDl'])" not in sql
+    thp = "1000.0 * sum(src_vendor_ext['VS.ThpVolDl']) / sum(src_vendor_ext['VS.ThpTimeDl'])"
+    assert thp in sql
+    assert "avg(src_counters['DRB.UEThpDl'])" not in sql
     assert sql.count("FROM default.pm_1m FINAL") == 4  # 2 classes x (15m, 1h)
+    # aggregates read only the renamed inputs, never a column that is also an output alias
+    for col in ("counters", "dists", "vendor_ext", "seed", "suspect"):
+        assert f"({col}[" not in sql and f"({col})" not in sql
 
 
 def test_kpis_are_ratios_of_sums_and_pending_ones_are_listed() -> None:

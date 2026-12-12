@@ -40,14 +40,19 @@ spec:
           ports:
             - name: http
               containerPort: {{ .Values.service.port }}
-          readinessProbe:
-            httpGet: {path: /health/ready, port: http}
-            initialDelaySeconds: 10
+            # Quarkus serves health on its management interface, not on the API port
+            - name: management
+              containerPort: 9000
+          startupProbe:
+            httpGet: {path: /health/started, port: management}
             periodSeconds: 5
-            failureThreshold: 24
+            failureThreshold: 60
+          readinessProbe:
+            httpGet: {path: /health/ready, port: management}
+            periodSeconds: 5
+            failureThreshold: 6
           livenessProbe:
-            httpGet: {path: /health/live, port: http}
-            initialDelaySeconds: 60
+            httpGet: {path: /health/live, port: management}
             periodSeconds: 15
             failureThreshold: 4
           securityContext:

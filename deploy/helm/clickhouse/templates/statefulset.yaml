@@ -64,6 +64,12 @@ spec:
               mountPath: /etc/clickhouse-server/config.d/zz-gnb-kpi-sim.xml
               subPath: zz-gnb-kpi-sim.xml
               readOnly: true
+            {{- if .Values.kafka.enabled }}
+            - name: config
+              mountPath: /etc/clickhouse-server/users.d/zz-gnb-kpi-sim-users.xml
+              subPath: zz-gnb-kpi-sim-users.xml
+              readOnly: true
+            {{- end }}
       volumes:
         - name: config
           configMap:

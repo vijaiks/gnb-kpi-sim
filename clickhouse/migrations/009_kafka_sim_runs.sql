@@ -25,8 +25,13 @@ SELECT
 FROM default.sim_run_kafka
 WHERE length(_error) = 0 AND JSONExtractString(raw, 'run_id') != '';
 
+-- The subquery renames the payload to msg: an output alias `raw` would otherwise shadow the
+-- payload column in WHERE (and every good event would be logged as an error).
 CREATE MATERIALIZED VIEW IF NOT EXISTS default.sim_run_kafka_err_mv TO default.pm_kafka_errors AS
-SELECT 'kafka' AS stage, _topic AS kafka_topic, _partition AS kafka_partition,
-       _offset AS kafka_offset, _error AS error, _raw_message AS raw
-FROM default.sim_run_kafka
-WHERE length(_error) > 0 OR JSONExtractString(raw, 'run_id') = '';
+SELECT 'kafka' AS stage, kafka_topic, kafka_partition, kafka_offset, error,
+       if(length(error) > 0, raw_message, msg) AS raw
+FROM (
+    SELECT raw AS msg, _topic AS kafka_topic, _partition AS kafka_partition,
+           _offset AS kafka_offset, _error AS error, _raw_message AS raw_message
+    FROM default.sim_run_kafka)
+WHERE length(error) > 0 OR JSONExtractString(msg, 'run_id') = '';
