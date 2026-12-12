@@ -60,7 +60,8 @@ The simulator generates 3GPP TS 28.552 counters from a 24-hour traffic model; Cl
 
 ## Kafka topics
 
-- `ran.pm.v1` (key: meas_obj_ldn), `ran.event.v1` (fault labels), `ran.topology.v1` (compacted),
+- `ran.pm.v1` (key: meas_obj_ldn, 6 partitions), `ran.event.v1` (fault labels only, the ML label stream),
+  `ran.topology.v1` (compacted), `sim.run.v1` (run lifecycle events; fills `sim_runs`),
   `ran.forecast.v1`, `rapp.action.v1`
 
 ## Commands
@@ -71,6 +72,8 @@ The simulator generates 3GPP TS 28.552 counters from a 24-hour traffic model; Cl
 - Add or change a dependency: `uv add <pkg>` / `uv add --dev <pkg>`, then commit `pyproject.toml` and `uv.lock` together.
   Never use `pip install` in this repo.
 - Dev cluster: `make up-dev`, `make migrate`, `make verify-dev`, `make down` (see `make help`)
+- Simulator service (phase 2): `make sim-up`, `make sim-ctl ARGS="start --run-id X --mode accelerated --speed max --days 90"`,
+  `make pipeline-check RUN_ID=X`; rollup/KPI SQL is generated: `make gen-sql` after editing aggregation rules or KPIs
 - Run simulator locally (phase 1): `uv run python -m sim.run --config config/scenario-1.v2.json --mode backfill --days 7`
 
 ## Coding conventions

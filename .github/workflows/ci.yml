@@ -52,3 +52,26 @@ jobs:
           --build-arg UV_VERSION="$UV_VERSION"
           -t gnb-kpi-sim:ci .
       - run: docker run --rm gnb-kpi-sim:ci
+
+  integration:
+    # Record parser, dedup, rollup and KPI views against a real ClickHouse (pinned image).
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - name: Load pinned versions
+        run: grep -E '^[A-Z_]+=' deploy/versions.env >> "$GITHUB_ENV"
+      - uses: astral-sh/setup-uv@v7
+        with:
+          version: ${{ env.UV_VERSION }}
+      - run: uv sync --locked
+      - name: Start ClickHouse (throwaway password generated per run)
+        run: |
+          pw="$(openssl rand -hex 16)"
+          echo "::add-mask::$pw"
+          echo "CH_IT_PASSWORD=$pw" >> "$GITHUB_ENV"
+          docker run -d --name ch -p 8123:8123 -e CLICKHOUSE_PASSWORD="$pw" \
+            "$CLICKHOUSE_IMAGE:$CLICKHOUSE_IMAGE_TAG"
+          for _ in $(seq 60); do curl -fs http://localhost:8123/ping && break; sleep 1; done
+      - run: uv run --locked pytest -q -m clickhouse tests/integration
+        env:
+          CH_IT_HOST: localhost

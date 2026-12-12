@@ -46,3 +46,5 @@ select = ["E", "F", "I", "UP", "B"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = "-ra"
+markers = ["clickhouse: needs a ClickHouse server (CH_IT_HOST); see tests/integration"]
+filterwarnings = ["ignore:Using `httpx` with `starlette.testclient` is deprecated"]

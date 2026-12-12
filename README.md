@@ -19,11 +19,11 @@ make install       # uv sync --locked
 make lint test     # uv run ruff / uv run pytest
 
 # Dev cluster (kubectl context must be kind-dev); pinned versions: deploy/versions.env
-make up-dev        # ClickHouse in ns "data", Grafana in ns "obs"
+make up-dev        # Strimzi+Kafka, Apicurio, Redis, ClickHouse in ns "data"; Grafana in ns "obs"
 make migrate       # apply clickhouse/migrations (re-runnable)
 make verify-dev    # Grafana queries the ClickHouse smoke_test table
 make grafana-port-forward   # http://localhost:3000
-make down          # remove both releases and namespaces
+make down          # remove all releases, Strimzi CRDs and namespaces
 
 # Simulator (Phase 1)
 make backfill-dev DAYS=7 RUN_ID=scn1-dev   # build + kind-load image, run the backfill Job (ns sim)
@@ -32,6 +32,18 @@ make backfill-local DAYS=1 RUN_ID=local    # same, but run on this machine via p
 uv run python -m sim.run --config config/scenario-1.v2.json --days 1 --run-id t --output none
 uv run python -m sim.calibrate --config config/scenario-1.v2.json --days 5   # busy-hour PRB spread
 make dashboards                            # re-ship dashboards/grafana/*.json to Grafana
+
+# Phase 2: Kafka pipeline (sim -> ran.pm.v1 -> ClickHouse pm_1m -> pm_15m/pm_1h -> kpi_15m/kpi_1h)
+make sim-up                                # build, load and deploy the simulator service + control API (ns sim)
+make sim-ctl ARGS="start --run-id scn1-90d --mode backfill --speed max --days 90"
+make sim-ctl ARGS="start --run-id live --mode realtime"   # 1 ROP per minute; latest record per DN in Redis
+make sim-ctl ARGS="speed 1440"             # accelerated mode only
+make sim-ctl ARGS="status"                 # or stop | seed N | run_id X | wait --timeout 3600
+make pipeline-check RUN_ID=scn1-90d        # rows, FINAL, unique keys, sim_runs, pm_kafka_errors, lag, disk
+make backfill-dev DAYS=1 RUN_ID=x OUTPUT=kafka   # one-shot Job instead of the service
+make register-schemas                      # pm, topology and run-event schemas in Apicurio
+make gen-sql                               # regenerate migrations 006/007 from the config
+make test-integration                      # pytest -m clickhouse against the dev ClickHouse (db gnb_it)
 
 # Simulator image (no registry: loaded straight into the kind cluster "dev")
 make docker-build  # gnb-kpi-sim:dev

@@ -1,0 +1,70 @@
+{{- if .Values.service.enabled }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: sim
+  labels: &labels
+    app.kubernetes.io/name: sim
+    app.kubernetes.io/part-of: gnb-kpi-sim
+spec:
+  replicas: 1  # one runner: the control channel drives a single active run
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: sim
+  template:
+    metadata:
+      labels: *labels
+    spec:
+      {{- include "sim.podSecurity" . | nindent 6 }}
+      terminationGracePeriodSeconds: 60
+      containers:
+        - name: sim
+          image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          workingDir: /app
+          command: ["python", "-m", "uvicorn", "sim.api.app:app", "--host", "0.0.0.0",
+                    "--port", "{{ .Values.service.port }}"]
+          env:
+            - name: SIM_CONFIG
+              value: {{ .Values.config | quote }}
+            - name: SIM_VALIDATE
+              value: {{ .Values.validate | quote }}
+            {{- include "sim.env" . | nindent 12 }}
+          ports:
+            - name: http
+              containerPort: {{ .Values.service.port }}
+          readinessProbe:
+            httpGet: {path: /healthz, port: http}
+            periodSeconds: 5
+          livenessProbe:
+            httpGet: {path: /healthz, port: http}
+            initialDelaySeconds: 20
+            periodSeconds: 20
+            failureThreshold: 6
+          {{- include "sim.containerSecurity" . | nindent 10 }}
+          resources:
+            {{- toYaml .Values.resources | nindent 12 }}
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: tmp
+          emptyDir: {}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: sim
+  labels:
+    app.kubernetes.io/name: sim
+    app.kubernetes.io/part-of: gnb-kpi-sim
+spec:
+  selector:
+    app.kubernetes.io/name: sim
+  ports:
+    - name: http
+      port: {{ .Values.service.port }}
+      targetPort: http
+{{- end }}
