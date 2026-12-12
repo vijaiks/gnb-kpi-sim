@@ -15,6 +15,7 @@ dependencies = [
     "pandas",
     "clickhouse-connect",
     "jsonschema",
+    "tzdata>=2026.6",
 ]
 
 # Dev-only tools (PEP 735). `uv sync` installs this group by default; exact versions live in uv.lock.

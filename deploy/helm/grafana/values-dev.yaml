@@ -33,6 +33,25 @@ datasources:
         secureJsonData:
           password: $CH_PASSWORD
 
+# Dashboards: JSON files from dashboards/grafana/, shipped as a ConfigMap by `make dashboards`
+# (which up-dev runs before installing Grafana). Grafana re-reads the folder every 30 s.
+dashboardProviders:
+  dashboardproviders.yaml:
+    apiVersion: 1
+    providers:
+      - name: gnb-kpi-sim
+        orgId: 1
+        folder: gnb-kpi-sim
+        type: file
+        disableDeletion: true
+        editable: false
+        updateIntervalSeconds: 30
+        options:
+          path: /var/lib/grafana/dashboards/gnb-kpi-sim
+
+dashboardsConfigMaps:
+  gnb-kpi-sim: grafana-dashboards-gnb-kpi-sim
+
 # Stay inside the obs namespace: Role/RoleBinding instead of ClusterRole/ClusterRoleBinding.
 rbac:
   namespaced: true

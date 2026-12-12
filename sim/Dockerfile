@@ -33,5 +33,5 @@ RUN uv sync --locked --no-dev --no-editable \
     && useradd --uid 10001 --no-create-home sim
 
 USER 10001
-# Placeholder until Phase 1 adds sim.run
-CMD ["python", "-c", "import sim; print('sim', sim.__version__)"]
+# Default: show CLI help; the backfill Job (deploy/helm/sim) passes its own arguments
+CMD ["python", "-m", "sim.run", "--help"]

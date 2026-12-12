@@ -1,5 +1,5 @@
 {
-  "schema_version": "2.0",
+  "schema_version": "2.1",
   "scenario_id": "scenario-1",
   "description": "3 gNBs x 50 NR cells (150 cells), 1-minute ROP, statistical engine, 3GPP TS 28.552 counters per managed object, 24-hour persona-based traffic with weekly pattern, events and labelled faults.",
   "run": {
@@ -18,7 +18,43 @@
       "sigma": 0.08
     },
     "interference_coupling": 0.25,
-    "consistency_checks": true
+    "consistency_checks": true,
+    "cell_variation": {
+      "load_sigma": 0.25,
+      "sinr_offset_sd_db": 3.0
+    },
+    "model": {
+      "ar1_phi": 0.95,
+      "rrc_conn_per_active_ue": 2.5,
+      "conn_max_z": 2.0,
+      "rrc_session_s": 120,
+      "rrc_fail_base": 0.003,
+      "rrc_fail_low_sinr_extra": 0.05,
+      "rrc_fail_sinr_ref_db": 0.0,
+      "rrc_fail_sinr_slope_db": 2.0,
+      "rrc_congestion_start_util": 0.85,
+      "rrc_congestion_fail_max": 0.05,
+      "inr_full_load": 4.0,
+      "cqi1_sinr_db": -6.7,
+      "cqi_step_db": 1.9,
+      "cqi_reports_per_ue_min": 600,
+      "ul_sinr_offset_db": 3.0,
+      "rank_sinr_offset_db": 3.0,
+      "rank_db_per_layer": 6.0,
+      "special_slot_symbols": {
+        "dl": 10,
+        "gp": 2,
+        "ul": 2
+      },
+      "overhead_dl": 0.14,
+      "overhead_ul": 0.08,
+      "max_ue_per_slot": 4,
+      "bler_target": 0.1,
+      "bler_low_sinr_extra": 0.2,
+      "bler_sinr_ref_db": 5.0,
+      "bler_sinr_slope_db": 2.0,
+      "harq_residual_exponent": 3
+    }
   },
   "output": {
     "encoding": "json",
@@ -50,6 +86,7 @@
       "max_layers_dl": 4,
       "max_layers_ul": 2,
       "max_mod_dl": "256QAM",
+      "idle_prb_floor": 0.05,
       "power_model_w": {
         "idle": 300,
         "max": 1000,
@@ -65,6 +102,7 @@
       "max_layers_dl": 2,
       "max_layers_ul": 1,
       "max_mod_dl": "256QAM",
+      "idle_prb_floor": 0.05,
       "power_model_w": {
         "idle": 150,
         "max": 400,
@@ -303,19 +341,22 @@
           "group_id": "dt-business",
           "count": 30,
           "persona": "business",
-          "carrier": "n78_100"
+          "carrier": "n78_100",
+          "load_scale": 0.727
         },
         {
           "group_id": "dt-station",
           "count": 12,
           "persona": "transport_hub",
-          "carrier": "n78_100"
+          "carrier": "n78_100",
+          "load_scale": 0.272
         },
         {
           "group_id": "dt-stadium",
           "count": 8,
           "persona": "stadium",
-          "carrier": "n78_100"
+          "carrier": "n78_100",
+          "load_scale": 0.466
         }
       ]
     },
@@ -327,19 +368,22 @@
           "group_id": "sb-residential",
           "count": 35,
           "persona": "residential",
-          "carrier": "n78_100"
+          "carrier": "n78_100",
+          "load_scale": 0.352
         },
         {
           "group_id": "sb-coverage",
           "count": 10,
           "persona": "residential",
-          "carrier": "n28_20"
+          "carrier": "n28_20",
+          "load_scale": 0.098
         },
         {
           "group_id": "sb-business",
           "count": 5,
           "persona": "business",
-          "carrier": "n78_100"
+          "carrier": "n78_100",
+          "load_scale": 0.595
         }
       ]
     },
@@ -351,19 +395,22 @@
           "group_id": "rr-rural",
           "count": 30,
           "persona": "rural",
-          "carrier": "n28_20"
+          "carrier": "n28_20",
+          "load_scale": 0.174
         },
         {
           "group_id": "rr-highway",
           "count": 10,
           "persona": "transport_hub",
-          "carrier": "n78_100"
+          "carrier": "n78_100",
+          "load_scale": 0.314
         },
         {
           "group_id": "rr-village",
           "count": 10,
           "persona": "residential",
-          "carrier": "n28_20"
+          "carrier": "n28_20",
+          "load_scale": 0.056
         }
       ]
     }

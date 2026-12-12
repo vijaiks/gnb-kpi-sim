@@ -1,0 +1,30 @@
+# Simulator image: built locally and loaded into kind (make docker-build kind-load); no registry.
+image:
+  repository: gnb-kpi-sim
+  tag: dev
+  pullPolicy: Never
+
+backfill:
+  config: config/scenario-1.v2.json
+  days: 7
+  runId: scn1-dev
+  validate: sample
+  # Fail the Job if it runs longer than this (seconds)
+  activeDeadlineSeconds: 1200
+
+clickhouse:
+  host: clickhouse.data.svc.cluster.local
+  port: 8123
+  user: default
+  database: default
+  # Password comes from this Secret in the Job's namespace (synced by ensure-secrets.sh)
+  existingSecret: clickhouse-auth
+  passwordKey: password
+
+resources:
+  requests:
+    cpu: 500m
+    memory: 512Mi
+  limits:
+    cpu: "2"
+    memory: 1Gi

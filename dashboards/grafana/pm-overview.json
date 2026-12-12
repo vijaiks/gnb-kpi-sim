@@ -1,0 +1,211 @@
+{
+  "uid": "gnb-pm-overview",
+  "title": "gNB PM overview",
+  "description": "Simulated NRCellDU PM data from pm_1m (Phase 1). Local time = scenario run.timezone.",
+  "tags": ["gnb-kpi-sim", "pm"],
+  "timezone": "America/Los_Angeles",
+  "editable": true,
+  "graphTooltip": 1,
+  "schemaVersion": 39,
+  "version": 1,
+  "refresh": "",
+  "time": { "from": "2026-01-05T08:00:00.000Z", "to": "2026-01-12T08:00:00.000Z" },
+  "templating": {
+    "list": [
+      {
+        "name": "tz",
+        "label": "Local time zone",
+        "type": "constant",
+        "query": "America/Los_Angeles",
+        "hide": 2
+      },
+      {
+        "name": "run_id",
+        "label": "Run",
+        "type": "query",
+        "datasource": { "type": "grafana-clickhouse-datasource", "uid": "clickhouse" },
+        "definition": "SELECT DISTINCT run_id FROM default.pm_1m ORDER BY run_id",
+        "query": {
+          "editorType": "sql",
+          "format": 1,
+          "queryType": "table",
+          "rawSql": "SELECT DISTINCT run_id FROM default.pm_1m ORDER BY run_id"
+        },
+        "refresh": 1,
+        "sort": 1
+      },
+      {
+        "name": "persona",
+        "label": "Persona",
+        "type": "query",
+        "datasource": { "type": "grafana-clickhouse-datasource", "uid": "clickhouse" },
+        "definition": "SELECT DISTINCT persona FROM default.pm_1m WHERE run_id = '${run_id}' AND meas_obj_class = 'NRCellDU' ORDER BY persona",
+        "query": {
+          "editorType": "sql",
+          "format": 1,
+          "queryType": "table",
+          "rawSql": "SELECT DISTINCT persona FROM default.pm_1m WHERE run_id = '${run_id}' AND meas_obj_class = 'NRCellDU' ORDER BY persona"
+        },
+        "refresh": 1,
+        "sort": 1
+      },
+      {
+        "name": "cell",
+        "label": "Cell",
+        "type": "query",
+        "datasource": { "type": "grafana-clickhouse-datasource", "uid": "clickhouse" },
+        "definition": "SELECT DISTINCT cell_id FROM default.pm_1m WHERE run_id = '${run_id}' AND persona = '${persona}' AND meas_obj_class = 'NRCellDU' ORDER BY cell_id",
+        "query": {
+          "editorType": "sql",
+          "format": 1,
+          "queryType": "table",
+          "rawSql": "SELECT DISTINCT cell_id FROM default.pm_1m WHERE run_id = '${run_id}' AND persona = '${persona}' AND meas_obj_class = 'NRCellDU' ORDER BY cell_id"
+        },
+        "refresh": 1,
+        "sort": 1
+      }
+    ]
+  },
+  "panels": [
+    {
+      "id": 1,
+      "type": "table",
+      "title": "24-hour profile: mean RRU.PrbTotDl (%) by local hour x persona",
+      "description": "Average DL PRB utilisation per local hour of day over the selected time range. Expect business ~10:00 (and 14:00), residential ~20:00, transport_hub 08:00 and 17:00.",
+      "gridPos": { "h": 8, "w": 24, "x": 0, "y": 0 },
+      "datasource": { "type": "grafana-clickhouse-datasource", "uid": "clickhouse" },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": { "type": "grafana-clickhouse-datasource", "uid": "clickhouse" },
+          "editorType": "sql",
+          "format": 1,
+          "queryType": "table",
+          "rawSql": "SELECT toHour(toTimeZone(begin_time, '${tz}')) AS hour, persona, round(avg(counters['RRU.PrbTotDl']), 1) AS prb\nFROM default.pm_1m\nWHERE run_id = '${run_id}' AND meas_obj_class = 'NRCellDU' AND $__timeFilter(begin_time)\nGROUP BY hour, persona\nORDER BY persona, hour"
+        }
+      ],
+      "transformations": [
+        {
+          "id": "groupingToMatrix",
+          "options": { "columnField": "hour", "rowField": "persona", "valueField": "prb" }
+        },
+        {
+          "id": "organize",
+          "options": { "renameByName": { "persona\\hour": "persona \\ hour" } }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percent",
+          "min": 0,
+          "max": 100,
+          "decimals": 0,
+          "color": { "mode": "continuous-GrYlRd" },
+          "custom": { "align": "center", "cellOptions": { "type": "color-background", "mode": "gradient" } }
+        },
+        "overrides": [
+          {
+            "matcher": { "id": "byRegexp", "options": "^persona.*" },
+            "properties": [
+              { "id": "custom.cellOptions", "value": { "type": "auto" } },
+              { "id": "custom.width", "value": 130 },
+              { "id": "custom.align", "value": "left" }
+            ]
+          }
+        ]
+      },
+      "options": { "showHeader": true, "cellHeight": "sm" }
+    },
+    {
+      "id": 2,
+      "type": "heatmap",
+      "title": "RRU.PrbTotDl (%) heatmap: local time x persona (15-minute means)",
+      "gridPos": { "h": 9, "w": 24, "x": 0, "y": 8 },
+      "interval": "15m",
+      "datasource": { "type": "grafana-clickhouse-datasource", "uid": "clickhouse" },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": { "type": "grafana-clickhouse-datasource", "uid": "clickhouse" },
+          "editorType": "sql",
+          "format": 0,
+          "queryType": "timeseries",
+          "rawSql": "SELECT $__timeInterval(begin_time) AS time,\n  avgIf(counters['RRU.PrbTotDl'], persona = 'rural') AS rural,\n  avgIf(counters['RRU.PrbTotDl'], persona = 'stadium') AS stadium,\n  avgIf(counters['RRU.PrbTotDl'], persona = 'transport_hub') AS transport_hub,\n  avgIf(counters['RRU.PrbTotDl'], persona = 'residential') AS residential,\n  avgIf(counters['RRU.PrbTotDl'], persona = 'business') AS business\nFROM default.pm_1m\nWHERE run_id = '${run_id}' AND meas_obj_class = 'NRCellDU' AND $__timeFilter(begin_time)\nGROUP BY time\nORDER BY time"
+        }
+      ],
+      "fieldConfig": { "defaults": { "unit": "percent" }, "overrides": [] },
+      "options": {
+        "calculate": false,
+        "rowsFrame": { "layout": "auto" },
+        "yAxis": { "axisPlacement": "left", "reverse": false },
+        "color": { "mode": "scheme", "scheme": "Turbo", "steps": 64, "min": 0, "max": 100, "exponent": 0.5, "fill": "dark-orange", "reverse": false },
+        "cellGap": 0,
+        "showValue": "never",
+        "legend": { "show": true },
+        "tooltip": { "mode": "single", "yHistogram": false, "showColorScale": true },
+        "exemplars": { "color": "rgba(255,0,255,0.7)" },
+        "filterValues": { "le": 1e-9 }
+      }
+    },
+    {
+      "id": 3,
+      "type": "timeseries",
+      "title": "Cell ${cell}: PRB utilisation (%)",
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 17 },
+      "datasource": { "type": "grafana-clickhouse-datasource", "uid": "clickhouse" },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": { "type": "grafana-clickhouse-datasource", "uid": "clickhouse" },
+          "editorType": "sql",
+          "format": 0,
+          "queryType": "timeseries",
+          "rawSql": "SELECT begin_time AS time, counters['RRU.PrbTotDl'] AS `PRB DL %`, counters['RRU.PrbTotUl'] AS `PRB UL %`\nFROM default.pm_1m\nWHERE run_id = '${run_id}' AND meas_obj_class = 'NRCellDU' AND cell_id = '${cell}' AND $__timeFilter(begin_time)\nORDER BY time"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": { "unit": "percent", "min": 0, "max": 100, "custom": { "lineWidth": 1, "fillOpacity": 10 } },
+        "overrides": []
+      },
+      "options": { "legend": { "displayMode": "list", "placement": "bottom" }, "tooltip": { "mode": "multi" } }
+    },
+    {
+      "id": 4,
+      "type": "timeseries",
+      "title": "Cell ${cell}: DL UE throughput and RRC connections",
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 17 },
+      "datasource": { "type": "grafana-clickhouse-datasource", "uid": "clickhouse" },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": { "type": "grafana-clickhouse-datasource", "uid": "clickhouse" },
+          "editorType": "sql",
+          "format": 0,
+          "queryType": "timeseries",
+          "rawSql": "SELECT begin_time AS time, counters['DRB.UEThpDl'] / 1000 AS `DL UE throughput (Mbit/s)`\nFROM default.pm_1m\nWHERE run_id = '${run_id}' AND meas_obj_class = 'NRCellDU' AND cell_id = '${cell}' AND $__timeFilter(begin_time)\nORDER BY time"
+        },
+        {
+          "refId": "B",
+          "datasource": { "type": "grafana-clickhouse-datasource", "uid": "clickhouse" },
+          "editorType": "sql",
+          "format": 0,
+          "queryType": "timeseries",
+          "rawSql": "SELECT begin_time AS time, counters['RRC.ConnMean'] AS `RRC.ConnMean`\nFROM default.pm_1m\nWHERE run_id = '${run_id}' AND meas_obj_class = 'NRCellCU' AND cell_id = '${cell}' AND $__timeFilter(begin_time)\nORDER BY time"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": { "custom": { "lineWidth": 1 } },
+        "overrides": [
+          {
+            "matcher": { "id": "byName", "options": "RRC.ConnMean" },
+            "properties": [
+              { "id": "custom.axisPlacement", "value": "right" },
+              { "id": "unit", "value": "short" }
+            ]
+          }
+        ]
+      },
+      "options": { "legend": { "displayMode": "list", "placement": "bottom" }, "tooltip": { "mode": "multi" } }
+    }
+  ]
+}
