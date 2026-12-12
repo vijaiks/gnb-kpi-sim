@@ -41,6 +41,7 @@ make sim-ctl ARGS="speed 1440"             # accelerated mode only
 make sim-ctl ARGS="status"                 # or stop | seed N | run_id X | wait --timeout 3600
 make pipeline-check RUN_ID=scn1-90d        # rows, FINAL, unique keys, sim_runs, pm_kafka_errors, lag, disk
 make backfill-dev DAYS=1 RUN_ID=x OUTPUT=kafka   # one-shot Job instead of the service
+make replay-errors                         # re-ingest ran.pm.v1 rows from pm_kafka_errors (see below)
 make register-schemas                      # pm, topology and run-event schemas in Apicurio
 make gen-sql                               # regenerate migrations 006/007 from the config
 make test-integration                      # pytest -m clickhouse against the dev ClickHouse (db gnb_it)
@@ -49,3 +50,13 @@ make test-integration                      # pytest -m clickhouse against the de
 make docker-build  # gnb-kpi-sim:dev
 make kind-load     # kind load docker-image gnb-kpi-sim:dev --name dev
 ```
+
+### Dead-letter table and replay
+
+`pm_1m` is fed by a ClickHouse Kafka engine table with `kafka_handle_error_mode = 'stream'`: a message
+that cannot be read lands in `pm_kafka_errors` (with topic, partition, offset, error and the raw
+payload) instead of stopping the consumer. This also applies to transient errors: if a block fails
+with `MEMORY_LIMIT_EXCEEDED`, its valid messages go to `pm_kafka_errors` and their offsets are
+committed. `make pipeline-check` reports the error count; `make replay-errors` re-ingests the
+`ran.pm.v1` rows (duplicates collapse in `pm_1m`, a ReplacingMergeTree) and removes them from the
+table. Messages that really are malformed fail again and stay listed.

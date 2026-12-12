@@ -67,7 +67,7 @@ SIM_ARGS := $(SIM_RELEASE) deploy/helm/sim \
 
 .PHONY: help install lock lint format test versions check-context template up-dev migrate verify-dev \
 	grafana-port-forward down docker-build kind-load ch-port-forward backfill-local pm-check \
-	backfill-dev dashboards gen-sql register-schemas sim-up sim-ctl pipeline-check drop-run \
+	backfill-dev dashboards gen-sql register-schemas sim-up sim-ctl pipeline-check drop-run replay-errors \
 	test-integration
 
 help: ## List targets
@@ -188,6 +188,9 @@ sim-ctl: check-context ## Control API: make sim-ctl ARGS="start --run-id X --mod
 
 pipeline-check: check-context ## Done check for RUN_ID: rows, FINAL, unique keys, sim_runs, errors, lag, disk (OPTIMIZE=1 merges first)
 	deploy/scripts/pipeline-check.sh $(EXPECTED_CONTEXT) $(CH_NS) $(RUN_ID) $(if $(OPTIMIZE),optimize,)
+
+replay-errors: check-context ## Re-ingest ran.pm.v1 messages from pm_kafka_errors into pm_1m (dead-letter replay)
+	deploy/scripts/replay-errors.sh $(EXPECTED_CONTEXT) $(CH_NS)
 
 drop-run: check-context ## Delete RUN_ID from pm_1m and sim_runs so the run_id can be reused
 	deploy/scripts/drop-run.sh $(EXPECTED_CONTEXT) $(CH_NS) $(RUN_ID)

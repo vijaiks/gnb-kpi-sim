@@ -39,11 +39,16 @@ SELECT
     {run:String} AS checked_run,
     (SELECT count() FROM default.pm_1m WHERE run_id = {run:String}) AS rows_raw,
     (SELECT count() FROM default.pm_1m FINAL WHERE run_id = {run:String}) AS rows_final,
-    (SELECT uniqExact(run_id, meas_obj_ldn, begin_time) FROM default.pm_1m WHERE run_id = {run:String}) AS unique_keys,
-    (SELECT uniqExact(meas_obj_ldn) * uniqExact(begin_time) FROM default.pm_1m WHERE run_id = {run:String}) AS expected_rows,
+    -- distinct (run_id, meas_obj_ldn, begin_time): an in-order GROUP BY on the sort key streams
+    -- in little memory (uniqExact over ~39M tuples exceeds the dev ClickHouse memory limit)
+    (SELECT count() FROM (SELECT 1 FROM default.pm_1m WHERE run_id = {run:String}
+        GROUP BY run_id, meas_obj_class, meas_obj_ldn, begin_time)) AS unique_keys,
+    (SELECT uniqExact(meas_obj_ldn) FROM default.pm_1m WHERE run_id = {run:String})
+      * (SELECT uniqExact(begin_time) FROM default.pm_1m WHERE run_id = {run:String}) AS expected_rows,
     (SELECT min(begin_time) FROM default.pm_1m WHERE run_id = {run:String}) AS first_rop,
     (SELECT max(begin_time) FROM default.pm_1m WHERE run_id = {run:String}) AS last_rop,
     (SELECT count() FROM default.pm_kafka_errors) AS pm_kafka_errors
+SETTINGS optimize_aggregation_in_order = 1, max_threads = 4
 FORMAT Vertical;
 
 SELECT run_id, status, seed, config_hash, mode, speed, start_utc, days, rops, rows, event_time

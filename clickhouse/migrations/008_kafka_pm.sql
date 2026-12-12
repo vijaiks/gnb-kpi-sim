@@ -3,6 +3,10 @@
 -- Offsets are committed after a block reaches pm_1m: at-least-once, duplicates removed by
 -- ReplacingMergeTree. kafka_num_consumers = 6 = partitions (one ClickHouse node).
 -- Messages the Kafka engine cannot read go to pm_kafka_errors (kafka_handle_error_mode = 'stream').
+-- 'stream' also catches transient errors such as MEMORY_LIMIT_EXCEEDED: the whole block lands in
+-- pm_kafka_errors with its offsets committed. Re-ingest such rows with `make replay-errors`.
+-- kafka_max_block_size = 16384 keeps the parse memory of 6 consumers well inside the dev limit
+-- (65536 hit it once while the consumers caught up after a ClickHouse restart).
 CREATE TABLE IF NOT EXISTS default.pm_kafka (raw String)
 ENGINE = Kafka(kafka_ran,
     kafka_topic_list = 'ran.pm.v1',
@@ -10,7 +14,7 @@ ENGINE = Kafka(kafka_ran,
     kafka_format = 'JSONAsString',
     kafka_num_consumers = 6,
     kafka_thread_per_consumer = 1,
-    kafka_max_block_size = 65536,
+    kafka_max_block_size = 16384,
     kafka_handle_error_mode = 'stream');
 
 CREATE MATERIALIZED VIEW IF NOT EXISTS default.pm_kafka_mv TO default.pm_ingest AS

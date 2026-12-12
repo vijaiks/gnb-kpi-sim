@@ -10,7 +10,7 @@ resources:
     memory: 1Gi
   limits:
     cpu: "4"
-    memory: 4Gi
+    memory: 6Gi
 
 # Kafka ingestion (clickhouse/migrations/005_kafka_pm.sql, 008_kafka_sim_runs.sql)
 kafka:
