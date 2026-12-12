@@ -15,4 +15,11 @@ data:
       <http_port>{{ .Values.service.httpPort }}</http_port>
       <tcp_port>{{ .Values.service.nativePort }}</tcp_port>
       <max_server_memory_usage_to_ram_ratio>{{ .Values.server.maxServerMemoryUsageToRamRatio }}</max_server_memory_usage_to_ram_ratio>
+      {{- if .Values.kafka.enabled }}
+      <named_collections>
+        <kafka_ran>
+          <kafka_broker_list>{{ required "kafka.brokerList" .Values.kafka.brokerList }}</kafka_broker_list>
+        </kafka_ran>
+      </named_collections>
+      {{- end }}
     </clickhouse>

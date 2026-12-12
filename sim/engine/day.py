@@ -85,7 +85,10 @@ def check_invariants(cell_id: str, r: CellMinutes, active_ues: np.ndarray) -> No
         problems.append("negative CQI bin")
     if ((active_ues > 0) & (r.cqi_counts.sum(axis=1) == 0)).any():
         problems.append("no CQI reports while traffic > 0")
-    arrays = (r.sinr_db, r.ue_thp_dl_kbps, r.ue_thp_ul_kbps, r.conn_mean)
+    vols = (r.thp_vol_dl_kbit, r.thp_time_dl_ms, r.thp_vol_ul_kbit, r.thp_time_ul_ms)
+    if any((v < 0).any() for v in vols):
+        problems.append("negative throughput volume or time")
+    arrays = (r.sinr_db, r.ue_thp_dl_kbps, r.ue_thp_ul_kbps, r.conn_mean, *vols)
     if not all(np.isfinite(a).all() for a in arrays):
         problems.append("non-finite value")
     if problems:

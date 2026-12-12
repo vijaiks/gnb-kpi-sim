@@ -33,7 +33,7 @@ DU_COUNTERS = (
 )
 DU_DISTS = ("CARR.WBCQIDist",)
 CU_COUNTERS = ("RRC.ConnMean", "RRC.ConnMax", "RRC.ConnEstabAtt", "RRC.ConnEstabSucc")
-DU_VENDOR = ("VS.SinrAvgDb",)
+DU_VENDOR = ("VS.SinrAvgDb", "VS.ThpVolDl", "VS.ThpTimeDl", "VS.ThpVolUl", "VS.ThpTimeUl")
 
 # Units the formulas below produce; must match pm.phase_v1_ran exactly.
 EXPECTED_UNITS = {
@@ -72,6 +72,10 @@ def check_names_against_config(scn: Scenario) -> None:
     for name in DU_VENDOR:
         if ("NRCellDU", name) not in vendor:
             raise ValueError(f"{name} is not listed in pm.vendor_ext for NRCellDU")
+    # Every produced value needs a rollup rule (clickhouse/migrations/006_rollups.sql)
+    for name in DU_COUNTERS + DU_DISTS + CU_COUNTERS + DU_VENDOR:
+        if scn.pm.locate(name)[2].aggregation is None:
+            raise ValueError(f"{name}: produced but has no 'aggregation' rule in the config")
 
 
 def _iso(t) -> str:
@@ -149,5 +153,11 @@ class RecordBuilder:
             "RRC.ConnEstabAtt": r.estab_att.tolist(),
             "RRC.ConnEstabSucc": r.estab_succ.tolist(),
         }
-        vendor = {"VS.SinrAvgDb": np.round(r.sinr_db, 1).tolist()}
+        vendor = {
+            "VS.SinrAvgDb": np.round(r.sinr_db, 1).tolist(),
+            "VS.ThpVolDl": np.round(r.thp_vol_dl_kbit, 1).tolist(),
+            "VS.ThpTimeDl": np.round(r.thp_time_dl_ms, 1).tolist(),
+            "VS.ThpVolUl": np.round(r.thp_vol_ul_kbit, 1).tolist(),
+            "VS.ThpTimeUl": np.round(r.thp_time_ul_ms, 1).tolist(),
+        }
         return {"du": du, "cu": cu, "vendor": vendor}

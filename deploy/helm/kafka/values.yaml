@@ -1,0 +1,47 @@
+# Kafka cluster for gnb-kpi-sim, managed by the Strimzi operator (installed separately, same namespace).
+# kafkaVersion has no default on purpose: pass it from deploy/versions.env (make up-dev does this).
+clusterName: ran-kafka
+kafkaVersion: ""
+
+storage:
+  size: 20Gi
+  storageClass: standard
+
+resources:
+  requests:
+    cpu: 500m
+    memory: 1Gi
+  limits:
+    cpu: "2"
+    memory: 2Gi
+jvmHeap: 1g
+
+# Topics (CLAUDE.md). Keys and retention: see clickhouse/migrations and sim/output/kafka.py.
+topics:
+  - name: ran.pm.v1                # key: meas_obj_ldn
+    partitions: 6
+    config:
+      retention.ms: "86400000"       # dev: 1 day (ClickHouse is the store)
+      retention.bytes: "2684354560"  # per partition (2.5 GiB x 6 = 15 GiB): safety cap for the 20Gi PVC
+      segment.bytes: "268435456"
+      compression.type: producer   # keep the producer's zstd batches as they are
+  - name: ran.event.v1             # fault / event labels for ML (Phase 3)
+    partitions: 3
+    config:
+      retention.ms: "604800000"
+  - name: ran.topology.v1          # key: DN; latest topology per managed object
+    partitions: 3
+    config:
+      cleanup.policy: compact
+  - name: ran.forecast.v1
+    partitions: 3
+    config:
+      retention.ms: "604800000"
+  - name: rapp.action.v1
+    partitions: 3
+    config:
+      retention.ms: "604800000"
+  - name: sim.run.v1               # key: run_id; run lifecycle (started / completed / stopped)
+    partitions: 1
+    config:
+      retention.ms: "2592000000"     # 30 days

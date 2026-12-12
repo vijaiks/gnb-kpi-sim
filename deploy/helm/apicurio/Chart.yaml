@@ -1,0 +1,6 @@
+apiVersion: v2
+name: apicurio
+description: Apicurio Registry for gnb-kpi-sim (official quay.io/apicurio image, KafkaSQL storage)
+type: application
+version: 0.1.0
+appVersion: "3.3"

@@ -6,7 +6,7 @@ import pytest
 
 from sim.config import load_scenario, parse_scenario
 from sim.counters import RecordBuilder, check_names_against_config
-from sim.counters.nrcell import CU_COUNTERS, DU_COUNTERS, DU_DISTS
+from sim.counters.nrcell import CU_COUNTERS, DU_COUNTERS, DU_DISTS, DU_VENDOR
 from sim.engine import Engine
 from sim.topology import build_topology
 from sim.traffic import TrafficGenerator
@@ -39,7 +39,7 @@ def test_counter_sets(first_hour) -> None:
     assert set(du["measurements"]) == set(DU_COUNTERS + DU_DISTS)
     assert set(cu["measurements"]) == set(CU_COUNTERS)
     assert len(du["measurements"]["CARR.WBCQIDist"]) == 16
-    assert set(du["vendor_ext"]) == {"VS.SinrAvgDb"} and "vendor_ext" not in cu
+    assert set(du["vendor_ext"]) == set(DU_VENDOR) and "vendor_ext" not in cu
 
 
 def test_timestamps_are_utc_with_offset(first_hour) -> None:
@@ -98,3 +98,22 @@ def test_names_and_units_checked_against_config() -> None:
     bad["pm"]["phase_v1_ran"]["NRCellDU"][0]["unit"] = "PRBs (max)"
     with pytest.raises(ValueError, match="unit"):
         check_names_against_config(parse_scenario(bad))
+
+
+def test_throughput_equals_volume_over_time(first_hour) -> None:
+    # DRB.UEThpDl = ThpVolDl / ThpTimeDl (TS 28.552 5.1.1.3.1), so rollups can use sum/sum
+    _, _, rops = first_hour
+    for rop in rops[::10]:
+        for du in rop[::2]:
+            v, m = du["vendor_ext"], du["measurements"]
+            for d in ("Dl", "Ul"):
+                assert v[f"VS.ThpVol{d}"] >= 0 and v[f"VS.ThpTime{d}"] >= 0
+                if v[f"VS.ThpTime{d}"] > 1:
+                    thp = v[f"VS.ThpVol{d}"] / v[f"VS.ThpTime{d}"] * 1000.0
+                    assert thp == pytest.approx(m[f"DRB.UEThp{d}"], rel=1e-3)
+
+
+def test_every_produced_value_has_a_rollup_rule() -> None:
+    scn = load_scenario(CONFIG)
+    for name in DU_COUNTERS + DU_DISTS + CU_COUNTERS + DU_VENDOR:
+        assert scn.pm.locate(name)[2].aggregation is not None, name

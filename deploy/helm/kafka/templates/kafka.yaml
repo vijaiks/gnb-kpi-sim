@@ -1,0 +1,51 @@
+{{- $v := .Values -}}
+apiVersion: kafka.strimzi.io/v1
+kind: KafkaNodePool
+metadata:
+  name: dual-role
+  labels:
+    strimzi.io/cluster: {{ $v.clusterName }}
+    app.kubernetes.io/part-of: gnb-kpi-sim
+spec:
+  replicas: 1
+  roles: [controller, broker]
+  storage:
+    type: jbod
+    volumes:
+      - id: 0
+        type: persistent-claim
+        size: {{ $v.storage.size }}
+        class: {{ $v.storage.storageClass }}
+        deleteClaim: true
+        kraftMetadata: shared
+  resources:
+    {{- toYaml $v.resources | nindent 4 }}
+  jvmOptions:
+    -Xms: {{ $v.jvmHeap }}
+    -Xmx: {{ $v.jvmHeap }}
+---
+apiVersion: kafka.strimzi.io/v1
+kind: Kafka
+metadata:
+  name: {{ $v.clusterName }}
+  labels:
+    app.kubernetes.io/part-of: gnb-kpi-sim
+spec:
+  kafka:
+    version: {{ required "kafkaVersion (from deploy/versions.env)" $v.kafkaVersion | quote }}
+    listeners:
+      # Dev only: plaintext inside the cluster, no auth (TLS/SCRAM in Phase 6)
+      - name: plain
+        port: 9092
+        type: internal
+        tls: false
+    config:
+      auto.create.topics.enable: false
+      default.replication.factor: 1
+      min.insync.replicas: 1
+      offsets.topic.replication.factor: 1
+      transaction.state.log.replication.factor: 1
+      transaction.state.log.min.isr: 1
+      message.max.bytes: 2097152
+  entityOperator:
+    topicOperator: {}
