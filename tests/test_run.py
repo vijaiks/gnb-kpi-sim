@@ -8,7 +8,7 @@ from sim.run import main, parse_args
 from .conftest import REPO_ROOT
 
 CONFIG = str(REPO_ROOT / "config/scenario-1.v2.json")
-SCHEMA = str(REPO_ROOT / "schemas/pm-record.schema.json")
+SCHEMAS = str(REPO_ROOT)
 
 
 def test_one_day_backfill_without_output(capsys) -> None:
@@ -16,8 +16,8 @@ def test_one_day_backfill_without_output(capsys) -> None:
         [
             "--config",
             CONFIG,
-            "--schema",
-            SCHEMA,
+            "--schemas",
+            SCHEMAS,
             "--days",
             "1",
             "--run-id",

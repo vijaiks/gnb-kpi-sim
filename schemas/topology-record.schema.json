@@ -1,0 +1,37 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "ran.topology.v1",
+  "title": "Managed object of the simulated RAN topology (published on ran.topology.v1 at run start)",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "dn",
+    "meas_obj_class",
+    "gnb_id",
+    "cell_id",
+    "cell_group",
+    "persona",
+    "carrier",
+    "neighbour_cell_ids",
+    "neighbour_dns",
+    "run_id",
+    "config_hash",
+    "scenario_id",
+    "published_at"
+  ],
+  "properties": {
+    "dn": {"type": "string", "minLength": 1},
+    "meas_obj_class": {"enum": ["NRCellDU", "NRCellCU", "GNBCUUPFunction", "PEE"]},
+    "gnb_id": {"type": "integer"},
+    "cell_id": {"type": ["string", "null"]},
+    "cell_group": {"type": ["string", "null"]},
+    "persona": {"type": ["string", "null"]},
+    "carrier": {"type": ["string", "null"]},
+    "neighbour_cell_ids": {"type": "array", "items": {"type": "string"}},
+    "neighbour_dns": {"type": "array", "items": {"type": "string"}},
+    "run_id": {"type": "string"},
+    "config_hash": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+    "scenario_id": {"type": "string"},
+    "published_at": {"type": "string", "format": "date-time"}
+  }
+}

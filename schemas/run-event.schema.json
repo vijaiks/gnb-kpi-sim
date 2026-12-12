@@ -1,0 +1,39 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "sim.run.v1",
+  "title": "Simulator run lifecycle event (published on sim.run.v1, key run_id)",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "event",
+    "run_id",
+    "status",
+    "seed",
+    "config_hash",
+    "schema_version",
+    "scenario_id",
+    "mode",
+    "speed",
+    "start_utc",
+    "days",
+    "rops",
+    "rows",
+    "event_time"
+  ],
+  "properties": {
+    "event": {"enum": ["run_started", "run_completed", "run_stopped", "run_failed"]},
+    "run_id": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$"},
+    "status": {"enum": ["running", "completed", "stopped", "failed"]},
+    "seed": {"type": "integer", "minimum": 0},
+    "config_hash": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+    "schema_version": {"type": "string"},
+    "scenario_id": {"type": "string"},
+    "mode": {"enum": ["realtime", "accelerated", "backfill"]},
+    "speed": {"type": "string", "description": "speed factor, 'max' (no pacing) or '1' for realtime"},
+    "start_utc": {"type": "string", "format": "date-time"},
+    "days": {"type": "integer", "minimum": 0, "description": "0 = open-ended (until stopped)"},
+    "rops": {"type": "integer", "minimum": 0},
+    "rows": {"type": "integer", "minimum": 0},
+    "event_time": {"type": "string", "format": "date-time"}
+  }
+}

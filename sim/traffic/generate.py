@@ -38,12 +38,21 @@ class TrafficGenerator:
     """Generates the run day by day (UTC days of 1440 minutes from run.start_time)."""
 
     def __init__(
-        self, scn: Scenario, topo: Topology, variations: list[CellVariation] | None = None
+        self,
+        scn: Scenario,
+        topo: Topology,
+        variations: list[CellVariation] | None = None,
+        start_utc: datetime | None = None,
     ) -> None:
+        """start_utc: first ROP (aware UTC, whole minute); default run.start_time (local)."""
         self._scn = scn
         self._topo = topo
         self._var = variations if variations is not None else cell_variations(scn, topo)
-        self.start_utc: datetime = local_start_to_utc(scn.run.start_time, scn.run.timezone)
+        if start_utc is None:
+            start_utc = local_start_to_utc(scn.run.start_time, scn.run.timezone)
+        if start_utc.utcoffset() != timedelta(0) or start_utc.second or start_utc.microsecond:
+            raise ValueError("start_utc must be an aware UTC datetime on a whole minute")
+        self.start_utc: datetime = start_utc
         noise = scn.engine.noise
         phi = scn.engine.model.ar1_phi
         self._noise = [

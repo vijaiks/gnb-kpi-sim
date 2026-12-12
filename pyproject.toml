@@ -16,11 +16,15 @@ dependencies = [
     "clickhouse-connect",
     "jsonschema",
     "tzdata>=2026.6",
+    "confluent-kafka>=2.16.2",
+    "redis>=8.2.0",
+    "uvicorn>=0.56.0",
 ]
 
 # Dev-only tools (PEP 735). `uv sync` installs this group by default; exact versions live in uv.lock.
 [dependency-groups]
 dev = [
+    "httpx>=0.29.0",
     "pytest",
     "ruff",
 ]

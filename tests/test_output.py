@@ -104,20 +104,25 @@ class FakeClient:
 def test_writer_drops_partition_then_inserts(day_rops) -> None:
     fake = FakeClient()
     w = ClickHouseWriter("h", 8123, "u", "p", client=fake)
-    w.prepare_run("scn1-dev")
+    start = datetime(2026, 1, 5, 8, tzinfo=SIM_UTC)  # tzdata zone: cannot be deep-copied
+    info = RunInfo(
+        "scn1-dev", "running", 42, "ab" * 32, "2.2", "scenario-1", "backfill", "max", start, 7
+    ).at()
+    w.start_run(info, [])
     assert fake.commands[-2:] == [
         "DELETE FROM sim_runs WHERE run_id = 'scn1-dev'",
         "ALTER TABLE pm_1m DROP PARTITION 'scn1-dev'",
     ]
+    assert fake.inserts[0][0] == "sim_runs" and fake.inserts[0][1][0][1] == "running"
     assert w.write(day_rops[0]) == 300
-    table, rows, cols = fake.inserts[0]
-    assert table == "pm_1m" and cols == list(COLUMNS) and len(rows) == 300
-    start = datetime(2026, 1, 5, 8, tzinfo=SIM_UTC)  # tzdata zone: cannot be deep-copied
-    info = RunInfo("scn1-dev", 42, "ab" * 32, "2.2", "scenario-1", start, 7, 300)
-    w.finish_run(info)
     table, rows, cols = fake.inserts[1]
+    assert table == "pm_1m" and cols == list(COLUMNS) and len(rows) == 300
+    done = info.at(status="completed", rops=1, rows=300)
+    w.finish_run(done)
+    table, rows, cols = fake.inserts[2]
     assert table == "sim_runs" and cols == list(RUN_COLUMNS)
-    assert rows == [("scn1-dev", 42, "ab" * 32, "2.2", "scenario-1", start, 7, 300)]
+    assert rows == [done.row()]
+    assert rows[0][:3] == ("scn1-dev", "completed", 42) and rows[0][8] == start
 
 
 def test_writer_requires_table() -> None:
