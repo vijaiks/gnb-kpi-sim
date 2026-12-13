@@ -133,6 +133,11 @@ class KafkaWriter:
         if self._errors:
             raise DeliveryError("Kafka delivery failed: " + "; ".join(self._errors[:5]))
 
+    def update_run(self, info: RunInfo, event: str) -> None:
+        """Mid-run event (e.g. speed_changed); delivered with the next flush."""
+        self._produce("run", info.run_id, dumps(info.event(event)), self._on_other_delivery)
+        self._p.poll(0)
+
     def finish_run(self, info: RunInfo) -> None:
         self.flush()
         self._produce("run", info.run_id, dumps(info.event()), self._on_other_delivery)

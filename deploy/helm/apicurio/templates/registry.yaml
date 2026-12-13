@@ -33,6 +33,8 @@ spec:
               value: {{ .Values.kafka.snapshotsTopic | quote }}
             - name: APICURIO_KAFKASQL_TOPIC_AUTO_CREATE
               value: "true"
+            - name: APICURIO_KAFKASQL_CONSUMER_GROUP_PREFIX
+              value: {{ .Values.kafka.consumerGroupPrefix | quote }}
             - name: QUARKUS_HTTP_PORT
               value: {{ .Values.service.port | quote }}
             - name: JAVA_OPTS_APPEND

@@ -1,5 +1,5 @@
 from sim.config import load_scenario
-from sim.tools.gen_sql import KPI_FILE, ROLLUPS_FILE, _kpi_available, main, render
+from sim.tools.gen_sql import KPI_FILE, PARAM_FILTER, ROLLUPS_FILE, _kpi_available, main, render
 
 from .conftest import REPO_ROOT
 
@@ -26,6 +26,8 @@ def test_rollup_rules() -> None:
     assert thp in sql
     assert "avg(src_counters['DRB.UEThpDl'])" not in sql
     assert sql.count("FROM default.pm_1m FINAL") == 4  # 2 classes x (15m, 1h)
+    # parameterized: run and time filters are applied to pm_1m, under every FINAL read
+    assert sql.count(PARAM_FILTER) == 4
     # aggregates read only the renamed inputs, never a column that is also an output alias
     for col in ("counters", "dists", "vendor_ext", "seed", "suspect"):
         assert f"({col}[" not in sql and f"({col})" not in sql

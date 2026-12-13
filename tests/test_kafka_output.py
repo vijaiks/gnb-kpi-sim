@@ -214,6 +214,38 @@ def test_paced_run_flushes_every_rop_updates_cache_and_stops(scn) -> None:
     assert seen[:5] == [1, 2, 3, 4, 5]
 
 
+def test_speed_change_emits_speed_changed_event_and_final_speed(scn) -> None:
+    stop = threading.Event()
+    pacer = Pacer("accelerated", 1440.0, 60, monotonic=FastClock())
+
+    def progress(info):
+        if info.rops == 3:
+            pacer.set_speed(2880.0, info.rops)  # what the control API does
+        if info.rops == 6:
+            stop.set()
+
+    p = FakeProducer()
+    w = kafka_writer(scn, p)
+    run(
+        scn,
+        w,
+        req={"mode": "accelerated", "speed": 1440.0},
+        stop=stop,
+        pacer=pacer,
+        on_progress=progress,
+    )
+    events = [json.loads(m["value"]) for m in p.topic("sim.run.v1")]
+    v = validator_for("run")
+    for e in events:
+        v.validate(e)
+    assert [(e["event"], e["speed"]) for e in events] == [
+        ("run_started", "1440"),
+        ("speed_changed", "2880"),
+        ("run_stopped", "2880"),
+    ]
+    assert events[1]["rops"] == 3 and events[1]["status"] == "running"
+
+
 def test_realtime_starts_at_current_minute(scn) -> None:
     stop = threading.Event()
     stop.set()  # stop before the first ROP: only the start/stop events go out

@@ -102,6 +102,10 @@ class ClickHouseWriter:
         self.rows += len(rows)
         return len(rows)
 
+    def update_run(self, info: RunInfo, event: str) -> None:
+        """Mid-run state change (e.g. speed_changed): a newer sim_runs row."""
+        self._insert_run(info)
+
     def finish_run(self, info: RunInfo) -> None:
         """Record the final state (called after every pm_1m row of the run is written)."""
         self._insert_run(info)

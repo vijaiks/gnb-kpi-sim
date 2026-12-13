@@ -161,6 +161,9 @@ def run_simulation(
                 if pacer.paced and not pacer.wait(rop_index, t_day.grid.begin_utc[i], stop):
                     status = "stopped"
                     break
+                if (label := speed_label(pacer.speed)) != info.speed:  # set via the control API
+                    info = info.at(speed=label, rops=rop_index, rows=writer.delivered)
+                    writer.update_run(info, "speed_changed")
                 validator.check_rop(rop, rop_index)
                 rop_index += 1
                 if pacer.paced:  # deliver each ROP as soon as it is due

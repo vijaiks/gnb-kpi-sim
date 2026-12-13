@@ -69,9 +69,10 @@ class RunInfo:
     def row(self) -> tuple:
         return tuple(getattr(self, c) for c in RUN_COLUMNS)  # no astuple: it deep-copies tzinfo
 
-    def event(self) -> dict[str, Any]:
+    def event(self, name: str | None = None) -> dict[str, Any]:
+        """sim.run.v1 event; the name defaults to the status (run_started while running)."""
         d = {c: getattr(self, c) for c in RUN_COLUMNS}
-        d["event"] = f"run_{self.status}" if self.status != "running" else "run_started"
+        d["event"] = name or (f"run_{self.status}" if self.status != "running" else "run_started")
         d["start_utc"] = self.start_utc.isoformat()
         d["event_time"] = (self.event_time or utc_now()).isoformat(timespec="milliseconds")
         return d
@@ -81,6 +82,7 @@ class Writer(Protocol):
     def start_run(self, info: RunInfo, topology: list[dict[str, Any]]) -> None: ...
     def write(self, records: list[dict[str, Any]]) -> int: ...
     def flush(self) -> None: ...
+    def update_run(self, info: RunInfo, event: str) -> None: ...
     def finish_run(self, info: RunInfo) -> None: ...
     def close(self) -> None: ...
 
@@ -94,10 +96,16 @@ class NullWriter:
     def __init__(self) -> None:
         self.rows = 0
         self.runs: list[RunInfo] = []
+        self.events: list[str] = []
 
     def start_run(self, info: RunInfo, topology: list[dict[str, Any]]) -> None:
         check_run_id(info.run_id)
         self.runs.append(info)
+        self.events.append(info.event()["event"])
+
+    def update_run(self, info: RunInfo, event: str) -> None:
+        self.runs.append(info)
+        self.events.append(event)
 
     def write(self, records: list[dict[str, Any]]) -> int:
         self.rows += len(records)
@@ -108,6 +116,7 @@ class NullWriter:
 
     def finish_run(self, info: RunInfo) -> None:
         self.runs.append(info)
+        self.events.append(info.event()["event"])
 
     def close(self) -> None:
         pass

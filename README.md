@@ -40,10 +40,11 @@ make sim-ctl ARGS="start --run-id live --mode realtime"   # 1 ROP per minute; la
 make sim-ctl ARGS="speed 1440"             # accelerated mode only
 make sim-ctl ARGS="status"                 # or stop | seed N | run_id X | wait --timeout 3600
 make pipeline-check RUN_ID=scn1-90d        # rows, FINAL, unique keys, sim_runs, pm_kafka_errors, lag, disk
+make verify-run RUN_ID=scn1-90d            # PASS/FAIL (exit 1): status, FINAL = delivered, no dups, grid, lag 0, no errors
 make backfill-dev DAYS=1 RUN_ID=x OUTPUT=kafka   # one-shot Job instead of the service
 make replay-errors                         # re-ingest ran.pm.v1 rows from pm_kafka_errors (see below)
 make register-schemas                      # pm, topology and run-event schemas in Apicurio
-make gen-sql                               # regenerate migrations 006/007 from the config
+make gen-sql                               # regenerate migrations 006/007 from the config (re-applied by migrate when changed)
 make test-integration                      # pytest -m clickhouse against the dev ClickHouse (db gnb_it)
 
 # Simulator image (no registry: loaded straight into the kind cluster "dev")
@@ -60,3 +61,18 @@ with `MEMORY_LIMIT_EXCEEDED`, its valid messages go to `pm_kafka_errors` and the
 committed. `make pipeline-check` reports the error count; `make replay-errors` re-ingests the
 `ran.pm.v1` rows (duplicates collapse in `pm_1m`, a ReplacingMergeTree) and removes them from the
 table. Messages that really are malformed fail again and stay listed.
+`default.pm_kafka_error_counts` splits the errors per run into `parse_errors` (bad data) and
+`server_errors` (memory limit, timeout: the message may be fine). `make verify-run` fails when the
+run has any error rows; `make replay-errors` re-ingests only the server-class ones.
+
+### Querying rollups and KPIs
+
+`pm_15m`, `pm_1h`, `kpi_15m` and `kpi_1h` are parameterized views; the run and time filters are
+applied to `pm_1m` itself (partition `run_id`, minmax index on `begin_time`, 512-row granules):
+
+```sql
+SELECT * FROM default.kpi_15m(run_id = 'scn1-90d', from = '2026-02-01 08:00:00', to = '2026-02-02 08:00:00');
+```
+
+`from` is inclusive and `to` exclusive, on `begin_time` (UTC). On the 90-day run this query (150
+cells, 1 day, 14,400 rows) reads about 0.71M of 38.9M rows in about 0.1 s.

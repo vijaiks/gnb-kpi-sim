@@ -67,7 +67,7 @@ SIM_ARGS := $(SIM_RELEASE) deploy/helm/sim \
 
 .PHONY: help install lock lint format test versions check-context template up-dev migrate verify-dev \
 	grafana-port-forward down docker-build kind-load ch-port-forward backfill-local pm-check \
-	backfill-dev dashboards gen-sql register-schemas sim-up sim-ctl pipeline-check drop-run replay-errors \
+	backfill-dev dashboards gen-sql register-schemas sim-up sim-ctl pipeline-check drop-run replay-errors verify-run \
 	test-integration
 
 help: ## List targets
@@ -117,6 +117,7 @@ up-dev: check-context ## Install Strimzi+Kafka, Apicurio, Redis, ClickHouse (ns 
 	$(HELM) upgrade --install $(CH_ARGS) --wait --timeout 5m
 	$(HELM) upgrade --install $(GRAFANA_ARGS) --wait --timeout 5m
 	deploy/scripts/register-schemas.sh $(EXPECTED_CONTEXT) $(CH_NS)
+	deploy/scripts/kafka-gc-groups.sh $(EXPECTED_CONTEXT) $(CH_NS)
 
 migrate: check-context ## Apply clickhouse/migrations/*.sql; already-applied files are skipped
 	$(KUBECTL) -n $(CH_NS) wait --for=condition=Ready pod/$(CH_RELEASE)-0 --timeout=120s
@@ -189,7 +190,10 @@ sim-ctl: check-context ## Control API: make sim-ctl ARGS="start --run-id X --mod
 pipeline-check: check-context ## Done check for RUN_ID: rows, FINAL, unique keys, sim_runs, errors, lag, disk (OPTIMIZE=1 merges first)
 	deploy/scripts/pipeline-check.sh $(EXPECTED_CONTEXT) $(CH_NS) $(RUN_ID) $(if $(OPTIMIZE),optimize,)
 
-replay-errors: check-context ## Re-ingest ran.pm.v1 messages from pm_kafka_errors into pm_1m (dead-letter replay)
+verify-run: check-context ## PASS/FAIL check of RUN_ID (status, FINAL = delivered, no dups, grid, lag 0, no pm_kafka_errors); exit 1 on failure
+	deploy/scripts/verify-run.sh $(EXPECTED_CONTEXT) $(CH_NS) $(RUN_ID)
+
+replay-errors: check-context ## Re-ingest ran.pm.v1 server-class errors (memory/timeout) from pm_kafka_errors into pm_1m
 	deploy/scripts/replay-errors.sh $(EXPECTED_CONTEXT) $(CH_NS)
 
 drop-run: check-context ## Delete RUN_ID from pm_1m and sim_runs so the run_id can be reused

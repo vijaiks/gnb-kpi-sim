@@ -21,7 +21,7 @@
     "event_time"
   ],
   "properties": {
-    "event": {"enum": ["run_started", "run_completed", "run_stopped", "run_failed"]},
+    "event": {"enum": ["run_started", "speed_changed", "run_completed", "run_stopped", "run_failed"]},
     "run_id": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$"},
     "status": {"enum": ["running", "completed", "stopped", "failed"]},
     "seed": {"type": "integer", "minimum": 0},
