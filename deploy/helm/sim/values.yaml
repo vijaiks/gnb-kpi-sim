@@ -4,20 +4,38 @@ image:
   tag: dev
   pullPolicy: Never
 
+config: config/scenario-1.v2.json
+validate: sample
+
+# Control API + runner (sim/api/app.py): commands via the Redis channel sim:control
+service:
+  enabled: true
+  port: 8000
+
+# One-off backfill Job (make backfill-dev); Phase 2 default output is Kafka
 backfill:
-  config: config/scenario-1.v2.json
+  enabled: false
   days: 7
   runId: scn1-dev
-  validate: sample
+  output: kafka
+  speed: max
   # Fail the Job if it runs longer than this (seconds)
-  activeDeadlineSeconds: 1200
+  activeDeadlineSeconds: 3600
 
+kafka:
+  bootstrapServers: ran-kafka-kafka-bootstrap.data.svc:9092
+
+redis:
+  url: redis://redis.data.svc:6379/0
+  existingSecret: redis-auth
+  passwordKey: password
+
+# Only used with backfill.output=clickhouse
 clickhouse:
   host: clickhouse.data.svc.cluster.local
   port: 8123
   user: default
   database: default
-  # Password comes from this Secret in the Job's namespace (synced by ensure-secrets.sh)
   existingSecret: clickhouse-auth
   passwordKey: password
 
@@ -27,4 +45,4 @@ resources:
     memory: 512Mi
   limits:
     cpu: "2"
-    memory: 1Gi
+    memory: 1536Mi

@@ -1,0 +1,6 @@
+apiVersion: v2
+name: kafka
+description: gnb-kpi-sim Kafka cluster (Strimzi, KRaft, 1 node) and its topics. Needs the Strimzi operator.
+type: application
+version: 0.1.0
+appVersion: "4.3"

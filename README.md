@@ -19,11 +19,11 @@ make install       # uv sync --locked
 make lint test     # uv run ruff / uv run pytest
 
 # Dev cluster (kubectl context must be kind-dev); pinned versions: deploy/versions.env
-make up-dev        # ClickHouse in ns "data", Grafana in ns "obs"
+make up-dev        # Strimzi+Kafka, Apicurio, Redis, ClickHouse in ns "data"; Grafana in ns "obs"
 make migrate       # apply clickhouse/migrations (re-runnable)
 make verify-dev    # Grafana queries the ClickHouse smoke_test table
 make grafana-port-forward   # http://localhost:3000
-make down          # remove both releases and namespaces
+make down          # remove all releases, Strimzi CRDs and namespaces
 
 # Simulator (Phase 1)
 make backfill-dev DAYS=7 RUN_ID=scn1-dev   # build + kind-load image, run the backfill Job (ns sim)
@@ -33,7 +33,46 @@ uv run python -m sim.run --config config/scenario-1.v2.json --days 1 --run-id t 
 uv run python -m sim.calibrate --config config/scenario-1.v2.json --days 5   # busy-hour PRB spread
 make dashboards                            # re-ship dashboards/grafana/*.json to Grafana
 
+# Phase 2: Kafka pipeline (sim -> ran.pm.v1 -> ClickHouse pm_1m -> pm_15m/pm_1h -> kpi_15m/kpi_1h)
+make sim-up                                # build, load and deploy the simulator service + control API (ns sim)
+make sim-ctl ARGS="start --run-id scn1-90d --mode backfill --speed max --days 90"
+make sim-ctl ARGS="start --run-id live --mode realtime"   # 1 ROP per minute; latest record per DN in Redis
+make sim-ctl ARGS="speed 1440"             # accelerated mode only
+make sim-ctl ARGS="status"                 # or stop | seed N | run_id X | wait --timeout 3600
+make pipeline-check RUN_ID=scn1-90d        # rows, FINAL, unique keys, sim_runs, pm_kafka_errors, lag, disk
+make verify-run RUN_ID=scn1-90d            # PASS/FAIL (exit 1): status, FINAL = delivered, no dups, grid, lag 0, no errors
+make backfill-dev DAYS=1 RUN_ID=x OUTPUT=kafka   # one-shot Job instead of the service
+make replay-errors                         # re-ingest ran.pm.v1 rows from pm_kafka_errors (see below)
+make register-schemas                      # pm, topology and run-event schemas in Apicurio
+make gen-sql                               # regenerate migrations 006/007 from the config (re-applied by migrate when changed)
+make test-integration                      # pytest -m clickhouse against the dev ClickHouse (db gnb_it)
+
 # Simulator image (no registry: loaded straight into the kind cluster "dev")
 make docker-build  # gnb-kpi-sim:dev
 make kind-load     # kind load docker-image gnb-kpi-sim:dev --name dev
 ```
+
+### Dead-letter table and replay
+
+`pm_1m` is fed by a ClickHouse Kafka engine table with `kafka_handle_error_mode = 'stream'`: a message
+that cannot be read lands in `pm_kafka_errors` (with topic, partition, offset, error and the raw
+payload) instead of stopping the consumer. This also applies to transient errors: if a block fails
+with `MEMORY_LIMIT_EXCEEDED`, its valid messages go to `pm_kafka_errors` and their offsets are
+committed. `make pipeline-check` reports the error count; `make replay-errors` re-ingests the
+`ran.pm.v1` rows (duplicates collapse in `pm_1m`, a ReplacingMergeTree) and removes them from the
+table. Messages that really are malformed fail again and stay listed.
+`default.pm_kafka_error_counts` splits the errors per run into `parse_errors` (bad data) and
+`server_errors` (memory limit, timeout: the message may be fine). `make verify-run` fails when the
+run has any error rows; `make replay-errors` re-ingests only the server-class ones.
+
+### Querying rollups and KPIs
+
+`pm_15m`, `pm_1h`, `kpi_15m` and `kpi_1h` are parameterized views; the run and time filters are
+applied to `pm_1m` itself (partition `run_id`, minmax index on `begin_time`, 512-row granules):
+
+```sql
+SELECT * FROM default.kpi_15m(run_id = 'scn1-90d', from = '2026-02-01 08:00:00', to = '2026-02-02 08:00:00');
+```
+
+`from` is inclusive and `to` exclusive, on `begin_time` (UTC). On the 90-day run this query (150
+cells, 1 day, 14,400 rows) reads about 0.71M of 38.9M rows in about 0.1 s.

@@ -1,12 +1,18 @@
-# Dev profile on kind-dev: kind's default "standard" StorageClass, small footprint.
+# Dev profile on kind-dev: kind's default "standard" StorageClass.
+# Sized for the Phase 2 90-day dataset (~39M rows) and Kafka ingestion.
 persistence:
   storageClass: standard
-  size: 5Gi
+  size: 20Gi
 
 resources:
   requests:
-    cpu: 250m
-    memory: 512Mi
+    cpu: 500m
+    memory: 1Gi
   limits:
-    cpu: "1"
-    memory: 2Gi
+    cpu: "4"
+    memory: 6Gi
+
+# Kafka ingestion (clickhouse/migrations/005_kafka_pm.sql, 008_kafka_sim_runs.sql)
+kafka:
+  enabled: true
+  brokerList: ran-kafka-kafka-bootstrap.data.svc:9092

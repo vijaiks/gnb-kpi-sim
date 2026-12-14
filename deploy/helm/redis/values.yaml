@@ -1,0 +1,23 @@
+# image.tag has no default on purpose: pass it from deploy/versions.env (make up-dev does this).
+image:
+  repository: redis
+  tag: ""
+  pullPolicy: IfNotPresent
+
+# Password is never stored in values: read from an existing Secret (deploy/scripts/ensure-secrets.sh).
+auth:
+  existingSecret: redis-auth
+  passwordKey: password
+
+service:
+  port: 6379
+
+maxMemory: 256mb
+
+resources:
+  requests:
+    cpu: 50m
+    memory: 64Mi
+  limits:
+    cpu: 500m
+    memory: 384Mi

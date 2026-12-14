@@ -2,7 +2,8 @@
 # Create the namespaces and the dev Secrets if they do not exist yet. Safe to re-run:
 # existing Secrets are left unchanged. Passwords are random and only ever stored in the cluster.
 # Usage: ensure-secrets.sh <kube-context> <clickhouse-ns> <grafana-ns> [<consumer-ns> ...]
-#   Every namespace after the ClickHouse one gets a synced copy of clickhouse-auth.
+#   Every namespace after the ClickHouse one gets a synced copy of clickhouse-auth and redis-auth
+#   (Redis runs in the ClickHouse namespace, "data").
 set -euo pipefail
 
 CONTEXT="$1"
@@ -51,3 +52,15 @@ else
   apply_secret "$OBS_NS" grafana-admin admin-user admin admin-password "$(rand)"
   echo "create $OBS_NS/grafana-admin"
 fi
+
+if has_secret "$CH_NS" redis-auth; then
+  echo "keep   $CH_NS/redis-auth"
+else
+  apply_secret "$CH_NS" redis-auth password "$(rand)"
+  echo "create $CH_NS/redis-auth"
+fi
+REDIS_PASS="$("${K[@]}" -n "$CH_NS" get secret redis-auth -o jsonpath='{.data.password}' | base64 -d)"
+for ns in "${CONSUMER_NS[@]}"; do
+  apply_secret "$ns" redis-auth password "$REDIS_PASS"
+  echo "sync   $ns/redis-auth"
+done

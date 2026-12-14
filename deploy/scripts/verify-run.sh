@@ -1,0 +1,74 @@
+#!/usr/bin/env bash
+# PASS/FAIL check of one run's ingestion (exit 1 on any failure):
+#   sim_runs status completed|stopped, pm_1m FINAL rows = rows the producer delivered,
+#   no duplicate keys, a complete LDN x ROP grid, consumer lag 0 on both ClickHouse groups,
+#   and no pm_kafka_errors rows for the run (parse or server errors).
+# Errors whose payload has no run_id cannot be attributed; they are reported, not failed on.
+# Usage: verify-run.sh <kube-context> <namespace> <run-id>
+set -euo pipefail
+
+CONTEXT="$1"
+NS="$2"
+RUN_ID="$3"
+if ! [[ "$RUN_ID" =~ ^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$ ]]; then
+  echo "invalid run id: $RUN_ID" >&2
+  exit 2
+fi
+K=(kubectl --context "$CONTEXT" -n "$NS")
+
+lag() {
+  "${K[@]}" exec ran-kafka-dual-role-0 -c kafka -- bin/kafka-consumer-groups.sh \
+    --bootstrap-server localhost:9092 --describe --group "$1" 2>/dev/null |
+    awk '$6 ~ /^[0-9]+$/ {s += $6; n++} END {print (n ? s : "unknown")}'
+}
+
+# shellcheck disable=SC2016  # $CLICKHOUSE_* must expand inside the pod, not locally
+read -r status sim_rows rows_final unique_keys grid parse_err server_err unattributed < <(
+  "${K[@]}" exec -i clickhouse-0 -- \
+    sh -c 'exec clickhouse-client --user "$CLICKHOUSE_USER" --password "$CLICKHOUSE_PASSWORD" "$@"' _ \
+    --param_run="$RUN_ID" --format TSV <<'SQL'
+SELECT
+    ifNull((SELECT any(status) FROM default.sim_runs FINAL WHERE run_id = {run:String}), 'missing'),
+    (SELECT sum(rows) FROM default.sim_runs FINAL WHERE run_id = {run:String}),
+    (SELECT count() FROM default.pm_1m FINAL WHERE run_id = {run:String}),
+    (SELECT count() FROM (SELECT 1 FROM default.pm_1m WHERE run_id = {run:String}
+        GROUP BY run_id, meas_obj_class, meas_obj_ldn, begin_time)),
+    (SELECT uniqExact(meas_obj_ldn) FROM default.pm_1m WHERE run_id = {run:String})
+      * (SELECT uniqExact(begin_time) FROM default.pm_1m WHERE run_id = {run:String}),
+    (SELECT countIf(error_class = 'parse') FROM default.pm_kafka_errors WHERE run_id = {run:String}),
+    (SELECT countIf(error_class = 'server') FROM default.pm_kafka_errors WHERE run_id = {run:String}),
+    (SELECT count() FROM default.pm_kafka_errors WHERE run_id = '')
+SETTINGS optimize_aggregation_in_order = 1, max_threads = 4
+SQL
+)
+lag_pm="$(lag clickhouse-pm)"
+lag_run="$(lag clickhouse-sim-run)"
+
+fails=0
+check() { # name, ok (0/1), detail
+  if [ "$2" = 1 ]; then printf '  PASS  %-28s %s\n' "$1" "$3"; else printf '  FAIL  %-28s %s\n' "$1" "$3"; fails=$((fails + 1)); fi
+}
+ok() { if "$@"; then echo 1; else echo 0; fi; }
+status_ok=0
+case "$status" in completed | stopped) status_ok=1 ;; esac
+errors=$((parse_err + server_err))
+hint=""
+[ "$server_err" != 0 ] && hint=" (server errors: make replay-errors)"
+
+echo "verify-run $RUN_ID"
+check "sim_runs status" "$status_ok" "$status"
+check "rows FINAL = delivered" "$(ok test "$rows_final" = "$sim_rows")" "$rows_final / $sim_rows"
+check "no duplicate keys" "$(ok test "$unique_keys" = "$rows_final")" "unique $unique_keys"
+check "complete LDN x ROP grid" "$(ok test "$grid" = "$rows_final")" "grid $grid"
+check "lag clickhouse-pm" "$(ok test "$lag_pm" = 0)" "$lag_pm"
+check "lag clickhouse-sim-run" "$(ok test "$lag_run" = 0)" "$lag_run"
+check "pm_kafka_errors for run" "$(ok test "$errors" = 0)" \
+  "parse $parse_err, server $server_err$hint"
+if [ "$unattributed" != 0 ]; then
+  echo "  WARN  $unattributed pm_kafka_errors row(s) without a run_id (see default.pm_kafka_error_counts)"
+fi
+if [ "$fails" -gt 0 ]; then
+  echo "FAIL: $fails check(s) failed"
+  exit 1
+fi
+echo "PASS"

@@ -57,6 +57,10 @@ class CellMinutes:
     util_ul: np.ndarray
     ue_thp_dl_kbps: np.ndarray
     ue_thp_ul_kbps: np.ndarray
+    thp_vol_dl_kbit: np.ndarray  # TS 28.552 ThpVolDl: volume behind DRB.UEThpDl (C2a)
+    thp_time_dl_ms: np.ndarray  # ThpTimeDl: so DRB.UEThpDl = ThpVolDl / ThpTimeDl
+    thp_vol_ul_kbit: np.ndarray
+    thp_time_ul_ms: np.ndarray
     conn_mean: np.ndarray
     conn_max: np.ndarray  # int
     estab_att: np.ndarray  # int
@@ -109,6 +113,16 @@ def ue_throughput_kbps(
     return capacity * share * 1000.0
 
 
+def served_volume_kbit(util: np.ndarray, capacity: np.ndarray, floor: float, minutes: float = 1.0):
+    """Data volume carried in the period: the PRB share above the idle floor times capacity."""
+    return np.maximum(util - floor, 0.0) * capacity * 60.0 * minutes * 1000.0
+
+
+def thp_time_ms(volume_kbit: np.ndarray, thp_kbps: np.ndarray) -> np.ndarray:
+    """ThpTime such that ThpVol / ThpTime = DRB.UEThp (0 when nothing was sent)."""
+    return np.where(thp_kbps > 0, volume_kbit / np.maximum(thp_kbps, 1e-9) * 1000.0, 0.0)
+
+
 def rrc_success_probability(util_dl: np.ndarray, sinr_db: np.ndarray, m: ModelConfig) -> np.ndarray:
     """(1 - radio failure) x (1 - congestion failure).
 
@@ -146,6 +160,7 @@ def simulate_cell(
     offered_ul: np.ndarray,
     u_nbr: np.ndarray,
     rng: np.random.Generator,
+    conn_ratio: np.ndarray | float,
 ) -> CellMinutes:
     """Engine for one cell. Random draws happen in a fixed order from the cell's own stream."""
     sinr = r.sinr_mean_db - interference_loss_db(u_nbr, coupling, m.inr_full_load)
@@ -155,7 +170,7 @@ def simulate_cell(
     util_dl = prb_utilisation(offered_dl, cap_dl, r.idle_prb_floor)
     util_ul = prb_utilisation(offered_ul, cap_ul, r.idle_prb_floor)
 
-    conn_mean = active_ues * m.rrc_conn_per_active_ue
+    conn_mean = active_ues * conn_ratio
 
     dl_slots_per_min = radio.slots_per_second(r.scs_khz) * 60.0 * r.dl_fraction
     tb_tot = np.rint(util_dl * dl_slots_per_min * np.minimum(active_ues, m.max_ue_per_slot)).astype(
@@ -171,13 +186,22 @@ def simulate_cell(
     resid = rng.binomial(err, bler**m.harq_residual_exponent)
     cqi = rng.multinomial(reports, probs_dl)
 
+    thp_dl = ue_throughput_kbps(cap_dl, offered_dl, active_ues)
+    thp_ul = ue_throughput_kbps(cap_ul, offered_ul, active_ues)
+    vol_dl = served_volume_kbit(util_dl, cap_dl, r.idle_prb_floor)
+    vol_ul = served_volume_kbit(util_ul, cap_ul, r.idle_prb_floor)
+
     return CellMinutes(
         active_ues=active_ues,
         sinr_db=sinr,
         util_dl=util_dl,
         util_ul=util_ul,
-        ue_thp_dl_kbps=ue_throughput_kbps(cap_dl, offered_dl, active_ues),
-        ue_thp_ul_kbps=ue_throughput_kbps(cap_ul, offered_ul, active_ues),
+        ue_thp_dl_kbps=thp_dl,
+        ue_thp_ul_kbps=thp_ul,
+        thp_vol_dl_kbit=vol_dl,
+        thp_time_dl_ms=thp_time_ms(vol_dl, thp_dl),
+        thp_vol_ul_kbit=vol_ul,
+        thp_time_ul_ms=thp_time_ms(vol_ul, thp_ul),
         conn_mean=conn_mean,
         conn_max=conn_max(conn_mean, m.conn_max_z),
         estab_att=att,

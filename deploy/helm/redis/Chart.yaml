@@ -1,0 +1,6 @@
+apiVersion: v2
+name: redis
+description: Minimal single-node Redis for gnb-kpi-sim (official redis image, no Bitnami); cache only, no persistence
+type: application
+version: 0.1.0
+appVersion: "8.12"

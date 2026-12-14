@@ -1,0 +1,71 @@
+# Changelog
+
+All notable changes to this project are listed here. The format follows
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
+
+## [0.1.0] - Unreleased
+
+### Breaking changes
+
+- **KPI and rollup views now take parameters (Phase 2).** `pm_15m`, `pm_1h`, `kpi_15m` and `kpi_1h`
+  are parameterized views. Every query must pass `run_id`, `from` and `to`:
+
+  ```sql
+  SELECT * FROM default.kpi_15m(run_id = 'scn1-90d', from = '2026-02-01 08:00:00', to = '2026-02-02 08:00:00');
+  ```
+
+  `from` is inclusive and `to` exclusive, on `begin_time` (UTC). A query without the
+  parameters fails. The filters are applied to `pm_1m`, so a 1-day query for 150 cells reads
+  about 0.71M of 38.9M rows instead of 14.8M.
+- **Existing dev clusters must be recreated with `make down` and then `make up-dev` (Phase 2).**
+  The ClickHouse disk grew to 20Gi, and Kafka (Strimzi) and its CRDs were added.
+- **`pm_1m` was rebuilt (Phase 2).**
+  - It is now a ReplacingMergeTree sorted by `(run_id, meas_obj_class, meas_obj_ldn, begin_time)`.
+  - It has 512-row granules and a minmax index on `begin_time`.
+  - Phase 1 rows are not migrated; they can be regenerated from the seed and config.
+- **Config `schema_version` is now 2.2 (Phase 2).**
+  - `rrc_conn_per_active_ue` moved from the engine model to each persona.
+  - Every counter has an aggregation rule.
+  - KPIs have structured factors.
+
+### Added
+
+- **Phase 2: streaming pipeline.**
+  - **Kafka:** 4.3.2 in KRaft mode, run by Strimzi 1.3.1. Topics: `ran.pm.v1` (6 partitions,
+    key `meas_obj_ldn`), `ran.topology.v1`, `sim.run.v1`, `ran.event.v1`, `ran.forecast.v1`
+    and `rapp.action.v1`.
+  - **Apicurio 3.3.6:** a schema registry that stores its data in Kafka. It holds the
+    pm-record, topology-record and run-event schemas.
+  - **Redis 8.12.2:** holds the latest record per DN in realtime mode.
+  - **Kafka producer:** idempotent, `acks=all`, zstd compression. Run lifecycle events,
+    including `speed_changed`, are published on `sim.run.v1`.
+  - **ClickHouse ingestion:** a Kafka engine table feeds `pm_1m`. Messages that can't be read
+    go to the error table `pm_kafka_errors`, classified as parse or server errors (counts in
+    `pm_kafka_error_counts`). `sim_runs` is filled from `sim.run.v1`.
+  - **Rollups and KPI views:** `pm_15m` and `pm_1h` roll up each counter by its aggregation
+    rule. `kpi_15m` and `kpi_1h` compute KPIs as ratios of sums. All four are generated from
+    the config. UE throughput is computed exactly as volume over time, using the vendor
+    counters `VS.ThpVol*` and `VS.ThpTime*`.
+  - **Control API** (FastAPI): start, stop, status, speed, seed and run_id; modes backfill,
+    accelerated and realtime.
+  - **Make targets:**
+    - simulator service: `sim-up`, `sim-ctl`;
+    - checks: `verify-run` (PASS/FAIL), `pipeline-check`;
+    - maintenance: `replay-errors`, `drop-run`, `register-schemas`, `gen-sql`,
+      `test-integration`.
+  - **CI:** an integration job runs the tests against a real ClickHouse.
+- **Phase 1: simulator MVP.**
+  - A statistical traffic and radio model for 150 NR cells (5 personas). It produces
+    TS 28.552 counters for NRCellDU and NRCellCU at 1-minute granularity.
+  - Per-cell variation drawn from the seed, so cells in the same group differ.
+  - A calibrated busy-hour PRB spread, with assumptions documented in
+    `sim/engine/ASSUMPTIONS.md`.
+  - Record validation against `schemas/pm-record.schema.json`.
+  - A ClickHouse writer and `sim_runs` with a config hash per run.
+  - A backfill Job and a Grafana PRB dashboard.
+- **Phase 0: project skeleton.**
+  - Python 3.11 with uv, ruff and pytest; GitHub Actions CI.
+  - A dev cluster on kind with ClickHouse (project-owned chart) and Grafana (grafana-community
+    chart).
+  - All versions pinned in `deploy/versions.env`; Secrets created in the cluster.
+  - Make targets `up-dev`, `migrate`, `verify-dev` and `down`.

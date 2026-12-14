@@ -1,10 +1,17 @@
-"""Simulator CLI.
+"""Simulator run loop and CLI.
 
     python -m sim.run --config config/scenario-1.v2.json --mode backfill --days 7 --run-id scn1-dev
+    python -m sim.run ... --mode accelerated --speed 1440 --days 1 --run-id paced
+    python -m sim.run ... --mode realtime --run-id live          # until Ctrl-C
 
-ClickHouse connection settings come from the environment (never the command line):
-CLICKHOUSE_HOST (localhost), CLICKHOUSE_PORT (8123), CLICKHOUSE_USER (default),
-CLICKHOUSE_PASSWORD, CLICKHOUSE_DATABASE (default).
+Modes (sim/pacing.py): backfill = no pacing ("speed max"); accelerated = one ROP every
+60/speed s (speed may be "max"); realtime = one ROP per minute of wall clock, starting at the
+current UTC minute. Output: kafka (default), clickhouse (direct, for tests) or none.
+
+Connection settings come from the environment, never the command line:
+  KAFKA_BOOTSTRAP_SERVERS (default: output.kafka.bootstrap_servers of the config)
+  REDIS_URL (default: output.redis.url), REDIS_PASSWORD      (only with --latest-cache)
+  CLICKHOUSE_HOST, CLICKHOUSE_PORT, CLICKHOUSE_USER, CLICKHOUSE_PASSWORD, CLICKHOUSE_DATABASE
 """
 
 from __future__ import annotations
@@ -13,9 +20,14 @@ import argparse
 import json
 import logging
 import os
+import signal
 import sys
+import threading
 import time
+from collections.abc import Callable
 from dataclasses import asdict, dataclass
+from datetime import UTC, datetime
+from pathlib import Path
 
 from sim.config import ConfigError, config_hash, parse_scenario, read_config
 from sim.config.models import Scenario
@@ -30,19 +42,43 @@ from sim.output import (
     Writer,
     check_run_id,
 )
+from sim.output.kafka import DeliveryError, KafkaWriter
+from sim.output.redis_latest import LatestCache, redis_client
+from sim.output.topology import topology_records
+from sim.pacing import Mode, Pacer, parse_speed, speed_label
 from sim.topology import build_topology, cell_variations
 from sim.traffic import TrafficGenerator
 
 log = logging.getLogger("sim")
 
+SCHEMAS = {
+    "pm": "schemas/pm-record.schema.json",
+    "topology": "schemas/topology-record.schema.json",
+    "run": "schemas/run-event.schema.json",
+}
+
+
+@dataclass(frozen=True)
+class RunRequest:
+    run_id: str
+    mode: Mode = "backfill"
+    speed: float | None = None  # None = max (no pacing); ignored for realtime
+    days: int | None = None  # None = until stopped (realtime / accelerated only)
+    seed: int | None = None  # None = run.seed of the config
+    start_utc: datetime | None = None  # None: realtime = now (minute), else run.start_time
+
 
 @dataclass
 class Summary:
     run_id: str
+    status: str
     seed: int
     config_hash: str
     schema_version: str
+    mode: str
+    speed: str
     days: int
+    rops: int
     rows: int
     schema_checked: int
     schema_failures: int
@@ -50,68 +86,132 @@ class Summary:
     elapsed_s: float
 
 
-def backfill(
+def with_seed(scn: Scenario, seed: int | None) -> Scenario:
+    if seed is None or seed == scn.run.seed:
+        return scn
+    return scn.model_copy(update={"run": scn.run.model_copy(update={"seed": seed})})
+
+
+def floor_minute(t: datetime) -> datetime:
+    return t.astimezone(UTC).replace(second=0, microsecond=0)
+
+
+def run_simulation(
     scn: Scenario,
-    run_id: str,
-    days: int,
-    validator: RecordValidator,
-    writer: Writer,
-    batch_minutes: int = 60,
+    req: RunRequest,
     *,
     cfg_hash: str,
+    validator: RecordValidator,
+    writer: Writer,
+    cache: LatestCache | None = None,
+    stop: threading.Event | None = None,
+    pacer: Pacer | None = None,
+    on_progress: Callable[[RunInfo], None] | None = None,
+    batch_minutes: int = 60,
 ) -> Summary:
-    """Generate `days` x 1440 ROPs from run.start_time and write them in batches."""
-    check_run_id(run_id)
+    """Generate ROPs from the start time, pace them, validate, and hand them to the writer."""
+    check_run_id(req.run_id)
+    if req.days is None and req.mode == "backfill":
+        raise ValueError("backfill needs a number of days")
+    if req.days is not None and req.days < 1:
+        raise ValueError("days must be >= 1")
     t0 = time.monotonic()
+    scn = with_seed(scn, req.seed)
+    gran = scn.pm.granularity_sec
+    pacer = pacer or Pacer(req.mode, req.speed, gran)
+    if req.start_utc is not None:
+        start = req.start_utc
+    elif req.mode == "realtime":
+        start = floor_minute(datetime.now(UTC))
+    else:
+        start = None
     topo = build_topology(scn)
     variations = cell_variations(scn, topo)
-    traffic = TrafficGenerator(scn, topo, variations)
+    traffic = TrafficGenerator(scn, topo, variations, start_utc=start)
     engine = Engine(scn, topo, variations)
-    builder = RecordBuilder(scn, topo, run_id)
+    builder = RecordBuilder(scn, topo, req.run_id)
 
-    writer.prepare_run(run_id)
-    rows = 0
-    rop_index = 0
-    batch: list[dict] = []
-    for d in range(days):
-        t_day = traffic.day(d)
-        res = engine.day(t_day)
-        for rop in builder.day(t_day, res):
-            validator.check_rop(rop, rop_index)
-            batch.extend(rop)
-            rop_index += 1
-            if rop_index % batch_minutes == 0:
-                rows += writer.write(batch)
-                batch = []
-        log.info(
-            "day %d/%d done (%s .. +24h UTC), rows so far %d, %.1fs",
-            d + 1,
-            days,
-            t_day.grid.begin_utc[0].isoformat(),
-            rows + len(batch),
-            time.monotonic() - t0,
-        )
-    if batch:
-        rows += writer.write(batch)
-    writer.finish_run(
-        RunInfo(
-            run_id=run_id,
-            seed=scn.run.seed,
-            config_hash=cfg_hash,
-            schema_version=scn.schema_version,
-            scenario_id=scn.scenario_id,
-            start_utc=traffic.start_utc,
-            days=days,
-            rows=rows,
-        )
-    )
-    return Summary(
-        run_id=run_id,
+    info = RunInfo(
+        run_id=req.run_id,
+        status="running",
         seed=scn.run.seed,
         config_hash=cfg_hash,
         schema_version=scn.schema_version,
-        days=days,
-        rows=rows,
+        scenario_id=scn.scenario_id,
+        mode=req.mode,
+        speed=speed_label(pacer.speed),
+        start_utc=traffic.start_utc,
+        days=req.days or 0,
+    ).at()
+    topo_recs = topology_records(scn, topo, req.run_id, cfg_hash, info.event()["event_time"])
+    writer.start_run(info, topo_recs)
+
+    rop_index = 0
+    batch: list[dict] = []
+    status = "completed"
+    try:
+        day = 0
+        while req.days is None or day < req.days:
+            t_day = traffic.day(day)
+            res = engine.day(t_day)
+            for i, rop in enumerate(builder.day(t_day, res)):
+                if stop is not None and stop.is_set():
+                    status = "stopped"
+                    break
+                if pacer.paced and not pacer.wait(rop_index, t_day.grid.begin_utc[i], stop):
+                    status = "stopped"
+                    break
+                if (label := speed_label(pacer.speed)) != info.speed:  # set via the control API
+                    info = info.at(speed=label, rops=rop_index, rows=writer.delivered)
+                    writer.update_run(info, "speed_changed")
+                validator.check_rop(rop, rop_index)
+                rop_index += 1
+                if pacer.paced:  # deliver each ROP as soon as it is due
+                    writer.write(rop)
+                    writer.flush()
+                    if cache is not None:
+                        cache.put(rop)
+                else:
+                    batch.extend(rop)
+                    if rop_index % batch_minutes == 0:
+                        writer.write(batch)
+                        batch = []
+                if on_progress is not None and (pacer.paced or rop_index % batch_minutes == 0):
+                    on_progress(info.at(rops=rop_index, rows=writer.delivered))
+            if status == "stopped":
+                break
+            log.info(
+                "day %d done (%s .. +24h UTC), rops %d, %.1fs",
+                day + 1,
+                t_day.grid.begin_utc[0].isoformat(),
+                rop_index,
+                time.monotonic() - t0,
+            )
+            day += 1
+        if batch:
+            writer.write(batch)
+        writer.flush()
+    except BaseException:
+        try:
+            writer.finish_run(info.at(status="failed", rops=rop_index, rows=writer.delivered))
+        except Exception:  # noqa: BLE001 - report the original error, not the follow-up
+            log.exception("could not record the failed run")
+        raise
+    final = info.at(status=status, rops=rop_index, rows=writer.delivered)
+    writer.finish_run(final)
+    if on_progress is not None:
+        on_progress(final)
+    return Summary(
+        run_id=req.run_id,
+        status=status,
+        seed=scn.run.seed,
+        config_hash=cfg_hash,
+        schema_version=scn.schema_version,
+        mode=req.mode,
+        speed=final.speed,
+        days=final.days,
+        rops=rop_index,
+        rows=final.rows,
         schema_checked=validator.stats.checked,
         schema_failures=validator.stats.failures,
         validate=validator.mode,
@@ -119,10 +219,23 @@ def backfill(
     )
 
 
-def make_writer(kind: str) -> Writer:
+# --- wiring ---------------------------------------------------------------------------------
+
+
+def schema_paths(base: str | Path = ".") -> dict[str, Path]:
+    return {k: Path(base) / v for k, v in SCHEMAS.items()}
+
+
+def make_writer(kind: str, scn: Scenario, schemas: dict[str, Path]) -> Writer:
+    env = os.environ
     if kind == "none":
         return NullWriter()
-    env = os.environ
+    if kind == "kafka":
+        return KafkaWriter(
+            env.get("KAFKA_BOOTSTRAP_SERVERS", scn.output.kafka.bootstrap_servers),
+            scn.output.kafka.topics,
+            schemas,
+        )
     return ClickHouseWriter(
         host=env.get("CLICKHOUSE_HOST", "localhost"),
         port=int(env.get("CLICKHOUSE_PORT", "8123")),
@@ -132,21 +245,36 @@ def make_writer(kind: str) -> Writer:
     )
 
 
+def make_cache(scn: Scenario) -> LatestCache:
+    r = scn.output.redis
+    client = redis_client(os.environ.get("REDIS_URL", r.url), os.environ.get("REDIS_PASSWORD"))
+    return LatestCache(client, r.latest_kpi_key, r.latest_ttl_rops * scn.pm.granularity_sec)
+
+
 def parse_args(argv: list[str] | None) -> argparse.Namespace:
     p = argparse.ArgumentParser(prog="python -m sim.run", description=__doc__.split("\n")[0])
     p.add_argument("--config", required=True, help="scenario config JSON")
-    p.add_argument("--mode", choices=["backfill"], default="backfill")
-    p.add_argument("--days", type=int, required=True, help="days to generate (N x 1440 ROPs)")
+    p.add_argument("--mode", choices=["backfill", "accelerated", "realtime"], default="backfill")
+    p.add_argument("--speed", default="max", help="accelerated: speed factor or 'max'")
+    p.add_argument("--days", type=int, help="days to generate (N x 1440 ROPs); omit = until Ctrl-C")
     p.add_argument("--run-id", required=True, help="run identifier (also the pm_1m partition)")
+    p.add_argument("--seed", type=int, help="override run.seed")
     p.add_argument("--validate", choices=["all", "sample", "off"], default="sample")
-    p.add_argument("--output", choices=["clickhouse", "none"], default="clickhouse")
-    p.add_argument("--schema", default="schemas/pm-record.schema.json")
-    p.add_argument("--batch-minutes", type=int, default=60, help="ROPs per insert (default 60)")
+    p.add_argument("--output", choices=["kafka", "clickhouse", "none"], default="kafka")
+    p.add_argument("--latest-cache", action="store_true", help="paced modes: Redis pm:latest:*")
+    p.add_argument("--schemas", default=".", help="directory containing schemas/")
+    p.add_argument("--batch-minutes", type=int, default=60, help="ROPs per write when unpaced")
     args = p.parse_args(argv)
-    if args.days < 1:
+    if args.days is not None and args.days < 1:
         p.error("--days must be >= 1")
+    if args.days is None and args.mode == "backfill":
+        p.error("--days is required in backfill mode")
     if args.batch_minutes < 1:
         p.error("--batch-minutes must be >= 1")
+    try:
+        args.speed = parse_speed(args.speed)
+    except ValueError as err:
+        p.error(str(err))
     return args
 
 
@@ -154,24 +282,34 @@ def main(argv: list[str] | None = None) -> int:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
     args = parse_args(argv)
     writer: Writer | None = None
+    stop = threading.Event()
+    signal.signal(signal.SIGTERM, lambda *_: stop.set())
     try:
         check_run_id(args.run_id)
         raw = read_config(args.config)
         scn = parse_scenario(raw)
-        validator = RecordValidator(args.schema, mode=args.validate)
-        writer = make_writer(args.output)
-        summary = backfill(
-            scn,
-            args.run_id,
-            args.days,
-            validator,
-            writer,
-            args.batch_minutes,
-            cfg_hash=config_hash(raw),
-        )
+        schemas = schema_paths(args.schemas)
+        validator = RecordValidator(schemas["pm"], mode=args.validate)
+        writer = make_writer(args.output, scn, schemas)
+        cache = make_cache(scn) if args.latest_cache else None
+        req = RunRequest(args.run_id, args.mode, args.speed, args.days, args.seed)
+        try:
+            summary = run_simulation(
+                scn,
+                req,
+                cfg_hash=config_hash(raw),
+                validator=validator,
+                writer=writer,
+                cache=cache,
+                stop=stop,
+                batch_minutes=args.batch_minutes,
+            )
+        except KeyboardInterrupt:
+            log.warning("interrupted")
+            return 130
     except (ConfigError, ValueError, RuntimeError) as err:
-        if isinstance(err, SchemaValidationError):
-            log.error("schema validation failed; the run is incomplete: %s", err)
+        if isinstance(err, SchemaValidationError | DeliveryError):
+            log.error("run failed and is incomplete: %s", err)
             return 2
         log.error("%s", err)
         return 1

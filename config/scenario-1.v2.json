@@ -1,5 +1,5 @@
 {
-  "schema_version": "2.1",
+  "schema_version": "2.2",
   "scenario_id": "scenario-1",
   "description": "3 gNBs x 50 NR cells (150 cells), 1-minute ROP, statistical engine, 3GPP TS 28.552 counters per managed object, 24-hour persona-based traffic with weekly pattern, events and labelled faults.",
   "run": {
@@ -25,7 +25,8 @@
     },
     "model": {
       "ar1_phi": 0.95,
-      "rrc_conn_per_active_ue": 2.5,
+      "rrc_conn_night_boost": 0.8,
+      "rrc_conn_noise_sigma": 0.05,
       "conn_max_z": 2.0,
       "rrc_session_s": 120,
       "rrc_fail_base": 0.003,
@@ -65,14 +66,17 @@
         "event": "ran.event.v1",
         "topology": "ran.topology.v1",
         "action": "rapp.action.v1",
-        "core_pm": "core.pm.v1"
+        "core_pm": "core.pm.v1",
+        "run": "sim.run.v1"
       },
       "key": "meas_obj_ldn"
     },
     "redis": {
-      "url": "redis://redis-master.data.svc:6379/0",
+      "url": "redis://redis.data.svc:6379/0",
       "latest_kpi_key": "pm:latest:{meas_obj_ldn}",
-      "control_channel": "sim:control"
+      "control_channel": "sim:control",
+      "latest_ttl_rops": 2,
+      "status_key": "sim:status"
     }
   },
   "carriers": {
@@ -153,7 +157,8 @@
       "sinr_db": {
         "mean": 14,
         "std": 6
-      }
+      },
+      "rrc_conn_per_active_ue": 2.0
     },
     "residential": {
       "diurnal_profile": [
@@ -197,7 +202,8 @@
       "sinr_db": {
         "mean": 12,
         "std": 7
-      }
+      },
+      "rrc_conn_per_active_ue": 3.0
     },
     "transport_hub": {
       "diurnal_profile": [
@@ -241,7 +247,8 @@
       "sinr_db": {
         "mean": 10,
         "std": 7
-      }
+      },
+      "rrc_conn_per_active_ue": 1.8
     },
     "stadium": {
       "diurnal_profile": [
@@ -285,7 +292,8 @@
       "sinr_db": {
         "mean": 8,
         "std": 6
-      }
+      },
+      "rrc_conn_per_active_ue": 1.5
     },
     "rural": {
       "diurnal_profile": [
@@ -329,7 +337,8 @@
       "sinr_db": {
         "mean": 6,
         "std": 8
-      }
+      },
+      "rrc_conn_per_active_ue": 2.5
     }
   },
   "gnbs": [
@@ -542,32 +551,38 @@
         {
           "name": "RRU.PrbUsedDl",
           "clause": "5.1.1.2",
-          "unit": "PRBs (mean)"
+          "unit": "PRBs (mean)",
+          "aggregation": "avg"
         },
         {
           "name": "RRU.PrbUsedUl",
           "clause": "5.1.1.2",
-          "unit": "PRBs (mean)"
+          "unit": "PRBs (mean)",
+          "aggregation": "avg"
         },
         {
           "name": "RRU.PrbAvailDl",
           "clause": "5.1.1.2",
-          "unit": "PRBs"
+          "unit": "PRBs",
+          "aggregation": "last"
         },
         {
           "name": "RRU.PrbAvailUl",
           "clause": "5.1.1.2",
-          "unit": "PRBs"
+          "unit": "PRBs",
+          "aggregation": "last"
         },
         {
           "name": "RRU.PrbTotDl",
           "clause": "5.1.1.2",
-          "unit": "%"
+          "unit": "%",
+          "aggregation": "avg"
         },
         {
           "name": "RRU.PrbTotUl",
           "clause": "5.1.1.2",
-          "unit": "%"
+          "unit": "%",
+          "aggregation": "avg"
         },
         {
           "name": "RRU.PrbTotDlDist",
@@ -582,7 +597,13 @@
           "unit": "kbit/s",
           "subcounters": [
             "QOS"
-          ]
+          ],
+          "aggregation": "ratio_of_sums",
+          "ratio": {
+            "num": "VS.ThpVolDl",
+            "den": "VS.ThpTimeDl",
+            "scale": 1000
+          }
         },
         {
           "name": "DRB.UEThpUl",
@@ -590,13 +611,20 @@
           "unit": "kbit/s",
           "subcounters": [
             "QOS"
-          ]
+          ],
+          "aggregation": "ratio_of_sums",
+          "ratio": {
+            "num": "VS.ThpVolUl",
+            "den": "VS.ThpTimeUl",
+            "scale": 1000
+          }
         },
         {
           "name": "DRB.MeanActiveUeDl",
           "clause": "5.1.1.23",
           "unit": "UEs",
-          "verify_name": true
+          "verify_name": true,
+          "aggregation": "avg"
         },
         {
           "name": "DRB.MaxActiveUeDl",
@@ -630,17 +658,20 @@
         {
           "name": "TB.TotNbrDl",
           "clause": "5.1.1.7",
-          "unit": "TBs"
+          "unit": "TBs",
+          "aggregation": "sum"
         },
         {
           "name": "TB.ErrTotalNbrDl",
           "clause": "5.1.1.7",
-          "unit": "TBs"
+          "unit": "TBs",
+          "aggregation": "sum"
         },
         {
           "name": "TB.ResidualErrNbrDl",
           "clause": "5.1.1.7",
-          "unit": "TBs"
+          "unit": "TBs",
+          "aggregation": "sum"
         },
         {
           "name": "TB.TotNbrUl",
@@ -661,7 +692,8 @@
           "name": "CARR.WBCQIDist",
           "clause": "5.1.1.11",
           "unit": "count per bin",
-          "bins": "CQI 0..15"
+          "bins": "CQI 0..15",
+          "aggregation": "bin_sum"
         },
         {
           "name": "CARR.PDSCHMCSDist",
@@ -701,12 +733,14 @@
         {
           "name": "RRC.ConnMean",
           "clause": "5.1.1.4",
-          "unit": "connections"
+          "unit": "connections",
+          "aggregation": "avg"
         },
         {
           "name": "RRC.ConnMax",
           "clause": "5.1.1.4",
-          "unit": "connections"
+          "unit": "connections",
+          "aggregation": "max"
         },
         {
           "name": "RRC.ConnEstabAtt",
@@ -714,7 +748,8 @@
           "unit": "attempts",
           "subcounters": [
             "Cause"
-          ]
+          ],
+          "aggregation": "sum"
         },
         {
           "name": "RRC.ConnEstabSucc",
@@ -722,7 +757,8 @@
           "unit": "successes",
           "subcounters": [
             "Cause"
-          ]
+          ],
+          "aggregation": "sum"
         },
         {
           "name": "UECNTX.ConnEstabAtt",
@@ -850,64 +886,249 @@
     },
     "derived_kpis_clickhouse": [
       {
+        "id": "total_drb_accessibility",
         "kpi": "Total DRB accessibility",
         "clause": "28.554 6.2.7",
-        "formula": "RRC.ConnEstabSucc/RRC.ConnEstabAtt * UECNTX.ConnEstabSucc/UECNTX.ConnEstabAtt * DRB.EstabSucc/DRB.EstabAtt * 100"
+        "formula": "RRC.ConnEstabSucc/RRC.ConnEstabAtt * UECNTX.ConnEstabSucc/UECNTX.ConnEstabAtt * DRB.EstabSucc/DRB.EstabAtt * 100",
+        "unit": "%",
+        "scale": 100,
+        "factors": [
+          {
+            "num": [
+              "RRC.ConnEstabSucc"
+            ],
+            "den": [
+              "RRC.ConnEstabAtt"
+            ]
+          },
+          {
+            "num": [
+              "UECNTX.ConnEstabSucc"
+            ],
+            "den": [
+              "UECNTX.ConnEstabAtt"
+            ]
+          },
+          {
+            "num": [
+              "DRB.EstabSucc"
+            ],
+            "den": [
+              "DRB.EstabAtt"
+            ]
+          }
+        ]
       },
       {
+        "id": "dl_ue_thp",
         "kpi": "DL RAN UE throughput (NRCellDU)",
         "clause": "28.554 6.3.6.3.1",
-        "formula": "DRB.UEThpDl"
+        "formula": "DRB.UEThpDl",
+        "unit": "kbit/s",
+        "scale": 1000,
+        "factors": [
+          {
+            "num": [
+              "VS.ThpVolDl"
+            ],
+            "den": [
+              "VS.ThpTimeDl"
+            ]
+          }
+        ]
       },
       {
+        "id": "ul_ue_thp",
         "kpi": "UL RAN UE throughput (NRCellDU)",
         "clause": "28.554 6.3.6.4.1",
-        "formula": "DRB.UEThpUl"
+        "formula": "DRB.UEThpUl",
+        "unit": "kbit/s",
+        "scale": 1000,
+        "factors": [
+          {
+            "num": [
+              "VS.ThpVolUl"
+            ],
+            "den": [
+              "VS.ThpTimeUl"
+            ]
+          }
+        ]
       },
       {
+        "id": "dl_delay_du",
         "kpi": "DL delay in gNB-DU (NRCellDU)",
         "clause": "28.554 6.3.1.3.1",
-        "formula": "DRB.RlcSduDelayDl (+ DRB.AirIfDelayDl for air interface)"
+        "formula": "DRB.RlcSduDelayDl (+ DRB.AirIfDelayDl for air interface)",
+        "unit": "0.1 ms"
       },
       {
+        "id": "integrated_dl_delay",
         "kpi": "Integrated DL delay in RAN (approximation)",
         "clause": "28.554 6.3.1.2",
-        "formula": "DRB.PdcpSduDelayDl + DRB.RlcSduDelayDl + DRB.AirIfDelayDl"
+        "formula": "DRB.PdcpSduDelayDl + DRB.RlcSduDelayDl + DRB.AirIfDelayDl",
+        "unit": "0.1 ms"
       },
       {
+        "id": "high_load_ratio",
         "kpi": "High load ratio (PRB distribution)",
         "clause": "28.554 6.4.10",
-        "formula": "share of RRU.PrbTotDlDist samples above the high-load bin"
+        "formula": "share of RRU.PrbTotDlDist samples above the high-load bin",
+        "unit": "%"
       },
       {
+        "id": "drb_retainability",
         "kpi": "DRB retainability",
         "clause": "28.554 6.5.2",
-        "formula": "DRB.RelActNbr / DRB.SessionTime (abnormal releases per active time)"
+        "formula": "DRB.RelActNbr / DRB.SessionTime (abnormal releases per active time)",
+        "unit": "1/s",
+        "scale": 1,
+        "factors": [
+          {
+            "num": [
+              "DRB.RelActNbr"
+            ],
+            "den": [
+              "DRB.SessionTime"
+            ]
+          }
+        ]
       },
       {
+        "id": "ho_success_rate",
         "kpi": "NG-RAN handover success rate",
         "clause": "28.554 6.6.1",
-        "formula": "(MM.HoExeIntraSucc + MM.HoExeInterSucc) / (MM.HoExeIntraReq + MM.HoExeInterReq) * 100"
+        "formula": "(MM.HoExeIntraSucc + MM.HoExeInterSucc) / (MM.HoExeIntraReq + MM.HoExeInterReq) * 100",
+        "unit": "%",
+        "scale": 100,
+        "factors": [
+          {
+            "num": [
+              "MM.HoExeIntraSucc",
+              "MM.HoExeInterSucc"
+            ],
+            "den": [
+              "MM.HoExeIntraReq",
+              "MM.HoExeInterReq"
+            ]
+          }
+        ]
       },
       {
+        "id": "data_energy_efficiency",
         "kpi": "NG-RAN data energy efficiency",
         "clause": "28.554 6.7.1",
-        "formula": "(DRB.PdcpSduVolumeDL + DRB.PdcpSduVolumeUL) / PEE.Energy"
+        "formula": "(DRB.PdcpSduVolumeDL + DRB.PdcpSduVolumeUL) / PEE.Energy",
+        "unit": "Mbit/kWh",
+        "scale": 1,
+        "factors": [
+          {
+            "num": [
+              "DRB.PdcpSduVolumeDL",
+              "DRB.PdcpSduVolumeUL"
+            ],
+            "den": [
+              "PEE.Energy"
+            ]
+          }
+        ]
       },
       {
+        "id": "cell_availability",
         "kpi": "Cell availability",
         "clause": "28.554 6.11.1",
-        "formula": "(1 - CellUnavailableTime / granularity) * 100"
+        "formula": "(1 - CellUnavailableTime / granularity) * 100",
+        "unit": "%"
       },
       {
+        "id": "dl_residual_bler",
         "kpi": "DL residual BLER (operator KPI)",
         "clause": "from 28.552 5.1.1.7",
-        "formula": "TB.ResidualErrNbrDl / TB.TotNbrDl * 100"
+        "formula": "TB.ResidualErrNbrDl / TB.TotNbrDl * 100",
+        "unit": "%",
+        "scale": 100,
+        "factors": [
+          {
+            "num": [
+              "TB.ResidualErrNbrDl"
+            ],
+            "den": [
+              "TB.TotNbrDl"
+            ]
+          }
+        ]
       },
       {
+        "id": "dl_initial_bler",
         "kpi": "DL initial BLER (operator KPI)",
         "clause": "from 28.552 5.1.1.7",
-        "formula": "TB.ErrTotalNbrDl / TB.TotNbrDl * 100"
+        "formula": "TB.ErrTotalNbrDl / TB.TotNbrDl * 100",
+        "unit": "%",
+        "scale": 100,
+        "factors": [
+          {
+            "num": [
+              "TB.ErrTotalNbrDl"
+            ],
+            "den": [
+              "TB.TotNbrDl"
+            ]
+          }
+        ]
+      },
+      {
+        "id": "rrc_setup_sr",
+        "kpi": "RRC setup success rate (operator KPI; RRC component of 28.554 6.2.7)",
+        "clause": "from 28.552 5.1.1.15",
+        "formula": "RRC.ConnEstabSucc / RRC.ConnEstabAtt * 100",
+        "unit": "%",
+        "scale": 100,
+        "factors": [
+          {
+            "num": [
+              "RRC.ConnEstabSucc"
+            ],
+            "den": [
+              "RRC.ConnEstabAtt"
+            ]
+          }
+        ]
+      },
+      {
+        "id": "dl_prb_util",
+        "kpi": "Mean DL PRB utilisation (operator KPI)",
+        "clause": "from 28.552 5.1.1.2",
+        "formula": "RRU.PrbUsedDl / RRU.PrbAvailDl * 100",
+        "unit": "%",
+        "scale": 100,
+        "factors": [
+          {
+            "num": [
+              "RRU.PrbUsedDl"
+            ],
+            "den": [
+              "RRU.PrbAvailDl"
+            ]
+          }
+        ]
+      },
+      {
+        "id": "ul_prb_util",
+        "kpi": "Mean UL PRB utilisation (operator KPI)",
+        "clause": "from 28.552 5.1.1.2",
+        "formula": "RRU.PrbUsedUl / RRU.PrbAvailUl * 100",
+        "unit": "%",
+        "scale": 100,
+        "factors": [
+          {
+            "num": [
+              "RRU.PrbUsedUl"
+            ],
+            "den": [
+              "RRU.PrbAvailUl"
+            ]
+          }
+        ]
       }
     ],
     "vendor_ext": [
@@ -915,13 +1136,42 @@
         "name": "VS.SinrAvgDb",
         "object": "NRCellDU",
         "unit": "dB",
-        "note": "simulator internal; not a 28.552 cell counter"
+        "note": "simulator internal; not a 28.552 cell counter",
+        "aggregation": "avg"
       },
       {
         "name": "VS.UEThpDlP5",
         "object": "NRCellDU",
         "unit": "kbit/s",
         "note": "cell-edge throughput, operator KPI"
+      },
+      {
+        "name": "VS.ThpVolDl",
+        "object": "NRCellDU",
+        "unit": "kbit",
+        "note": "TS 28.552 5.1.1.3.1/5.1.1.3.3 term ThpVolDl (RLC SDU volume of data bursts excluding the last slot); not a reported 3GPP measurement, exposed so DRB.UEThpDl can be rolled up exactly",
+        "aggregation": "sum"
+      },
+      {
+        "name": "VS.ThpTimeDl",
+        "object": "NRCellDU",
+        "unit": "ms",
+        "note": "TS 28.552 5.1.1.3.1/5.1.1.3.3 term ThpTimeDl (active transfer time of data bursts); not a reported 3GPP measurement, exposed so DRB.UEThpDl can be rolled up exactly",
+        "aggregation": "sum"
+      },
+      {
+        "name": "VS.ThpVolUl",
+        "object": "NRCellDU",
+        "unit": "kbit",
+        "note": "TS 28.552 5.1.1.3.1/5.1.1.3.3 term ThpVolUl (RLC SDU volume of data bursts excluding the last slot); not a reported 3GPP measurement, exposed so DRB.UEThpUl can be rolled up exactly",
+        "aggregation": "sum"
+      },
+      {
+        "name": "VS.ThpTimeUl",
+        "object": "NRCellDU",
+        "unit": "ms",
+        "note": "TS 28.552 5.1.1.3.1/5.1.1.3.3 term ThpTimeUl (active transfer time of data bursts); not a reported 3GPP measurement, exposed so DRB.UEThpUl can be rolled up exactly",
+        "aggregation": "sum"
       }
     ],
     "phase_v2_core": {

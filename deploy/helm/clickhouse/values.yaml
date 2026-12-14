@@ -38,6 +38,12 @@ livenessProbe:
   periodSeconds: 15
   failureThreshold: 4
 
+# Kafka named collection "kafka_ran" used by the Kafka engine tables; the broker address never
+# appears in migration SQL.
+kafka:
+  enabled: false
+  brokerList: ""
+
 # Server settings rendered into config.d/zz-gnb-kpi-sim.xml
 server:
   logLevel: warning

@@ -1,0 +1,27 @@
+# image.tag has no default on purpose: pass it from deploy/versions.env (make up-dev does this).
+image:
+  repository: quay.io/apicurio/apicurio-registry
+  tag: ""
+  pullPolicy: IfNotPresent
+
+# Schemas are stored in Kafka (KafkaSQL), so artifact IDs and versions survive restarts.
+kafka:
+  bootstrapServers: ran-kafka-kafka-bootstrap.data.svc:9092
+  journalTopic: kafkasql-journal
+  snapshotsTopic: kafkasql-snapshots
+  # Prefix of the journal consumer group. Apicurio 3.3 cannot use a fixed group id: it ignores
+  # group.id and creates <prefix><uuid> on every start so that the whole journal is replayed.
+  # The prefix makes the groups recognizable; deploy/scripts/kafka-gc-groups.sh (run by
+  # make up-dev) deletes the empty ones left behind by earlier starts.
+  consumerGroupPrefix: apicurio-registry-
+
+service:
+  port: 8080
+
+resources:
+  requests:
+    cpu: 100m
+    memory: 384Mi
+  limits:
+    cpu: "1"
+    memory: 768Mi

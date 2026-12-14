@@ -16,7 +16,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 from sim.timeutil import load_zone
 
 MANAGED_OBJECT_CLASSES = ("NRCellDU", "NRCellCU", "GNBCUUPFunction", "PEE")
-SUPPORTED_SCHEMA_VERSIONS = ("2.1",)
+SUPPORTED_SCHEMA_VERSIONS = ("2.2",)
 
 
 class Strict(BaseModel):
@@ -74,7 +74,8 @@ class ModelConfig(Strict):
     """Statistical engine constants. Every field is documented in sim/engine/ASSUMPTIONS.md."""
 
     ar1_phi: float = Field(0.95, ge=0, lt=1)
-    rrc_conn_per_active_ue: float = Field(2.5, ge=1)
+    rrc_conn_night_boost: float = Field(0.8, ge=0)
+    rrc_conn_noise_sigma: float = Field(0.05, ge=0, lt=1)
     conn_max_z: float = Field(2.0, ge=0)
     rrc_session_s: float = Field(120, gt=0)
     rrc_fail_base: float = Field(0.003, ge=0, lt=1)
@@ -173,6 +174,9 @@ class Persona(Strict):
     service_mix: dict[str, float]
     mobility: Literal["low", "medium", "high"]
     sinr_db: SinrDb
+    rrc_conn_per_active_ue: float = Field(
+        ge=1, description="RRC-connected UEs per active UE at the busy hour (ASSUMPTIONS.md C3)"
+    )
 
     @field_validator("diurnal_profile")
     @classmethod
@@ -230,7 +234,34 @@ class Calendar(Strict):
 # --- PM ---------------------------------------------------------------------------------------
 
 
-class Measurement(Strict):
+AggregationRule = Literal["sum", "avg", "max", "min", "last", "bin_sum", "ratio_of_sums"]
+
+
+class RatioSpec(Strict):
+    """Rollup of a ratio counter: scale * sum(num) / sum(den) (never an average of ratios)."""
+
+    num: str
+    den: str
+    scale: float = 1.0
+
+
+class _Aggregated(Strict):
+    """How a measurement is rolled up from 1-minute to 15-minute / 1-hour (clickhouse 006).
+
+    A measurement without a rule is not produced by the simulator yet.
+    """
+
+    aggregation: AggregationRule | None = None
+    ratio: RatioSpec | None = None
+
+    @model_validator(mode="after")
+    def _ratio_iff_ratio_rule(self) -> _Aggregated:
+        if (self.aggregation == "ratio_of_sums") != (self.ratio is not None):
+            raise ValueError("'ratio' is required exactly when aggregation is 'ratio_of_sums'")
+        return self
+
+
+class Measurement(_Aggregated):
     name: str
     clause: str
     unit: str
@@ -246,7 +277,7 @@ class DnFormat(Strict):
     PEE: str
 
 
-class VendorExt(Strict):
+class VendorExt(_Aggregated):
     name: str
     object: Literal["NRCellDU", "NRCellCU", "GNBCUUPFunction", "PEE"]
     unit: str
@@ -271,13 +302,34 @@ class PhaseV2Core(Loose):
         return v
 
 
+class KpiFactor(Strict):
+    num: list[str] = Field(min_length=1)
+    den: list[str] = Field(min_length=1)
+
+
+class DerivedKpi(Strict):
+    """A KPI computed in ClickHouse: scale * product over factors of sum(num) / sum(den).
+
+    Sums run over all minutes of the rollup period, so rates are ratios of sums, never averages
+    of per-minute ratios. ``factors`` is None when the formula is not of that form yet.
+    """
+
+    id: str = Field(pattern=r"^[a-z][a-z0-9_]*$")
+    kpi: str
+    clause: str
+    formula: str
+    unit: str = ""
+    scale: float = 1.0
+    factors: list[KpiFactor] | None = None
+
+
 class PmConfig(Strict):
     spec: dict[str, str]
     granularity_sec: int = Field(gt=0)
     rollups_sec: list[int]
     dn_format: DnFormat
     phase_v1_ran: dict[Literal["NRCellDU", "NRCellCU", "GNBCUUPFunction", "PEE"], list[Measurement]]
-    derived_kpis_clickhouse: list[dict[str, Any]] = []
+    derived_kpis_clickhouse: list[DerivedKpi] = []
     vendor_ext: list[VendorExt] = []
     phase_v2_core: PhaseV2Core
 
@@ -287,8 +339,67 @@ class PmConfig(Strict):
                 return m
         raise KeyError(f"{name} is not listed in pm.phase_v1_ran.{obj_class}")
 
+    def locate(self, name: str) -> tuple[str, str, _Aggregated]:
+        """(object class, pm_1m map column, entry) of a measurement or vendor extension."""
+        for v in self.vendor_ext:
+            if v.name == name:
+                return v.object, "vendor_ext", v
+        for cls_name, ms in self.phase_v1_ran.items():
+            for m in ms:
+                if m.name == name:
+                    column = "dists" if m.aggregation == "bin_sum" else "counters"
+                    return cls_name, column, m
+        raise KeyError(f"{name} is not in pm.phase_v1_ran or pm.vendor_ext")
+
+    @model_validator(mode="after")
+    def _kpis_and_ratios_reference_known_counters(self) -> PmConfig:
+        errors: list[str] = []
+        ids = [k.id for k in self.derived_kpis_clickhouse]
+        if len(set(ids)) != len(ids):
+            errors.append("duplicate derived_kpis_clickhouse[].id")
+        names = [k.num + k.den for kpi in self.derived_kpis_clickhouse for k in kpi.factors or []]
+        entries: list[_Aggregated] = [*self.vendor_ext]
+        entries += [m for ms in self.phase_v1_ran.values() for m in ms]
+        names += [[e.ratio.num, e.ratio.den] for e in entries if e.ratio]
+        for name in {n for group in names for n in group}:
+            try:
+                self.locate(name)
+            except KeyError as err:
+                errors.append(str(err).strip("'\""))
+        if errors:
+            raise ValueError("; ".join(sorted(errors)))
+        return self
+
 
 # --- root -------------------------------------------------------------------------------------
+
+
+class KafkaOutput(Strict):
+    bootstrap_servers: str
+    topics: dict[str, str]
+    key: Literal["meas_obj_ldn"]
+
+    @field_validator("topics")
+    @classmethod
+    def _needed_topics(cls, v: dict[str, str]) -> dict[str, str]:
+        missing = {"pm", "topology", "run"} - set(v)
+        if missing:
+            raise ValueError(f"output.kafka.topics needs {sorted(missing)}")
+        return v
+
+
+class RedisOutput(Strict):
+    url: str
+    latest_kpi_key: str = Field(pattern=r"\{meas_obj_ldn\}")
+    control_channel: str
+    status_key: str = "sim:status"
+    latest_ttl_rops: int = Field(2, ge=1)
+
+
+class OutputConfig(Strict):
+    encoding: Literal["json"]
+    kafka: KafkaOutput
+    redis: RedisOutput
 
 
 class Scenario(Strict):
@@ -297,7 +408,7 @@ class Scenario(Strict):
     description: str = ""
     run: RunConfig
     engine: EngineConfig
-    output: Loose
+    output: OutputConfig
     carriers: dict[str, Carrier] = Field(min_length=1)
     personas: dict[str, Persona] = Field(min_length=1)
     gnbs: list[Gnb] = Field(min_length=1)

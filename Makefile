@@ -14,6 +14,13 @@ SIM_IMAGE_TAG    ?= dev
 SIM_IMAGE        := $(SIM_IMAGE_REPO):$(SIM_IMAGE_TAG)
 CH_RELEASE       := clickhouse
 GRAFANA_RELEASE  := grafana
+STRIMZI_RELEASE  := strimzi
+KAFKA_RELEASE    := kafka
+APICURIO_RELEASE := apicurio
+REDIS_RELEASE    := redis
+SIM_RELEASE      := sim
+OUTPUT           ?= kafka
+ARGS             ?= status
 UV               ?= uv
 DAYS             ?= 7
 RUN_ID           ?= scn1-dev
@@ -35,12 +42,36 @@ GRAFANA_ARGS := $(GRAFANA_RELEASE) $(GRAFANA_CHART) \
 	--set image.tag=$(GRAFANA_IMAGE_TAG) \
 	--set 'plugins[0]=grafana-clickhouse-datasource@$(CLICKHOUSE_DATASOURCE_PLUGIN_VERSION)'
 
+STRIMZI_ARGS := $(STRIMZI_RELEASE) $(STRIMZI_CHART) \
+	--version $(STRIMZI_VERSION) \
+	--namespace $(CH_NS)
+
+KAFKA_ARGS := $(KAFKA_RELEASE) deploy/helm/kafka \
+	--namespace $(CH_NS) \
+	--set kafkaVersion=$(KAFKA_VERSION)
+
+APICURIO_ARGS := $(APICURIO_RELEASE) deploy/helm/apicurio \
+	--namespace $(CH_NS) \
+	--set image.repository=$(APICURIO_IMAGE) \
+	--set image.tag=$(APICURIO_IMAGE_TAG)
+
+REDIS_ARGS := $(REDIS_RELEASE) deploy/helm/redis \
+	--namespace $(CH_NS) \
+	--set image.repository=$(REDIS_IMAGE) \
+	--set image.tag=$(REDIS_IMAGE_TAG)
+
+SIM_ARGS := $(SIM_RELEASE) deploy/helm/sim \
+	--namespace $(SIM_NS) \
+	--set image.repository=$(SIM_IMAGE_REPO) \
+	--set image.tag=$(SIM_IMAGE_TAG)
+
 .PHONY: help install lock lint format test versions check-context template up-dev migrate verify-dev \
 	grafana-port-forward down docker-build kind-load ch-port-forward backfill-local pm-check \
-	backfill-dev dashboards
+	backfill-dev dashboards gen-sql register-schemas sim-up sim-ctl pipeline-check drop-run replay-errors verify-run \
+	test-integration
 
 help: ## List targets
-	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-22s %s\n", $$1, $$2}'
+	@grep -hE '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-22s %s\n", $$1, $$2}'
 
 install: ## Create .venv (Python from .python-version) and install exactly what uv.lock pins
 	$(UV) sync --locked
@@ -66,15 +97,27 @@ check-context: ## Fail unless kubectl's current context is EXPECTED_CONTEXT
 		echo "current context is '$$current', expected '$(EXPECTED_CONTEXT)'"; exit 1; \
 	fi; echo "context OK: $$current"
 
-template: ## Render both releases locally (no cluster changes)
+template: ## Render all releases locally (no cluster changes)
 	$(HELM) template $(CH_ARGS)
 	$(HELM) template $(GRAFANA_ARGS)
+	$(HELM) template $(STRIMZI_ARGS)
+	$(HELM) template $(KAFKA_ARGS)
+	$(HELM) template $(APICURIO_ARGS)
+	$(HELM) template $(REDIS_ARGS)
+	$(HELM) template $(SIM_ARGS)
 
-up-dev: check-context ## Install ClickHouse (ns data) and Grafana (ns obs); idempotent
+up-dev: check-context ## Install Strimzi+Kafka, Apicurio, Redis, ClickHouse (ns data) and Grafana (ns obs); idempotent
 	deploy/scripts/ensure-secrets.sh $(EXPECTED_CONTEXT) $(CH_NS) $(OBS_NS) $(SIM_NS)
 	$(MAKE) --no-print-directory dashboards
+	$(HELM) upgrade --install $(STRIMZI_ARGS) --wait --timeout 5m
+	$(HELM) upgrade --install $(KAFKA_ARGS) --wait --timeout 5m
+	$(KUBECTL) -n $(CH_NS) wait kafka/ran-kafka --for=condition=Ready --timeout=10m
+	$(HELM) upgrade --install $(REDIS_ARGS) --wait --timeout 5m
+	$(HELM) upgrade --install $(APICURIO_ARGS) --wait --timeout 10m
 	$(HELM) upgrade --install $(CH_ARGS) --wait --timeout 5m
 	$(HELM) upgrade --install $(GRAFANA_ARGS) --wait --timeout 5m
+	deploy/scripts/register-schemas.sh $(EXPECTED_CONTEXT) $(CH_NS)
+	deploy/scripts/kafka-gc-groups.sh $(EXPECTED_CONTEXT) $(CH_NS)
 
 migrate: check-context ## Apply clickhouse/migrations/*.sql; already-applied files are skipped
 	$(KUBECTL) -n $(CH_NS) wait --for=condition=Ready pod/$(CH_RELEASE)-0 --timeout=120s
@@ -87,9 +130,17 @@ grafana-port-forward: check-context ## Open Grafana on http://localhost:3000
 	@echo "user: admin  password: kubectl --context $(EXPECTED_CONTEXT) -n $(OBS_NS) get secret grafana-admin -o jsonpath='{.data.admin-password}' | base64 -d"
 	$(KUBECTL) -n $(OBS_NS) port-forward svc/$(GRAFANA_RELEASE) 3000:80
 
-down: check-context ## Remove releases and the sim, obs and data namespaces (incl. Jobs, PVCs, Secrets)
+# Helm never deletes CRDs; Strimzi's are cluster-scoped, so down removes them explicitly.
+down: check-context ## Remove all releases, the Strimzi CRDs and the sim, obs and data namespaces (incl. PVCs, Secrets)
+	-$(HELM) uninstall $(SIM_RELEASE) --namespace $(SIM_NS) --wait
 	-$(HELM) uninstall $(GRAFANA_RELEASE) --namespace $(OBS_NS) --wait
 	-$(HELM) uninstall $(CH_RELEASE) --namespace $(CH_NS) --wait
+	-$(HELM) uninstall $(APICURIO_RELEASE) --namespace $(CH_NS) --wait
+	-$(HELM) uninstall $(REDIS_RELEASE) --namespace $(CH_NS) --wait
+	-$(HELM) uninstall $(KAFKA_RELEASE) --namespace $(CH_NS) --wait
+	-$(KUBECTL) -n $(CH_NS) wait --for=delete pod -l strimzi.io/cluster=ran-kafka --timeout=180s
+	-$(HELM) uninstall $(STRIMZI_RELEASE) --namespace $(CH_NS) --wait
+	$(KUBECTL) get crd -o name | { grep '\.strimzi\.io$$' || true; } | xargs -r $(KUBECTL) delete --wait
 	$(KUBECTL) delete namespace $(SIM_NS) $(OBS_NS) $(CH_NS) --ignore-not-found --wait
 
 docker-build: ## Build the simulator image locally
@@ -112,11 +163,41 @@ backfill-local: check-context ## Run the backfill on this machine via port-forwa
 pm-check: check-context ## Rows, completeness, checksum and sim_runs entry of one run (RUN_ID)
 	deploy/scripts/pm-check.sh $(EXPECTED_CONTEXT) $(CH_NS) $(RUN_ID)
 
-backfill-dev: check-context docker-build kind-load ## Build, load and run the backfill Job in-cluster (DAYS, RUN_ID, VALIDATE)
+backfill-dev: check-context docker-build kind-load ## Build, load and run the backfill Job in-cluster (DAYS, RUN_ID, VALIDATE, OUTPUT)
 	deploy/scripts/ensure-secrets.sh $(EXPECTED_CONTEXT) $(CH_NS) $(OBS_NS) $(SIM_NS)
 	deploy/scripts/backfill-dev.sh $(EXPECTED_CONTEXT) $(SIM_NS) $(DAYS) $(RUN_ID) $(VALIDATE) \
-		$(SIM_IMAGE_REPO) $(SIM_IMAGE_TAG)
+		$(SIM_IMAGE_REPO) $(SIM_IMAGE_TAG) $(OUTPUT)
 
 dashboards: check-context ## Ship dashboards/grafana/*.json to Grafana as a ConfigMap (picked up within ~1 min)
 	$(KUBECTL) create configmap grafana-dashboards-gnb-kpi-sim -n $(OBS_NS) \
 		--from-file=dashboards/grafana/ --dry-run=client -o yaml | $(KUBECTL) apply -f -
+
+gen-sql: ## Regenerate clickhouse/migrations/006 and 007 (rollup and KPI views) from the config
+	$(UV) run --locked python -m sim.tools.gen_sql
+
+register-schemas: check-context ## Register the record schemas in Apicurio (re-runnable)
+	deploy/scripts/register-schemas.sh $(EXPECTED_CONTEXT) $(CH_NS)
+
+sim-up: check-context docker-build kind-load ## Build, load and (re)deploy the simulator service (ns sim)
+	deploy/scripts/ensure-secrets.sh $(EXPECTED_CONTEXT) $(CH_NS) $(OBS_NS) $(SIM_NS)
+	$(HELM) upgrade --install $(SIM_ARGS) --wait --timeout 5m
+	$(KUBECTL) -n $(SIM_NS) rollout restart deploy/sim
+	$(KUBECTL) -n $(SIM_NS) rollout status deploy/sim --timeout=180s
+
+sim-ctl: check-context ## Control API: make sim-ctl ARGS="start --run-id X --mode accelerated --speed max --days 90" (status|stop|speed N|seed N|run_id X|wait)
+	$(KUBECTL) -n $(SIM_NS) exec deploy/sim -- python -m sim.api.client $(ARGS)
+
+pipeline-check: check-context ## Done check for RUN_ID: rows, FINAL, unique keys, sim_runs, errors, lag, disk (OPTIMIZE=1 merges first)
+	deploy/scripts/pipeline-check.sh $(EXPECTED_CONTEXT) $(CH_NS) $(RUN_ID) $(if $(OPTIMIZE),optimize,)
+
+verify-run: check-context ## PASS/FAIL check of RUN_ID (status, FINAL = delivered, no dups, grid, lag 0, no pm_kafka_errors); exit 1 on failure
+	deploy/scripts/verify-run.sh $(EXPECTED_CONTEXT) $(CH_NS) $(RUN_ID)
+
+replay-errors: check-context ## Re-ingest ran.pm.v1 server-class errors (memory/timeout) from pm_kafka_errors into pm_1m
+	deploy/scripts/replay-errors.sh $(EXPECTED_CONTEXT) $(CH_NS)
+
+drop-run: check-context ## Delete RUN_ID from pm_1m and sim_runs so the run_id can be reused
+	deploy/scripts/drop-run.sh $(EXPECTED_CONTEXT) $(CH_NS) $(RUN_ID)
+
+test-integration: check-context ## Run tests/integration against the kind-dev ClickHouse (throwaway db gnb_it)
+	deploy/scripts/test-integration.sh $(EXPECTED_CONTEXT) $(CH_NS)

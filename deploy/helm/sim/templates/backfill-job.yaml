@@ -1,3 +1,4 @@
+{{- if .Values.backfill.enabled }}
 {{- $b := .Values.backfill -}}
 {{- if not (regexMatch "^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$" (toString $b.runId)) }}
 {{- fail "backfill.runId: use 1-64 of A-Z a-z 0-9 _ . - (starting alphanumeric)" }}
@@ -20,11 +21,7 @@ spec:
         app.kubernetes.io/part-of: gnb-kpi-sim
     spec:
       restartPolicy: Never
-      securityContext:
-        runAsNonRoot: true
-        runAsUser: 10001
-        seccompProfile:
-          type: RuntimeDefault
+      {{- include "sim.podSecurity" . | nindent 6 }}
       containers:
         - name: sim
           image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
@@ -32,30 +29,16 @@ spec:
           workingDir: /app
           command: ["python", "-m", "sim.run"]
           args:
-            - --config={{ $b.config }}
+            - --config={{ .Values.config }}
             - --mode=backfill
             - --days={{ $b.days }}
             - --run-id={{ $b.runId }}
-            - --validate={{ $b.validate }}
+            - --validate={{ .Values.validate }}
+            - --output={{ $b.output }}
+            - --speed={{ $b.speed }}
           env:
-            - name: CLICKHOUSE_HOST
-              value: {{ .Values.clickhouse.host | quote }}
-            - name: CLICKHOUSE_PORT
-              value: {{ .Values.clickhouse.port | quote }}
-            - name: CLICKHOUSE_USER
-              value: {{ .Values.clickhouse.user | quote }}
-            - name: CLICKHOUSE_DATABASE
-              value: {{ .Values.clickhouse.database | quote }}
-            - name: CLICKHOUSE_PASSWORD
-              valueFrom:
-                secretKeyRef:
-                  name: {{ .Values.clickhouse.existingSecret }}
-                  key: {{ .Values.clickhouse.passwordKey }}
-          securityContext:
-            allowPrivilegeEscalation: false
-            readOnlyRootFilesystem: true
-            capabilities:
-              drop: ["ALL"]
+            {{- include "sim.env" . | nindent 12 }}
+          {{- include "sim.containerSecurity" . | nindent 10 }}
           resources:
             {{- toYaml .Values.resources | nindent 12 }}
           volumeMounts:
@@ -64,3 +47,4 @@ spec:
       volumes:
         - name: tmp
           emptyDir: {}
+{{- end }}
