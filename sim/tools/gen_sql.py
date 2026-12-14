@@ -22,6 +22,7 @@ from pathlib import Path
 
 from sim.config import load_scenario
 from sim.config.models import Scenario
+from sim.counters import PRODUCED
 
 MIGRATIONS = Path("clickhouse/migrations")
 ROLLUPS_FILE = "006_rollups.sql"
@@ -64,8 +65,9 @@ def _col(scn: Scenario, name: str, prefix: str = "") -> str:
 
 
 def _produced(scn: Scenario, name: str) -> bool:
+    """Produced by the simulator (sim.counters.PRODUCED) and rolled up by a config rule."""
     try:
-        return scn.pm.locate(name)[2].aggregation is not None
+        return name in PRODUCED and scn.pm.locate(name)[2].aggregation is not None
     except KeyError:
         return False
 
@@ -103,14 +105,14 @@ def _class_select(scn: Scenario, cls: str, minutes: int) -> str:
     dists: list[tuple[str, str]] = []
     vendor: list[tuple[str, str]] = []
     for m in scn.pm.phase_v1_ran.get(cls, []):  # type: ignore[call-overload]
-        if m.aggregation is None:
+        if not _produced(scn, m.name):
             continue
         if m.aggregation == "bin_sum":
             dists.append((m.name, f"sumForEach({SRC}dists[{_q(m.name)}])"))
         else:
             counters.append((m.name, _rollup_expr(scn, m.name)))
     for v in scn.pm.vendor_ext:
-        if v.object == cls and v.aggregation is not None:
+        if v.object == cls and _produced(scn, v.name):
             vendor.append((v.name, _rollup_expr(scn, v.name)))
     src = ", ".join(f"{c} AS {SRC}{c}" for c in _SRC_COLS)
     return f"""SELECT
@@ -138,7 +140,7 @@ def _class_select(scn: Scenario, cls: str, minutes: int) -> str:
 def _rolled_classes(scn: Scenario) -> list[str]:
     out = []
     for cls, ms in scn.pm.phase_v1_ran.items():
-        if any(m.aggregation for m in ms):
+        if any(_produced(scn, m.name) for m in ms):
             out.append(cls)
     return out
 
@@ -160,9 +162,12 @@ def rollups_sql(scn: Scenario, config_name: str) -> str:
 def _kpi_available(scn: Scenario, kpi) -> tuple[bool, str]:
     if kpi.factors is None:
         return False, "pending: formula is not a ratio of summed counters yet"
-    missing = sorted({n for f in kpi.factors for n in f.num + f.den if not _produced(scn, n)})
+    names = {n for f in kpi.factors for n in f.num + (f.den or [])}
+    missing = sorted(n for n in names if not _produced(scn, n))
     if missing:
         return False, "pending: counters not produced yet: " + ", ".join(missing)
+    if kpi.level != "cell" or any(f.per_rop for f in kpi.factors):
+        raise NotImplementedError(f"{kpi.id}: gNB-level and per-ROP KPI SQL is not generated yet")
     return True, "available"
 
 

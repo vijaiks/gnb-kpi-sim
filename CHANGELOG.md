@@ -7,6 +7,22 @@ All notable changes to this project are listed here. The format follows
 
 ### Breaking changes
 
+Data from runs made before 0.1.0 is not supported: regenerate it from the seed and config.
+
+- **Counter names follow TS 28.552 V18.6.0 (Phase 3).**
+  - `TB.ErrTotalNbrDl` is now `TB.ErrTotNbrDl` (5.1.1.7.4), and `TB.ErrTotalNbrUl` is now
+    `TB.ErrTotNbrUl` (5.1.1.7.9). The spec defines `.X` sub-counters per MCS index; the
+    simulator reports the total over X under the base name.
+  - `CellUnavailableTime` (not a TS 28.552 measurement) is replaced by `CellAvailNRCellDU`
+    (5.1.4.1.4, % of the ROP). Cell availability over a period = sum / ROP count.
+  - `DRB.PdcpSduVolumeDL/UL` move from GNBCUUPFunction to NRCellCU (5.1.2.1.1.1 / 5.1.2.1.2.1).
+- **Config `schema_version` is now 2.3 (Phase 3).**
+  - `faults` and `events` are typed and validated. Scheduled fault times without an offset are
+    local time in `run.timezone`; times in a DST gap or overlap are rejected.
+  - New aggregation rule `weighted_avg` (with `weight`); distributions declare `bin_count`;
+    MCS distributions declare their TS 38.214 MCS table.
+  - KPIs have a `level` (cell or gnb); a factor can divide by the ROP count (`per_rop`).
+  - The `RRU.PrbAvailDl/Ul` rollup is now the mean over the period (was the last value).
 - **KPI and rollup views now take parameters (Phase 2).** `pm_15m`, `pm_1h`, `kpi_15m` and `kpi_1h`
   are parameterized views. Every query must pass `run_id`, `from` and `to`:
 

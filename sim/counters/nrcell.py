@@ -28,12 +28,15 @@ DU_COUNTERS = (
     "DRB.UEThpUl",
     "DRB.MeanActiveUeDl",
     "TB.TotNbrDl",
-    "TB.ErrTotalNbrDl",
+    "TB.ErrTotNbrDl",
     "TB.ResidualErrNbrDl",
 )
 DU_DISTS = ("CARR.WBCQIDist",)
 CU_COUNTERS = ("RRC.ConnMean", "RRC.ConnMax", "RRC.ConnEstabAtt", "RRC.ConnEstabSucc")
 DU_VENDOR = ("VS.SinrAvgDb", "VS.ThpVolDl", "VS.ThpTimeDl", "VS.ThpVolUl", "VS.ThpTimeUl")
+# Every measurement and vendor extension the simulator produces today. The config lists the full
+# Phase-3 counter set with rollup rules; only these get rollup / KPI SQL (sim.tools.gen_sql).
+PRODUCED = frozenset(DU_COUNTERS + DU_DISTS + CU_COUNTERS + DU_VENDOR)
 
 # Units the formulas below produce; must match pm.phase_v1_ran exactly.
 EXPECTED_UNITS = {
@@ -47,7 +50,7 @@ EXPECTED_UNITS = {
     "DRB.UEThpUl": "kbit/s",
     "DRB.MeanActiveUeDl": "UEs",
     "TB.TotNbrDl": "TBs",
-    "TB.ErrTotalNbrDl": "TBs",
+    "TB.ErrTotNbrDl": "TBs",
     "TB.ResidualErrNbrDl": "TBs",
     "CARR.WBCQIDist": "count per bin",
     "RRC.ConnMean": "connections",
@@ -143,7 +146,7 @@ class RecordBuilder:
             "DRB.UEThpUl": np.round(r.ue_thp_ul_kbps, 1).tolist(),
             "DRB.MeanActiveUeDl": np.round(r.active_ues, 2).tolist(),
             "TB.TotNbrDl": r.tb_tot_dl.tolist(),
-            "TB.ErrTotalNbrDl": r.tb_err_dl.tolist(),
+            "TB.ErrTotNbrDl": r.tb_err_dl.tolist(),
             "TB.ResidualErrNbrDl": r.tb_resid_dl.tolist(),
             "CARR.WBCQIDist": r.cqi_counts.tolist(),
         }

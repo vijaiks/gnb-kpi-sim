@@ -106,7 +106,7 @@ def test_writer_drops_partition_then_inserts(day_rops) -> None:
     w = ClickHouseWriter("h", 8123, "u", "p", client=fake)
     start = datetime(2026, 1, 5, 8, tzinfo=SIM_UTC)  # tzdata zone: cannot be deep-copied
     info = RunInfo(
-        "scn1-dev", "running", 42, "ab" * 32, "2.2", "scenario-1", "backfill", "max", start, 7
+        "scn1-dev", "running", 42, "ab" * 32, "2.3", "scenario-1", "backfill", "max", start, 7
     ).at()
     w.start_run(info, [])
     assert fake.commands[-2:] == [

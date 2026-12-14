@@ -60,7 +60,7 @@ def test_counter_relationships(first_hour) -> None:
                 assert 0 <= m["RRU.PrbTotDl"] <= 100 and 0 <= m["RRU.PrbTotUl"] <= 100
                 expected = 100 * m["RRU.PrbUsedDl"] / m["RRU.PrbAvailDl"]
                 assert m["RRU.PrbTotDl"] == pytest.approx(expected, abs=0.01)
-                assert m["TB.ResidualErrNbrDl"] <= m["TB.ErrTotalNbrDl"] <= m["TB.TotNbrDl"]
+                assert m["TB.ResidualErrNbrDl"] <= m["TB.ErrTotNbrDl"] <= m["TB.TotNbrDl"]
                 assert min(m["CARR.WBCQIDist"]) >= 0
                 assert m["DRB.MeanActiveUeDl"] >= 0
             else:

@@ -17,7 +17,7 @@ SELECT
     1000.0 * (sumIf(vendor_ext['VS.ThpVolDl'], meas_obj_class = 'NRCellDU')) / nullIf(sumIf(vendor_ext['VS.ThpTimeDl'], meas_obj_class = 'NRCellDU'), 0) AS dl_ue_thp,
     1000.0 * (sumIf(vendor_ext['VS.ThpVolUl'], meas_obj_class = 'NRCellDU')) / nullIf(sumIf(vendor_ext['VS.ThpTimeUl'], meas_obj_class = 'NRCellDU'), 0) AS ul_ue_thp,
     100.0 * (sumIf(counters['TB.ResidualErrNbrDl'], meas_obj_class = 'NRCellDU')) / nullIf(sumIf(counters['TB.TotNbrDl'], meas_obj_class = 'NRCellDU'), 0) AS dl_residual_bler,
-    100.0 * (sumIf(counters['TB.ErrTotalNbrDl'], meas_obj_class = 'NRCellDU')) / nullIf(sumIf(counters['TB.TotNbrDl'], meas_obj_class = 'NRCellDU'), 0) AS dl_initial_bler,
+    100.0 * (sumIf(counters['TB.ErrTotNbrDl'], meas_obj_class = 'NRCellDU')) / nullIf(sumIf(counters['TB.TotNbrDl'], meas_obj_class = 'NRCellDU'), 0) AS dl_initial_bler,
     100.0 * (sumIf(counters['RRC.ConnEstabSucc'], meas_obj_class = 'NRCellCU')) / nullIf(sumIf(counters['RRC.ConnEstabAtt'], meas_obj_class = 'NRCellCU'), 0) AS rrc_setup_sr,
     100.0 * (sumIf(counters['RRU.PrbUsedDl'], meas_obj_class = 'NRCellDU')) / nullIf(sumIf(counters['RRU.PrbAvailDl'], meas_obj_class = 'NRCellDU'), 0) AS dl_prb_util,
     100.0 * (sumIf(counters['RRU.PrbUsedUl'], meas_obj_class = 'NRCellDU')) / nullIf(sumIf(counters['RRU.PrbAvailUl'], meas_obj_class = 'NRCellDU'), 0) AS ul_prb_util
@@ -37,7 +37,7 @@ SELECT
     1000.0 * (sumIf(vendor_ext['VS.ThpVolDl'], meas_obj_class = 'NRCellDU')) / nullIf(sumIf(vendor_ext['VS.ThpTimeDl'], meas_obj_class = 'NRCellDU'), 0) AS dl_ue_thp,
     1000.0 * (sumIf(vendor_ext['VS.ThpVolUl'], meas_obj_class = 'NRCellDU')) / nullIf(sumIf(vendor_ext['VS.ThpTimeUl'], meas_obj_class = 'NRCellDU'), 0) AS ul_ue_thp,
     100.0 * (sumIf(counters['TB.ResidualErrNbrDl'], meas_obj_class = 'NRCellDU')) / nullIf(sumIf(counters['TB.TotNbrDl'], meas_obj_class = 'NRCellDU'), 0) AS dl_residual_bler,
-    100.0 * (sumIf(counters['TB.ErrTotalNbrDl'], meas_obj_class = 'NRCellDU')) / nullIf(sumIf(counters['TB.TotNbrDl'], meas_obj_class = 'NRCellDU'), 0) AS dl_initial_bler,
+    100.0 * (sumIf(counters['TB.ErrTotNbrDl'], meas_obj_class = 'NRCellDU')) / nullIf(sumIf(counters['TB.TotNbrDl'], meas_obj_class = 'NRCellDU'), 0) AS dl_initial_bler,
     100.0 * (sumIf(counters['RRC.ConnEstabSucc'], meas_obj_class = 'NRCellCU')) / nullIf(sumIf(counters['RRC.ConnEstabAtt'], meas_obj_class = 'NRCellCU'), 0) AS rrc_setup_sr,
     100.0 * (sumIf(counters['RRU.PrbUsedDl'], meas_obj_class = 'NRCellDU')) / nullIf(sumIf(counters['RRU.PrbAvailDl'], meas_obj_class = 'NRCellDU'), 0) AS dl_prb_util,
     100.0 * (sumIf(counters['RRU.PrbUsedUl'], meas_obj_class = 'NRCellDU')) / nullIf(sumIf(counters['RRU.PrbAvailUl'], meas_obj_class = 'NRCellDU'), 0) AS ul_prb_util
@@ -56,10 +56,11 @@ SELECT * FROM VALUES(
     ('high_load_ratio', 'High load ratio (PRB distribution)', '28.554 6.4.10', 'share of RRU.PrbTotDlDist samples above the high-load bin', '%', 'pending: formula is not a ratio of summed counters yet'),
     ('drb_retainability', 'DRB retainability', '28.554 6.5.2', 'DRB.RelActNbr / DRB.SessionTime (abnormal releases per active time)', '1/s', 'pending: counters not produced yet: DRB.RelActNbr, DRB.SessionTime'),
     ('ho_success_rate', 'NG-RAN handover success rate', '28.554 6.6.1', '(MM.HoExeIntraSucc + MM.HoExeInterSucc) / (MM.HoExeIntraReq + MM.HoExeInterReq) * 100', '%', 'pending: counters not produced yet: MM.HoExeInterReq, MM.HoExeInterSucc, MM.HoExeIntraReq, MM.HoExeIntraSucc'),
-    ('data_energy_efficiency', 'NG-RAN data energy efficiency', '28.554 6.7.1', '(DRB.PdcpSduVolumeDL + DRB.PdcpSduVolumeUL) / PEE.Energy', 'Mbit/kWh', 'pending: counters not produced yet: DRB.PdcpSduVolumeDL, DRB.PdcpSduVolumeUL, PEE.Energy'),
-    ('cell_availability', 'Cell availability', '28.554 6.11.1', '(1 - CellUnavailableTime / granularity) * 100', '%', 'pending: formula is not a ratio of summed counters yet'),
+    ('data_energy_efficiency', 'NG-RAN data energy efficiency', '28.554 6.7.1', 'sum over the gNB\'s NRCellCU of (DRB.PdcpSduVolumeDL + DRB.PdcpSduVolumeUL) / PEE.Energy', 'Mbit/kWh', 'pending: counters not produced yet: DRB.PdcpSduVolumeDL, DRB.PdcpSduVolumeUL, PEE.Energy'),
+    ('cell_availability', 'Cell availability', '28.554 6.11.1', 'sum(CellAvailNRCellDU) / ROP count', '%', 'pending: counters not produced yet: CellAvailNRCellDU'),
     ('dl_residual_bler', 'DL residual BLER (operator KPI)', 'from 28.552 5.1.1.7', 'TB.ResidualErrNbrDl / TB.TotNbrDl * 100', '%', 'available'),
-    ('dl_initial_bler', 'DL initial BLER (operator KPI)', 'from 28.552 5.1.1.7', 'TB.ErrTotalNbrDl / TB.TotNbrDl * 100', '%', 'available'),
+    ('ul_residual_bler', 'UL residual BLER (operator KPI)', 'from 28.552 5.1.1.7', 'TB.ResidualErrNbrUl / TB.TotNbrUl * 100', '%', 'pending: counters not produced yet: TB.ResidualErrNbrUl, TB.TotNbrUl'),
+    ('dl_initial_bler', 'DL initial BLER (operator KPI)', 'from 28.552 5.1.1.7', 'TB.ErrTotNbrDl / TB.TotNbrDl * 100', '%', 'available'),
     ('rrc_setup_sr', 'RRC setup success rate (operator KPI; RRC component of 28.554 6.2.7)', 'from 28.552 5.1.1.15', 'RRC.ConnEstabSucc / RRC.ConnEstabAtt * 100', '%', 'available'),
     ('dl_prb_util', 'Mean DL PRB utilisation (operator KPI)', 'from 28.552 5.1.1.2', 'RRU.PrbUsedDl / RRU.PrbAvailDl * 100', '%', 'available'),
     ('ul_prb_util', 'Mean UL PRB utilisation (operator KPI)', 'from 28.552 5.1.1.2', 'RRU.PrbUsedUl / RRU.PrbAvailUl * 100', '%', 'available'));

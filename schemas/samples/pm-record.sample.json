@@ -17,7 +17,7 @@
     "DRB.UEThpDl": 38500,
     "DRB.UEThpDl.QOS.9": 36200,
     "TB.TotNbrDl": 52000,
-    "TB.ErrTotalNbrDl": 4700,
+    "TB.ErrTotNbrDl": 4700,
     "TB.ResidualErrNbrDl": 40,
     "CARR.WBCQIDist": [
       0,

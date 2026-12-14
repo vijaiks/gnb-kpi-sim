@@ -3,6 +3,7 @@ __pycache__/
 .venv/
 .env
 data/
+!tests/data/
 *.parquet
 mlruns/
 CLAUDE.local.md
