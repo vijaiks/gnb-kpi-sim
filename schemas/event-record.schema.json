@@ -1,0 +1,167 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "ran.event.v1",
+  "title": "Fault label or scenario event (published on ran.event.v1, key fault_id)",
+  "description": "One record at the start and one at the end of each fault or scenario event occurrence. Fault labels describe exactly what the engine applied: the records listed in target_dns carry fault_id in active_faults for every ROP in [start, end). Scenario events (type scenario_event) are context, never listed in active_faults.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "run_id",
+    "fault_id",
+    "phase",
+    "type",
+    "source",
+    "scenario",
+    "gnb_id",
+    "target_dns",
+    "start",
+    "end",
+    "params",
+    "published_at",
+    "truncated"
+  ],
+  "properties": {
+    "run_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "fault_id": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9-]*$",
+      "description": "Fault id (scheduled: from the config; random: fr-<day>-<target>-<n>) or scenario event occurrence id (ev-...)"
+    },
+    "phase": {
+      "enum": [
+        "start",
+        "end"
+      ]
+    },
+    "type": {
+      "enum": [
+        "cell_outage",
+        "sleeping_cell",
+        "interference_spike",
+        "transport_bottleneck",
+        "gradual_degradation",
+        "scenario_event"
+      ]
+    },
+    "source": {
+      "enum": [
+        "scheduled",
+        "random",
+        "recurring",
+        "derived"
+      ],
+      "description": "scheduled / random faults; recurring scenario events (stadium match); derived scenario events (spillover of an outage)"
+    },
+    "scenario": {
+      "description": "null for faults; set for scenario events",
+      "oneOf": [
+        {
+          "type": "null"
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "event_id",
+            "kind",
+            "parent_fault_id"
+          ],
+          "properties": {
+            "event_id": {
+              "type": "string",
+              "description": "events[].event_id of the config"
+            },
+            "kind": {
+              "enum": [
+                "crowd",
+                "spillover"
+              ]
+            },
+            "parent_fault_id": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "description": "The fault that caused the event (spillover), else null"
+            }
+          }
+        }
+      ]
+    },
+    "gnb_id": {
+      "type": "integer"
+    },
+    "target_dns": {
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": {
+        "type": "string"
+      }
+    },
+    "start": {
+      "type": "string",
+      "format": "date-time",
+      "description": "Planned start (UTC), the begin_time of the first affected ROP"
+    },
+    "end": {
+      "type": "string",
+      "format": "date-time",
+      "description": "Planned end (UTC, exclusive), the end_time of the last affected ROP"
+    },
+    "params": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "number"
+      }
+    },
+    "published_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "truncated": {
+      "type": "boolean",
+      "description": "End label only: the run stopped before the planned end"
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "scenario_event"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "scenario": {
+            "type": "object"
+          },
+          "source": {
+            "enum": [
+              "recurring",
+              "derived"
+            ]
+          }
+        }
+      },
+      "else": {
+        "properties": {
+          "scenario": {
+            "type": "null"
+          },
+          "source": {
+            "enum": [
+              "scheduled",
+              "random"
+            ]
+          }
+        }
+      }
+    }
+  ]
+}

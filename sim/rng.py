@@ -18,8 +18,19 @@ class Purpose(IntEnum):
     ENGINE = 1
     CELL_STATIC = 2  # fixed per-cell offsets (sim/topology/variation.py)
     RRC_RATIO = 3  # noise on RRC-connected per active UE (sim/traffic/generate.py)
+    FAULTS = 4  # random fault draws, one stream per target and run day (sim/faults/schedule.py)
 
 
 def cell_stream(seed: int, gnb_id: int, index: int, purpose: Purpose) -> np.random.Generator:
     ss = np.random.SeedSequence(entropy=seed, spawn_key=(gnb_id, index, int(purpose)))
+    return np.random.Generator(np.random.PCG64(ss))
+
+
+def day_stream(
+    seed: int, gnb_id: int, index: int, purpose: Purpose, day: int
+) -> np.random.Generator:
+    """Stream for one target and one run day: draws for day d never depend on other days, so a
+    run generated day by day (realtime) equals one generated in a single pass (backfill).
+    gNB-level targets use index 0 (cell indices are 1-based)."""
+    ss = np.random.SeedSequence(entropy=seed, spawn_key=(gnb_id, index, int(purpose), day))
     return np.random.Generator(np.random.PCG64(ss))
