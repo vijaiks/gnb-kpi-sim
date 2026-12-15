@@ -29,6 +29,14 @@ is expected to be picked up.
   simulated day (≈3.5 s of 5 s) goes into creating one dict per record. Column batches would
   feed Kafka and ClickHouse writers directly and cut the 90-day run time.
 
+- **DL PDCP packet drops at the CU-UP.** Under a transport bottleneck the PDCP delay is clipped
+  at rho = 0.95 (flat 20 ms, ASSUMPTIONS.md U1); a real CU-UP also discards packets there. Add
+  the DL PDCP drop measurement of TS 28.552 (exact name and clause to verify in the spec before
+  use) on GNBCUUPFunction, driven by the queue load above the limit.
+- **One engine entry point.** `Engine.day` (cells only) and `Engine.day_with_gnbs` (cells and
+  gNBs) exist side by side. Replace both with one call that returns a single result with cells
+  and gNBs (as `SimDay` does), and update the tests that use `Engine.day` directly.
+
 ## Before the public release
 
 - **Split slow tests.** Mark the tests that simulate full days `@pytest.mark.slow`. The default
