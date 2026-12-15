@@ -25,9 +25,13 @@ def fault_label(
     topo: Topology,
     run_start_utc: datetime,
     published_at: datetime,
-    truncated: bool = False,
+    stop_min: int | None = None,
 ) -> dict[str, Any]:
-    """truncated: the run stopped before the fault's planned end (end label only)."""
+    """stop_min: the run stopped at this run minute, before the fault's planned end (end label
+    only): the label is truncated and its end is the real stop time."""
+    if stop_min is not None and not (phase == "end" and fault.start_min < stop_min < fault.end_min):
+        raise ValueError(f"{fault.fault_id}: stop minute {stop_min} is not inside the fault")
+    end_min = fault.end_min if stop_min is None else stop_min
     return {
         "run_id": run_id,
         "fault_id": fault.fault_id,
@@ -38,8 +42,8 @@ def fault_label(
         "gnb_id": fault.gnb_id,
         "target_dns": list(target_dns(fault, topo)),
         "start": _iso(run_start_utc + timedelta(minutes=fault.start_min)),
-        "end": _iso(run_start_utc + timedelta(minutes=fault.end_min)),
+        "end": _iso(run_start_utc + timedelta(minutes=end_min)),
         "params": dict(fault.params),
         "published_at": _iso(published_at),
-        "truncated": truncated,
+        "truncated": stop_min is not None,
     }

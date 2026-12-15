@@ -6,10 +6,10 @@ from datetime import UTC, datetime, timedelta
 
 import numpy as np
 import pytest
-from jsonschema import Draft202012Validator
 
 from sim.config import parse_scenario
 from sim.events import ScenarioEvents, crowd_multiplier, event_label
+from sim.output.validate import schema_validator
 from sim.pipeline import DayPipeline
 from sim.timeutil import load_zone, local_start_to_utc
 from sim.topology import build_topology
@@ -110,7 +110,7 @@ def test_stadium_labels() -> None:
     topo = build_topology(scn)
     start = local_start_to_utc(scn.run.start_time, scn.run.timezone)
     occ = ScenarioEvents(scn, topo, start).crowd_occurrences(0, 1440)[0]
-    v = Draft202012Validator(EVENT_SCHEMA, format_checker=Draft202012Validator.FORMAT_CHECKER)
+    v = schema_validator(EVENT_SCHEMA)
     now = datetime(2026, 4, 1, tzinfo=UTC)
     for phase in ("start", "end"):
         lab = event_label(occ, phase, run_id="r", topo=topo, run_start_utc=start, published_at=now)
@@ -267,7 +267,7 @@ def test_event_multiplier_applies_before_the_outage(outage_day) -> None:
 def test_spillover_labels(outage_day) -> None:
     scn, topo, day, _, _ = outage_day
     start = local_start_to_utc(scn.run.start_time, scn.run.timezone)
-    v = Draft202012Validator(EVENT_SCHEMA, format_checker=Draft202012Validator.FORMAT_CHECKER)
+    v = schema_validator(EVENT_SCHEMA)
     now = datetime(2026, 4, 1, tzinfo=UTC)
     assert [o.parent_fault_id for o in day.spill_events] == ["f-a", "f-b", "f-d", "f-e", "f-c"]
     for o in day.spill_events:

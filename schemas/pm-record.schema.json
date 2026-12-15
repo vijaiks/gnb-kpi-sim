@@ -1,5 +1,5 @@
 {
-  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$schema": "http://json-schema.org/draft-07/schema#",
   "$id": "ran.pm.v1",
   "title": "3GPP-style PM record: one managed object instance, one granularity period",
   "type": "object",
@@ -71,7 +71,7 @@
     },
     "measurements": {
       "type": "object",
-      "description": "Key = 28.552 measurement name, optionally with subcounter (e.g. DRB.UEThpDl.QOS.9). Value = number, or array of bin counts for distributions.",
+      "description": "Key = TS 28.552 measurement name (V18.6.0 names as listed in pm.phase_v1_ran of the config), optionally with a subcounter (e.g. DRB.UEThpDl.QOS.9). Value = number, or array of bin counts for distributions. A measurement whose value is undefined in the period is left out (e.g. DRB.PdcpSduDelayDl when no PDCP SDUs were sent).",
       "patternProperties": {
         "^[A-Z][A-Za-z0-9]*(\\.[A-Za-z0-9.\\-_]+)?$": {
           "oneOf": [
@@ -94,13 +94,18 @@
       "type": "object",
       "additionalProperties": {
         "type": "number"
+      },
+      "description": "Vendor-specific (non-3GPP) values; every key starts with 'VS.'.",
+      "propertyNames": {
+        "pattern": "^VS\\."
       }
     },
     "active_faults": {
       "type": "array",
       "items": {
         "type": "string"
-      }
+      },
+      "description": "fault_id of every fault active in this period that targets this managed object directly (cell faults: the cell's NRCellDU and NRCellCU; transport faults: the gNB's GNBCUUPFunction and all its cells). Same ids as the labels on ran.event.v1; PEE records list none."
     }
   },
   "additionalProperties": false

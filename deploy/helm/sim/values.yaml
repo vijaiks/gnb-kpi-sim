@@ -25,6 +25,10 @@ backfill:
 kafka:
   bootstrapServers: ran-kafka-kafka-bootstrap.data.svc:9092
 
+schemaRegistry:
+  # Apicurio Registry: record headers carry the registered schema ids (make register-schemas)
+  url: http://apicurio-registry.data.svc:8080
+
 redis:
   url: redis://redis.data.svc:6379/0
   existingSecret: redis-auth

@@ -146,8 +146,12 @@ def event_label(
     topo: Topology,
     run_start_utc: datetime,
     published_at: datetime,
-    truncated: bool = False,
+    stop_min: int | None = None,
 ) -> dict[str, Any]:
+    """stop_min: as in sim.faults.labels.fault_label (truncated end label, real stop time)."""
+    if stop_min is not None and not (phase == "end" and occ.start_min < stop_min < occ.end_min):
+        raise ValueError(f"{occ.occurrence_id}: stop minute {stop_min} is not inside it")
+    end_min = occ.end_min if stop_min is None else stop_min
     by_id = topo.by_id()
     dns = [dn for cid in occ.cells for dn in (by_id[cid].du_ldn, by_id[cid].cu_ldn)]
     return {
@@ -164,8 +168,8 @@ def event_label(
         "gnb_id": occ.gnb_id,
         "target_dns": dns,
         "start": (run_start_utc + occ.start_min * MINUTE).isoformat(),
-        "end": (run_start_utc + occ.end_min * MINUTE).isoformat(),
+        "end": (run_start_utc + end_min * MINUTE).isoformat(),
         "params": dict(occ.params),
         "published_at": published_at.isoformat(),
-        "truncated": truncated,
+        "truncated": stop_min is not None,
     }

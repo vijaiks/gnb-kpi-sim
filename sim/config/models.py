@@ -692,13 +692,14 @@ ScenarioEvent = Annotated[CrowdEvent | SpilloverEvent, Field(discriminator="type
 
 class KafkaOutput(Strict):
     bootstrap_servers: str
+    schema_registry_url: str  # Apicurio Registry (record headers carry its schema ids)
     topics: dict[str, str]
     key: Literal["meas_obj_ldn"]
 
     @field_validator("topics")
     @classmethod
     def _needed_topics(cls, v: dict[str, str]) -> dict[str, str]:
-        missing = {"pm", "topology", "run"} - set(v)
+        missing = {"pm", "topology", "run", "event"} - set(v)
         if missing:
             raise ValueError(f"output.kafka.topics needs {sorted(missing)}")
         return v

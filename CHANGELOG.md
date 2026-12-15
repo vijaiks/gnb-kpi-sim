@@ -21,6 +21,17 @@ Data from runs made before 0.1.0 is not supported: regenerate it from the seed a
 - **Rollups (Phase 3).** `pm_15m` / `pm_1h` values are `Nullable(Float64)`: `ratio_of_sums` and
   the new `weighted_avg` rule give NULL (was NaN) when the denominator is 0. `RRU.PrbDl/Ul` roll
   up weighted by PRBs available, so outage minutes drop out.
+- **Record schemas and Kafka headers (Phase 3).**
+  - The JSON schemas use draft-07 (was 2020-12): Apicurio 3.x cannot run compatibility checks
+    on 2020-12 schemas. PM schema version 2: vendor_ext keys must start with `VS.`.
+  - `schemas/registry.json` pins the registered version of each schema (pm 2, event 1,
+    topology 2, run 3); `make register-schemas` creates missing versions, refuses a changed file
+    under a registered version, and enables the BACKWARD compatibility rule on every artifact.
+  - Kafka headers follow the Apicurio 3.x serde names: `apicurio.value.globalId` (8-byte
+    big-endian long) and `apicurio.value.version` are new; Java consumers set
+    `apicurio.registry.use-id=globalId`.
+  - The Kafka output needs the registry (`SCHEMA_REGISTRY_URL`, default
+    `output.kafka.schema_registry_url`) and `output.kafka.topics.event`.
 - **Config `schema_version` is now 2.3 (Phase 3).**
   - `faults` and `events` are typed and validated. Scheduled fault times without an offset are
     local time in `run.timezone`; times in a DST gap or overlap are rejected.
@@ -66,6 +77,10 @@ Data from runs made before 0.1.0 is not supported: regenerate it from the seed a
   - GNBCUUPFunction records (`DRB.PdcpSduDelayDl`, vendor `VS.PdcpSduNbrDl`) and PEE records
     (`PEE.AvgPower/MinPower/MaxPower/Energy`) per gNB: 306 records per ROP in scenario 1
     (was 300).
+  - Fault and scenario labels on `ran.event.v1` (start / end, truncated at the stop time) and
+    `active_faults` in every PM record.
+  - CI job `schema-compat`: schema changes vs the base under BACKWARD in a throwaway Apicurio,
+    with a negative test; `make schema-check` runs the same locally.
 - **Phase 2: streaming pipeline.**
   - **Kafka:** 4.3.2 in KRaft mode, run by Strimzi 1.3.1. Topics: `ran.pm.v1` (6 partitions,
     key `meas_obj_ldn`), `ran.topology.v1`, `sim.run.v1`, `ran.event.v1`, `ran.forecast.v1`

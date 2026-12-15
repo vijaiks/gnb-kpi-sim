@@ -1,5 +1,5 @@
 {
-  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$schema": "http://json-schema.org/draft-07/schema#",
   "$id": "ran.event.v1",
   "title": "Fault label or scenario event (published on ran.event.v1, key fault_id)",
   "description": "One record at the start and one at the end of each fault or scenario event occurrence. Fault labels describe exactly what the engine applied: the records listed in target_dns carry fault_id in active_faults for every ROP in [start, end). Scenario events (type scenario_event) are context, never listed in active_faults.",

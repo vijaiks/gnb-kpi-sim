@@ -81,6 +81,7 @@ class RunInfo:
 class Writer(Protocol):
     def start_run(self, info: RunInfo, topology: list[dict[str, Any]]) -> None: ...
     def write(self, records: list[dict[str, Any]]) -> int: ...
+    def write_events(self, labels: list[dict[str, Any]]) -> int: ...
     def flush(self) -> None: ...
     def update_run(self, info: RunInfo, event: str) -> None: ...
     def finish_run(self, info: RunInfo) -> None: ...
@@ -95,6 +96,7 @@ class NullWriter:
 
     def __init__(self) -> None:
         self.rows = 0
+        self.labels = 0
         self.runs: list[RunInfo] = []
         self.events: list[str] = []
 
@@ -110,6 +112,10 @@ class NullWriter:
     def write(self, records: list[dict[str, Any]]) -> int:
         self.rows += len(records)
         return len(records)
+
+    def write_events(self, labels: list[dict[str, Any]]) -> int:
+        self.labels += len(labels)
+        return len(labels)
 
     def flush(self) -> None:
         pass

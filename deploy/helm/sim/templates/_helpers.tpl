@@ -17,6 +17,8 @@ securityContext:
 {{- define "sim.env" -}}
 - name: KAFKA_BOOTSTRAP_SERVERS
   value: {{ .Values.kafka.bootstrapServers | quote }}
+- name: SCHEMA_REGISTRY_URL
+  value: {{ .Values.schemaRegistry.url | quote }}
 - name: REDIS_URL
   value: {{ .Values.redis.url | quote }}
 - name: REDIS_PASSWORD

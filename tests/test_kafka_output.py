@@ -5,26 +5,39 @@ import threading
 from datetime import UTC, datetime
 
 import pytest
-from jsonschema import Draft202012Validator
 
 from sim.config import config_hash, load_scenario, read_config
 from sim.output import NullWriter, RecordValidator
 from sim.output.kafka import DeliveryError, KafkaWriter
 from sim.output.redis_latest import LatestCache
 from sim.output.topology import topology_records
+from sim.output.validate import schema_validator
 from sim.pacing import Pacer
 from sim.run import RunRequest, run_simulation, schema_paths
+from sim.tools.schema_registry import Manifest, Resolved, sha256
 from sim.topology import build_topology
 
 from .conftest import REPO_ROOT
 
 CONFIG = REPO_ROOT / "config/scenario-1.v2.json"
 SCHEMAS = schema_paths(REPO_ROOT)
+MANIFEST = Manifest.load(REPO_ROOT / "schemas/registry.json")
+GLOBAL_IDS = {"pm": 101, "topology": 102, "run": 103, "event": 2**40 + 7}  # > 4 bytes too
+RESOLVED = {
+    k: Resolved(
+        MANIFEST.group,
+        a.artifact,
+        a.version,
+        GLOBAL_IDS[k],
+        sha256((REPO_ROOT / "schemas" / a.file).read_text(encoding="utf-8")),
+    )
+    for k, a in MANIFEST.artifacts.items()
+}
 
 
-def validator_for(kind: str) -> Draft202012Validator:
+def validator_for(kind: str):
     schema = json.loads(SCHEMAS[kind].read_text())
-    return Draft202012Validator(schema, format_checker=Draft202012Validator.FORMAT_CHECKER)
+    return schema_validator(schema)
 
 
 class FakeProducer:
@@ -67,7 +80,7 @@ def scn():
 
 
 def kafka_writer(scn, producer):
-    return KafkaWriter("unused:9092", scn.output.kafka.topics, SCHEMAS, producer=producer)
+    return KafkaWriter("unused:9092", scn.output.kafka.topics, RESOLVED, producer=producer)
 
 
 def run(scn, writer, *, rops_days=1, **kw):
@@ -99,6 +112,10 @@ def test_pm_records_keyed_by_ldn_and_exactly_the_schema_record(one_day, scn) -> 
         v.validate(rec)
         assert m["headers"]["apicurio.value.artifactId"] == b"ran.pm.v1-value"
         assert len(m["headers"]["schema.sha256"]) == 64
+        assert m["headers"]["apicurio.value.version"] == b"2"
+        # Apicurio 3.x DefaultHeadersHandler: globalId as an 8-byte big-endian long
+        assert m["headers"]["apicurio.value.globalId"] == (101).to_bytes(8, "big")
+        assert m["headers"]["apicurio.value.groupId"] == b"gnb-kpi-sim"
 
 
 def test_record_count_per_rop_equals_object_count(one_day) -> None:

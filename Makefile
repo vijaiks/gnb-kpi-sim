@@ -67,7 +67,7 @@ SIM_ARGS := $(SIM_RELEASE) deploy/helm/sim \
 
 .PHONY: help install lock lint format test versions check-context template up-dev migrate verify-dev \
 	grafana-port-forward down docker-build kind-load ch-port-forward backfill-local pm-check \
-	backfill-dev dashboards gen-sql register-schemas sim-up sim-ctl pipeline-check drop-run replay-errors verify-run \
+	backfill-dev dashboards gen-sql register-schemas schema-check sim-up sim-ctl pipeline-check drop-run replay-errors verify-run \
 	test-integration
 
 help: ## List targets
@@ -175,7 +175,10 @@ dashboards: check-context ## Ship dashboards/grafana/*.json to Grafana as a Conf
 gen-sql: ## Regenerate clickhouse/migrations/006 and 007 (rollup and KPI views) from the config
 	$(UV) run --locked python -m sim.tools.gen_sql
 
-register-schemas: check-context ## Register the record schemas in Apicurio (re-runnable)
+schema-check: ## Schema compatibility vs BASE (default main) in a throwaway Apicurio container
+	deploy/scripts/schema-check-local.sh $(or $(BASE),main)
+
+register-schemas: check-context ## Register the schema versions of schemas/registry.json, enable BACKWARD (re-runnable)
 	deploy/scripts/register-schemas.sh $(EXPECTED_CONTEXT) $(CH_NS)
 
 sim-up: check-context docker-build kind-load ## Build, load and (re)deploy the simulator service (ns sim)

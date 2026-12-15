@@ -95,6 +95,7 @@
     "encoding": "json",
     "kafka": {
       "bootstrap_servers": "ran-kafka-kafka-bootstrap.data.svc:9092",
+      "schema_registry_url": "http://apicurio-registry.data.svc:8080",
       "topics": {
         "pm": "ran.pm.v1",
         "event": "ran.event.v1",

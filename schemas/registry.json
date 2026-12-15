@@ -1,0 +1,11 @@
+{
+  "description": "Apicurio registration of the record schemas: group, artifact per topic value, file and version. A changed file needs a new version here; register-schemas refuses to overwrite a registered version. Baseline v0.1.0: these versions, with the BACKWARD compatibility rule enabled on every artifact.",
+  "group": "gnb-kpi-sim",
+  "artifacts": {
+    "pm": {"artifact": "ran.pm.v1-value", "file": "pm-record.schema.json", "version": "2"},
+    "event": {"artifact": "ran.event.v1-value", "file": "event-record.schema.json", "version": "1"},
+    "topology": {"artifact": "ran.topology.v1-value", "file": "topology-record.schema.json", "version": "2"},
+    "run": {"artifact": "sim.run.v1-value", "file": "run-event.schema.json", "version": "3"}
+  },
+  "compatibility": "BACKWARD"
+}

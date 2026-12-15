@@ -16,6 +16,7 @@ import numpy as np
 from sim.config.models import Scenario
 from sim.engine.gnb import GnbMinutes
 from sim.engine.model import CellMinutes
+from sim.faults.apply import DayFaults, Span
 from sim.topology.build import Topology
 from sim.traffic.generate import TrafficDay
 
@@ -176,10 +177,18 @@ class RecordBuilder:
         self._gran = scn.pm.granularity_sec
 
     def day(
-        self, t: TrafficDay, res: list[CellMinutes], gnbs: list[GnbMinutes]
+        self,
+        t: TrafficDay,
+        res: list[CellMinutes],
+        gnbs: list[GnbMinutes],
+        faults: DayFaults | None = None,
     ) -> Iterator[list[dict[str, Any]]]:
         """Yield the day's records one ROP (minute) at a time: [DU, CU] for each cell, in order,
-        then [CU-UP, PEE] for each gNB in config order (2 x cells + 2 x gNBs records)."""
+        then [CU-UP, PEE] for each gNB in config order (2 x cells + 2 x gNBs records).
+
+        active_faults (ASSUMPTIONS.md F4): the ids of the day's faults active in the ROP that
+        target the object directly: cell spans on the cell's DU and CU records, transport spans
+        on the gNB's CU-UP record; PEE records list none. faults None: no faults."""
         if [g.gnb_id for g in gnbs] != [g.gnb_id for g in self._scn.gnbs]:
             raise ValueError("gNB results must cover every gNB of the config, in config order")
         gran = timedelta(seconds=self._gran)
@@ -189,28 +198,34 @@ class RecordBuilder:
         static = [self._static(c) for c in self._topo.cells]
         gnb_static = [self._gnb_static(g.gnb_id) for g in gnbs]
         gnb_cols = [self._gnb_columns(g) for g in gnbs]
+        no_spans: tuple[Span, ...] = ()
+        cell_spans = faults.cell_spans if faults is not None else [no_spans] * len(static)
+        gnb_spans = [faults.gnb_spans.get(g.gnb_id, no_spans) if faults else no_spans for g in gnbs]
         for i in range(len(begins)):
             rop: list[dict[str, Any]] = []
-            for (du_base, cu_base), col in zip(static, cols, strict=True):
+            for (du_base, cu_base), col, spans in zip(static, cols, cell_spans, strict=True):
+                active = [s.fault_id for s in spans if s.lo <= i < s.hi]
                 du = dict(du_base)
                 du["begin_time"], du["end_time"] = begins[i], ends[i]
                 du["measurements"] = {k: v[i] for k, v in col["du"].items()}
                 du["vendor_ext"] = {k: v[i] for k, v in col["vendor"].items()}
-                du["active_faults"] = []
+                du["active_faults"] = active
                 cu = dict(cu_base)
                 cu["begin_time"], cu["end_time"] = begins[i], ends[i]
                 cu["measurements"] = {k: v[i] for k, v in col["cu"].items()}
-                cu["active_faults"] = []
+                cu["active_faults"] = list(active)
                 rop.append(du)
                 rop.append(cu)
-            for (cuup_base, pee_base), col in zip(gnb_static, gnb_cols, strict=True):
+            for (cuup_base, pee_base), col, spans in zip(
+                gnb_static, gnb_cols, gnb_spans, strict=True
+            ):
                 cuup = dict(cuup_base)
                 cuup["begin_time"], cuup["end_time"] = begins[i], ends[i]
                 delay = col["delay"][i]
                 # no SDUs in the ROP: the mean delay is undefined, so it is not reported
                 cuup["measurements"] = {} if delay is None else {"DRB.PdcpSduDelayDl": delay}
                 cuup["vendor_ext"] = {"VS.PdcpSduNbrDl": col["sdus"][i]}
-                cuup["active_faults"] = []
+                cuup["active_faults"] = [s.fault_id for s in spans if s.lo <= i < s.hi]
                 pee = dict(pee_base)
                 pee["begin_time"], pee["end_time"] = begins[i], ends[i]
                 pee["measurements"] = {k: v[i] for k, v in col["pee"].items()}

@@ -8,12 +8,12 @@ from datetime import UTC, datetime, timedelta
 
 import numpy as np
 import pytest
-from jsonschema import Draft202012Validator
 
 from sim.config import parse_scenario
 from sim.faults import FaultSchedule, day_effects, fault_label, target_dns
 from sim.faults.model import CELL_FAULT_TYPES, cuup_dn
 from sim.faults.schedule import MINUTES_PER_DAY
+from sim.output.validate import schema_validator
 from sim.timeutil import local_start_to_utc
 from sim.topology import build_topology
 
@@ -290,8 +290,7 @@ def test_labels_validate_and_carry_the_applied_values() -> None:
     topo = build_topology(scn)
     start = local_start_to_utc(scn.run.start_time, scn.run.timezone)
     fs = FaultSchedule(scn, topo, start)
-    v = Draft202012Validator(EVENT_SCHEMA, format_checker=Draft202012Validator.FORMAT_CHECKER)
-    Draft202012Validator.check_schema(EVENT_SCHEMA)
+    v = schema_validator(EVENT_SCHEMA)
     now = datetime(2026, 4, 1, tzinfo=UTC)
     faults = fs.faults_between(0, 30 * MINUTES_PER_DAY)
     assert {f.type for f in faults} == {
