@@ -240,7 +240,9 @@ def test_kpi_catalog_lists_available_and_pending(ch) -> None:
     rows = dict(ch.query(f"SELECT id, status FROM {DB}.kpi_catalog").result_rows)
     assert rows["rrc_setup_sr"] == "available" and rows["dl_ue_thp"] == "available"
     assert rows["cell_availability"] == "available" and rows["ul_residual_bler"] == "available"
-    assert rows["total_drb_accessibility"].startswith("pending")
+    for kpi in ("total_drb_accessibility", "drb_retainability", "ho_success_rate"):
+        assert rows[kpi] == "available", kpi  # NRCellCU counters (Phase 3 step 5)
+    assert rows["data_energy_efficiency"].startswith("pending")  # PEE records: step 6
 
 
 def test_weighted_avg_is_null_when_the_weight_is_zero(ch, loaded) -> None:

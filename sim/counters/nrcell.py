@@ -41,10 +41,30 @@ DU_COUNTERS = (
     "TB.ResidualErrNbrUl",
     "RACH.PreambleACell",
     "RACH.PreambleBCell",
+    "RACH.PreambleDedCell",
     "CellAvailNRCellDU",
 )
 DU_DISTS = ("CARR.WBCQIDist", "RRU.PrbTotDlDist", "CARR.PDSCHMCSDist", "CARR.PUSCHMCSDist")
 CU_COUNTERS = ("RRC.ConnMean", "RRC.ConnMax", "RRC.ConnEstabAtt", "RRC.ConnEstabSucc")
+# Phase 3 NRCellCU counters: name -> CellCu field (sim/engine/cu.py)
+CU_FIELDS = {
+    "UECNTX.ConnEstabAtt": "uecntx_att",
+    "UECNTX.ConnEstabSucc": "uecntx_succ",
+    "DRB.EstabAtt": "drb_att",
+    "DRB.EstabSucc": "drb_succ",
+    "DRB.RelActNbr": "drb_rel_act",
+    "DRB.SessionTime": "drb_session_s",
+    "RRC.ReEstabAtt": "reestab_att",
+    "RRC.ReEstabSuccWithUeContext": "reestab_succ_with",
+    "RRC.ReEstabSuccWithoutUeContext": "reestab_succ_without",
+    "MM.HoExeIntraReq": "ho_intra_req",
+    "MM.HoExeIntraSucc": "ho_intra_succ",
+    "MM.HoExeInterReq": "ho_inter_req",
+    "MM.HoExeInterSucc": "ho_inter_succ",
+    "DRB.PdcpSduVolumeDL": "pdcp_vol_dl_mbit",
+    "DRB.PdcpSduVolumeUL": "pdcp_vol_ul_mbit",
+}
+CU_COUNTERS += tuple(CU_FIELDS)
 DU_VENDOR = ("VS.SinrAvgDb", "VS.ThpVolDl", "VS.ThpTimeDl", "VS.ThpVolUl", "VS.ThpTimeUl")
 # Every measurement and vendor extension the simulator produces today. The config lists the full
 # Phase-3 counter set with rollup rules; only these get rollup / KPI SQL (sim.tools.gen_sql).
@@ -83,6 +103,22 @@ EXPECTED_UNITS = {
     "RRC.ConnMax": "connections",
     "RRC.ConnEstabAtt": "attempts",
     "RRC.ConnEstabSucc": "successes",
+    "UECNTX.ConnEstabAtt": "attempts",
+    "UECNTX.ConnEstabSucc": "successes",
+    "DRB.EstabAtt": "DRBs",
+    "DRB.EstabSucc": "DRBs",
+    "DRB.RelActNbr": "DRBs",
+    "DRB.SessionTime": "s",
+    "RRC.ReEstabAtt": "attempts",
+    "RRC.ReEstabSuccWithUeContext": "successes",
+    "RRC.ReEstabSuccWithoutUeContext": "successes",
+    "MM.HoExeIntraReq": "handovers",
+    "MM.HoExeIntraSucc": "handovers",
+    "MM.HoExeInterReq": "handovers",
+    "MM.HoExeInterSucc": "handovers",
+    "DRB.PdcpSduVolumeDL": "Mbit",
+    "DRB.PdcpSduVolumeUL": "Mbit",
+    "RACH.PreambleDedCell": "preambles/s (mean)",
 }
 
 
@@ -161,6 +197,8 @@ class RecordBuilder:
 
     def _columns(self, carrier_name: str, r: CellMinutes) -> dict[str, dict[str, list]]:
         """Per-minute Python lists for each counter (rounded to the reporting precision)."""
+        if r.cu is None:
+            raise ValueError("engine output without CU counters: use Engine.day, not simulate_cell")
         max_prb = self._scn.carriers[carrier_name].max_prb
         avail = np.where(r.outage, 0, max_prb).tolist()  # no PRBs while out of service
         du = {
@@ -187,6 +225,7 @@ class RecordBuilder:
             "TB.ResidualErrNbrUl": r.tb_resid_ul.tolist(),
             "RACH.PreambleACell": r.rach_a.tolist(),
             "RACH.PreambleBCell": r.rach_b.tolist(),
+            "RACH.PreambleDedCell": r.cu.rach_ded.tolist(),
             "CellAvailNRCellDU": r.cell_avail_pct.tolist(),
             "RRU.PrbTotDlDist": r.prb_dist.tolist(),
             "CARR.PDSCHMCSDist": r.pdsch_mcs.tolist(),
@@ -197,6 +236,7 @@ class RecordBuilder:
             "RRC.ConnMax": r.conn_max.tolist(),
             "RRC.ConnEstabAtt": r.estab_att.tolist(),
             "RRC.ConnEstabSucc": r.estab_succ.tolist(),
+            **{name: getattr(r.cu, f).tolist() for name, f in CU_FIELDS.items()},
         }
         vendor = {
             "VS.SinrAvgDb": np.round(r.sinr_db, 1).tolist(),

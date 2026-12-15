@@ -51,6 +51,15 @@ Data from runs made before 0.1.0 is not supported: regenerate it from the seed a
 
 ### Added
 
+- **Phase 3: faults, scenario events and the remaining NR cell counters** (in progress).
+  - Fault injector (random and scheduled faults) and scenario events (stadium match, outage
+    spillover); fault effects on traffic and on the radio engine.
+  - NRCellDU: MCS, PRB and CQI distributions, UL TB counters, active UE max, RLC and air-interface
+    delays, cell availability, RACH preambles (including `RACH.PreambleDedCell`).
+  - NRCellCU: UE context and DRB setup, DRB releases and session time, RRC re-establishment,
+    intra- and inter-gNB handovers, PDCP SDU volume.
+  - KPI views `total_drb_accessibility`, `drb_retainability`, `ho_success_rate`,
+    `cell_availability`, `ul_residual_bler`.
 - **Phase 2: streaming pipeline.**
   - **Kafka:** 4.3.2 in KRaft mode, run by Strimzi 1.3.1. Topics: `ran.pm.v1` (6 partitions,
     key `meas_obj_ldn`), `ran.topology.v1`, `sim.run.v1`, `ran.event.v1`, `ran.forecast.v1`

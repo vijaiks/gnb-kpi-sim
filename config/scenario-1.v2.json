@@ -63,7 +63,29 @@
       "air_if_delay_slots": 2.0,
       "harq_rtt_slots": 8.0,
       "rach_preambles_per_attempt": 1.1,
-      "rach_group_b_share": 0.1
+      "rach_group_b_share": 0.1,
+      "uecntx_per_rrc_setup": 0.9,
+      "uecntx_fail": 0.002,
+      "drbs_per_context": 1.2,
+      "drb_fail_base": 0.002,
+      "drb_drop_per_session_s": 0.0001,
+      "drb_drop_low_sinr_extra_per_s": 0.001,
+      "rlf_per_conn_hour": 0.02,
+      "rlf_low_sinr_extra_per_conn_hour": 0.5,
+      "reestab_success": 0.9,
+      "reestab_with_context_share": 0.85,
+      "reestab_outage_share": 0.6,
+      "ho_rate_per_conn_hour": {
+        "low": 0.5,
+        "medium": 2.0,
+        "high": 6.0
+      },
+      "ho_inter_gnb_share": 0.1,
+      "ho_fail_base": 0.005,
+      "ho_fail_load_start_util": 0.8,
+      "ho_fail_load_max": 0.1,
+      "ho_fail_low_sinr_extra": 0.1,
+      "ho_cfra_share": 0.8
     }
   },
   "output": {

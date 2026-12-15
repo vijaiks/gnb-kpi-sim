@@ -123,6 +123,27 @@ class ModelConfig(Strict):
     harq_rtt_slots: float = Field(8.0, ge=0)
     rach_preambles_per_attempt: float = Field(1.1, ge=1)
     rach_group_b_share: float = Field(0.1, ge=0, le=1)
+    # Phase 3 CU counters and mobility (ASSUMPTIONS.md C24-C30)
+    uecntx_per_rrc_setup: float = Field(0.9, gt=0, le=1)
+    uecntx_fail: float = Field(0.002, ge=0, lt=1)
+    drbs_per_context: float = Field(1.2, ge=1, le=2)
+    drb_fail_base: float = Field(0.002, ge=0, lt=1)
+    drb_drop_per_session_s: float = Field(1e-4, ge=0)
+    drb_drop_low_sinr_extra_per_s: float = Field(1e-3, ge=0)
+    rlf_per_conn_hour: float = Field(0.02, ge=0)
+    rlf_low_sinr_extra_per_conn_hour: float = Field(0.5, ge=0)
+    reestab_success: float = Field(0.9, ge=0, le=1)
+    reestab_with_context_share: float = Field(0.85, ge=0, le=1)
+    reestab_outage_share: float = Field(0.6, ge=0, le=1)
+    ho_rate_per_conn_hour: dict[Literal["low", "medium", "high"], float] = Field(
+        default_factory=lambda: {"low": 0.5, "medium": 2.0, "high": 6.0}
+    )
+    ho_inter_gnb_share: float = Field(0.1, ge=0, le=1)
+    ho_fail_base: float = Field(0.005, ge=0, lt=1)
+    ho_fail_load_start_util: float = Field(0.8, gt=0, lt=1)
+    ho_fail_load_max: float = Field(0.1, ge=0, lt=1)
+    ho_fail_low_sinr_extra: float = Field(0.1, ge=0, lt=1)
+    ho_cfra_share: float = Field(0.8, ge=0, le=1)
 
     @model_validator(mode="after")
     def _ranges(self) -> ModelConfig:
@@ -130,6 +151,13 @@ class ModelConfig(Strict):
             raise ValueError("rrc_fail_base + rrc_fail_low_sinr_extra must be < 1")
         if self.bler_target + self.bler_low_sinr_extra >= 1:
             raise ValueError("bler_target + bler_low_sinr_extra must be < 1")
+        if (
+            set(self.ho_rate_per_conn_hour) != {"low", "medium", "high"}
+            or min(self.ho_rate_per_conn_hour.values()) < 0
+        ):
+            raise ValueError("ho_rate_per_conn_hour needs low, medium, high >= 0")
+        if self.ho_fail_base + self.ho_fail_load_max + self.ho_fail_low_sinr_extra >= 1:
+            raise ValueError("ho_fail_base + ho_fail_load_max + ho_fail_low_sinr_extra must be < 1")
         return self
 
 

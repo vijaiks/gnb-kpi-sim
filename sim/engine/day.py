@@ -2,9 +2,12 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
+
 import numpy as np
 
 from sim.config.models import Scenario
+from sim.engine.cu import cell_cu, check_cu, handovers, outage_bursts
 from sim.engine.model import (
     SAMPLES_PER_ROP,
     CellFaults,
@@ -45,8 +48,18 @@ class Engine:
         self._rngs_p3 = [
             cell_stream(scn.run.seed, c.gnb_id, c.index, Purpose.ENGINE_P3) for c in topo.cells
         ]
+        self._rngs_cu = [
+            cell_stream(scn.run.seed, c.gnb_id, c.index, Purpose.CU) for c in topo.cells
+        ]
+        self._rngs_ho = [
+            cell_stream(scn.run.seed, c.gnb_id, c.index, Purpose.MOBILITY) for c in topo.cells
+        ]
         index = topo.by_id()
         self._nbrs = [[index[n].pos for n in c.neighbours] for c in topo.cells]
+        rate = m.ho_rate_per_conn_hour  # per RRC-connected UE and hour, by persona mobility
+        mobility = [scn.personas[c.persona].mobility for c in topo.cells]
+        self._ho_rate = np.array([rate[x] / 60.0 for x in mobility])
+        self._pos_of = {c.cell_id: c.pos for c in topo.cells}
 
     def nominal_capacity_dl(
         self, pos: int, sinr_drop_db: np.ndarray, capacity_cap: np.ndarray
@@ -64,9 +77,12 @@ class Engine:
     def idle_floors(self) -> list[float]:
         return [r.idle_prb_floor for r in self._radios]
 
-    def day(self, t: TrafficDay, faults: DayFaults | None = None) -> list[CellMinutes]:
+    def day(
+        self, t: TrafficDay, faults: DayFaults | None = None, pre: TrafficDay | None = None
+    ) -> list[CellMinutes]:
         """faults: the day's fault effects; a cell in outage adds no interference to its
-        neighbours, a sleeping cell (no traffic) still radiates its idle common channels."""
+        neighbours, a sleeping cell (no traffic) still radiates its idle common channels.
+        pre: the traffic before fault effects (after events), for the outage-start bursts."""
         m = self._scn.engine.model
         coupling = self._scn.engine.interference_coupling
         u0 = [nominal_utilisation(t.offered_dl_mbps[i], r, m) for i, r in enumerate(self._radios)]
@@ -95,10 +111,75 @@ class Engine:
                     fx,
                 )
             )
+        out = self._cu(t, out, faults, pre if pre is not None else t)
         if self._scn.engine.consistency_checks:
             for c, res in zip(self._topo.cells, out, strict=True):
                 check_invariants(c.cell_id, res, t.active_ues[c.pos])
+            check_handover_balance(out)
         return out
+
+    def _cu(
+        self, t: TrafficDay, out: list[CellMinutes], faults: DayFaults | None, pre: TrafficDay
+    ) -> list[CellMinutes]:
+        m = self._scn.engine.model
+        n_cells, n = len(out), len(t.grid)
+        outage = faults.outage if faults is not None else np.zeros((n_cells, n), dtype=bool)
+        sleeping = faults.sleeping if faults is not None else np.zeros((n_cells, n), dtype=bool)
+        stack = lambda name: np.stack([getattr(r, name) for r in out])  # noqa: E731
+        ho = handovers(
+            stack("conn_mean"),
+            stack("sinr_db"),
+            stack("util_dl"),
+            self._nbrs,
+            outage,
+            sleeping,
+            self._ho_rate,
+            m,
+            self._rngs_ho,
+        )
+        if faults is not None and faults.outage.any():
+            rel, reest = outage_bursts(
+                faults.faults,
+                faults.day * n,
+                pre.active_ues,
+                pre.active_ues * pre.conn_ratio,
+                self._nbrs,
+                outage,
+                sleeping,
+                self._pos_of,
+                m,
+            )
+        else:
+            rel = reest = np.zeros((n_cells, n), dtype=np.int64)
+        return [
+            replace(
+                r,
+                cu=cell_cu(
+                    r.estab_succ,
+                    r.active_ues,
+                    r.conn_mean,
+                    r.sinr_db,
+                    r.util_dl,
+                    r.thp_vol_dl_kbit,
+                    r.thp_vol_ul_kbit,
+                    rel[i],
+                    reest[i],
+                    ho,
+                    i,
+                    m,
+                    self._rngs_cu[i],
+                ),
+            )
+            for i, r in enumerate(out)
+        ]
+
+
+def check_handover_balance(out: list[CellMinutes]) -> None:
+    """Per minute, outgoing intra-gNB handover attempts of all cells = incoming of all cells."""
+    req = sum(r.cu.ho_intra_req for r in out if r.cu is not None)
+    inc = sum(r.cu.ho_in_intra for r in out if r.cu is not None)
+    if not np.array_equal(req, inc):
+        raise InvariantError("outgoing intra-gNB HO attempts != incoming per minute")
 
 
 def neighbour_mean(u0: list[np.ndarray], nbrs: list[int], n: int) -> np.ndarray:
@@ -158,3 +239,5 @@ def check_invariants(cell_id: str, r: CellMinutes, active_ues: np.ndarray) -> No
         problems.append("non-finite value")
     if problems:
         raise InvariantError(f"{cell_id}: " + "; ".join(problems))
+    if r.cu is not None and (cu_problems := check_cu(cell_id, r.cu)):
+        raise InvariantError("; ".join(cu_problems))

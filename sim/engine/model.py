@@ -11,6 +11,7 @@ import numpy as np
 
 from sim.config.models import Carrier, ModelConfig, Persona
 from sim.engine import radio
+from sim.engine.cu import CellCu
 
 
 @dataclass(frozen=True)
@@ -101,6 +102,7 @@ class CellMinutes:
     air_if_delay: np.ndarray  # DRB.AirIfDelayDl, 0.1 ms
     rach_a: np.ndarray  # int, preambles/s (mean over the ROP)
     rach_b: np.ndarray  # int
+    cu: CellCu | None = None  # NRCellCU counters and handovers (sim/engine/cu.py, cross-cell)
 
 
 # --- pure building blocks ------------------------------------------------------------------------

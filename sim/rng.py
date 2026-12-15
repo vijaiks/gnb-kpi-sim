@@ -20,6 +20,8 @@ class Purpose(IntEnum):
     RRC_RATIO = 3  # noise on RRC-connected per active UE (sim/traffic/generate.py)
     FAULTS = 4  # random fault draws, one stream per target and run day (sim/faults/schedule.py)
     ENGINE_P3 = 5  # Phase 3 counters (UL TBs, MCS, PRB samples), separate from ENGINE draws
+    CU = 6  # NRCellCU Phase 3 counters (UE context, DRB, re-establishment)
+    MOBILITY = 7  # handovers: attempts and outcomes of the source cell, then CFRA at the target
 
 
 def cell_stream(seed: int, gnb_id: int, index: int, purpose: Purpose) -> np.random.Generator:

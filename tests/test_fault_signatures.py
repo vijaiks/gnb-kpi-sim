@@ -41,12 +41,14 @@ SIGNATURES = {
             "CellAvailNRCellDU": 0, "RRU.PrbDl": 0, "RRU.PrbAvailDl": 0, "RRU.PrbUsedDl": 0,
             "TB.TotNbrDl": 0, "TB.TotNbrUl": 0, "DRB.MeanActiveUeDl": 0, "RRC.ConnMean": 0,
             "RRC.ConnEstabAtt": 0, "VS.ThpVolDl": 0, "RRU.PrbTotDlDist": 0,
-            "CARR.PDSCHMCSDist": 0,
+            "CARR.PDSCHMCSDist": 0, "MM.HoExeIntraReq": 0, "DRB.SessionTime": 0,
+            "DRB.RelActNbr": ">",  # outage start: its active DRBs are released abnormally
         },
         "neighbours": {
             "RRU.PrbDl": ">",  # absorbed load
             "DRB.MeanActiveUeDl": ">",
             "VS.SinrAvgDb": ">",  # the outage cell no longer interferes
+            "RRC.ReEstabAtt": ">",  # re-establishment burst from the outage cell's UEs
             "CellAvailNRCellDU": 100,
         },
     },
@@ -58,6 +60,7 @@ SIGNATURES = {
         "neighbours": {
             "DRB.MeanActiveUeDl": "=",  # nothing spills
             "VS.SinrAvgDb": ">=",  # idle-level interference only
+            "HO_SR": "<",  # handovers into the sleeping cell fail
             "CellAvailNRCellDU": 100,
         },
     },
@@ -129,6 +132,8 @@ def runs():
 def window_value(arr: dict[str, np.ndarray], name: str, lo: int, hi: int) -> float:
     if name in ("CQI", "PDSCH_MCS"):  # mean index over all reports / TBs in the window
         return arr[name][lo:hi].sum() / max(arr[name + "_n"][lo:hi].sum(), 1)
+    if name == "HO_SR":
+        return arr["MM.HoExeIntraSucc"][lo:hi].sum() / max(arr["MM.HoExeIntraReq"][lo:hi].sum(), 1)
     if name == "DL_BLER":
         return arr["TB.ErrTotNbrDl"][lo:hi].sum() / max(arr["TB.TotNbrDl"][lo:hi].sum(), 1)
     return float(arr[name][lo:hi].sum())
@@ -139,8 +144,15 @@ def check(op, name, cells, faulted, base, lo, hi) -> None:
         for c in cells:
             assert (faulted[c][name][lo:hi] == op).all(), (name, c, op)
         return
-    f = sum(window_value(faulted[c], name, lo, hi) for c in cells)
-    b = sum(window_value(base[c], name, lo, hi) for c in cells)
+    if name == "HO_SR":  # a rate over all cells together
+        f, b = (
+            sum(r[c]["MM.HoExeIntraSucc"][lo:hi].sum() for c in cells)
+            / sum(r[c]["MM.HoExeIntraReq"][lo:hi].sum() for c in cells)
+            for r in (faulted, base)
+        )
+    else:
+        f = sum(window_value(faulted[c], name, lo, hi) for c in cells)
+        b = sum(window_value(base[c], name, lo, hi) for c in cells)
     ok = {"<": f < b, ">": f > b, "<=": f <= b, ">=": f >= b, "=": f == pytest.approx(b, rel=1e-9)}
     assert ok[op], f"{name}: faulted {f} {op} baseline {b} fails on {cells[:3]}..."
 

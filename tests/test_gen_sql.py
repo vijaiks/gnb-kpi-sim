@@ -43,8 +43,10 @@ def test_kpis_are_ratios_of_sums_and_pending_ones_are_listed() -> None:
     ) in sql
     status = {k.id: _kpi_available(scn, k)[1] for k in scn.pm.derived_kpis_clickhouse}
     assert status["rrc_setup_sr"] == "available"
-    assert status["total_drb_accessibility"].startswith("pending: counters not produced")
-    assert "AS total_drb_accessibility" not in sql
+    for kpi in ("total_drb_accessibility", "drb_retainability", "ho_success_rate"):
+        assert status[kpi] == "available" and f"AS {kpi}" in sql  # NRCellCU counters (step 5)
+    assert status["data_energy_efficiency"] == "pending: counters not produced yet: PEE.Energy"
+    assert "AS data_energy_efficiency" not in sql
 
 
 def test_weighted_avg_and_per_rop_sql() -> None:

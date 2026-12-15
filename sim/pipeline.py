@@ -53,6 +53,7 @@ class DayPipeline:
         eff = day_effects(self.faults, self._topo, index)
         mult, crowd = self.events.multiplier(index * MINUTES_PER_DAY, MINUTES_PER_DAY)
         t = apply_events(t, mult)
+        pre = t
         t, spills = apply_faults(
             t,
             eff,
@@ -73,5 +74,5 @@ class DayPipeline:
             crowd=tuple(crowd),
             spills=tuple(spills),
             spill_events=spill_events,
-            results=self.engine.day(t, eff),
+            results=self.engine.day(t, eff, pre),
         )
