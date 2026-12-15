@@ -8,6 +8,7 @@ local 19:00 (run minute 1140) would deliver it: PM records of run minutes 1080-1
   f-part   cell outage gnb1001-c005, 18:20-18:45: a partial outage hour
   f-full   cell outage gnb1001-c006, 18:00-19:00: a whole outage hour, ends at the stop
   f-trunc  transport bottleneck gNB 1002, 18:30-19:30: truncated at the stop (19:00)
+  f-sleep  sleeping cell gnb1003-c010, 18:00-19:00: PRB use at the idle floor all hour
 """
 
 from __future__ import annotations
@@ -44,6 +45,8 @@ FAULTS = [
      "start": f"{DAY0}T18:00:00", "duration_min": 60},
     {"fault_id": "f-trunc", "type": "transport_bottleneck", "gnb_id": 1002,
      "start": f"{DAY0}T18:30:00", "duration_min": 60, "capacity_cap_pct": 40},
+    {"fault_id": "f-sleep", "type": "sleeping_cell", "cell_id": "gnb1003-c010",
+     "start": f"{DAY0}T18:00:00", "duration_min": 60},
 ]  # fmt: skip
 GNB_COLS = "integrated_dl_delay, data_energy_efficiency, du_rops, cu_rops, cuup_rops, pee_rops"
 HIGH_BIN, EFFECTIVE_BIN = 8, 1  # PRBTH1 80 %, PRBTH2 10 % on 10 % bins
@@ -153,6 +156,8 @@ def test_fault_periods_pair_start_and_end_labels(ch, loaded) -> None:
         ("f-full", "cell_outage", t.format(2, "00"), t.format(3, "00"), t.format(3, "00"),
          0, 1, 1, "ok"),  # ends exactly at the stop: not truncated
         ("f-part", "cell_outage", t.format(2, 20), t.format(2, 45), t.format(2, 45), 0, 1, 1, "ok"),
+        ("f-sleep", "sleeping_cell", t.format(2, "00"), t.format(3, "00"), t.format(3, "00"),
+         0, 1, 1, "ok"),
         ("f-trunc", "transport_bottleneck", t.format(2, 30), t.format(3, 30), t.format(3, "00"),
          1, 1, 1, "ok"),  # truncated: end = the real stop time
     ]  # fmt: skip
@@ -172,6 +177,7 @@ def test_fault_periods_window_and_open_faults(ch, loaded) -> None:
     )
     assert [r[0] for r in ch.query(q, parameters={"r": RUN}).result_rows] == [
         "f-full",
+        "f-sleep",
         "f-trunc",
     ]  # f-part ended at 02:45
     start = next(x for x in loaded[1] if x["fault_id"] == "f-trunc" and x["phase"] == "start")
@@ -190,11 +196,11 @@ def test_active_faults_match_the_labels_exactly(ch, loaded) -> None:
     covered = ch.command(
         f"SELECT count() FROM {DB}.pm_1m FINAL WHERE run_id = '{RUN}' AND notEmpty(active_faults)"
     )
-    # f-part 25 min x (DU, CU) + f-full 60 x 2 + f-trunc 30 min (to the stop) x (CU-UP + the
-    # gNB's 50 cells x (DU, CU))
+    # f-part 25 min x (DU, CU) + f-full and f-sleep 60 x 2 + f-trunc 30 min (to the stop) x
+    # (CU-UP + the gNB's 50 cells x (DU, CU))
     trunc = next(x for x in loaded[1] if x["fault_id"] == "f-trunc")
     assert len(trunc["target_dns"]) == 1 + 50 * 2
-    assert int(covered) == 25 * 2 + 60 * 2 + 30 * (1 + 50 * 2)
+    assert int(covered) == 25 * 2 + 2 * 60 * 2 + 30 * (1 + 50 * 2)
 
 
 def test_label_check_reports_both_directions(ch, loaded) -> None:
@@ -308,3 +314,32 @@ def test_integrated_delay_is_null_without_sdus(ch, loaded) -> None:
         f"from = '{HOUR['from']}', to = '{HOUR['to']}')"
     ).result_rows
     assert got == [(None, 60)]
+
+
+def test_high_load_ratio_for_a_sleeping_cell(ch, loaded) -> None:
+    """A sleeping cell stays on at the 5 % idle floor (RRU.PrbDl = 5.0 every minute, cell
+    available). Its one-second samples jitter around 5 %, so a few seconds reach the [10, 20)
+    bin: the denominator (samples >= PRBTH2 = 10 %) is small but not 0 and the KPI is 0.0.
+    With every sample below PRBTH2 (same records, all 60 samples in [0, 10)) the denominator is
+    0 and the KPI is NULL, not 0 and not NaN."""
+    du = recs(loaded[0], "NRCellDU", cell_id="gnb1003-c010")
+    assert all(r["measurements"]["RRU.PrbDl"] == 5.0 for r in du)
+    assert all(r["measurements"]["CellAvailNRCellDU"] == 100 for r in du)
+    dists = [r["measurements"]["RRU.PrbTotDlDist"] for r in du]
+    assert all(sum(d[2:]) == 0 for d in dists)  # nothing at 20 % or more
+    for view, size in (("kpi_15m", 15), ("kpi_1h", 60)):
+        rows = kpi_rows(ch, view, "cell_id", "gnb1003-c010", "high_load_ratio")
+        for k, (_, high) in enumerate(rows):
+            effective = sum(d[1] for d in dists[k * size : (k + 1) * size])
+            assert high == (0.0 if effective else None), (view, k, effective)
+    run = "it-sleep-floor"
+    floor = copy.deepcopy(du)
+    for r in floor:
+        r["run_id"] = run
+        r["measurements"]["RRU.PrbTotDlDist"] = [60] + [0] * 9
+    insert(ch, "pm_ingest", floor)
+    got = ch.query(
+        f"SELECT high_load_ratio, cell_availability FROM {DB}.kpi_1h(run_id = '{run}', "
+        f"from = '{HOUR['from']}', to = '{HOUR['to']}')"
+    ).result_rows
+    assert got == [(None, 100.0)]

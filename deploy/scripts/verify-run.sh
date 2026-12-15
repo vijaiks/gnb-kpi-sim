@@ -32,7 +32,7 @@ read -r status sim_rows rows_final unique_keys grid parse_err server_err unattri
     sh -c 'exec clickhouse-client --user "$CLICKHOUSE_USER" --password "$CLICKHOUSE_PASSWORD" "$@"' _ \
     --param_run="$RUN_ID" --format TSV <<'SQL'
 SELECT
-    ifNull((SELECT any(status) FROM default.sim_runs FINAL WHERE run_id = {run:String}), 'missing'),
+    (SELECT if(count() = 0, 'missing', any(status)) FROM default.sim_runs FINAL WHERE run_id = {run:String}),
     (SELECT sum(rows) FROM default.sim_runs FINAL WHERE run_id = {run:String}),
     (SELECT count() FROM default.pm_1m FINAL WHERE run_id = {run:String}),
     (SELECT count() FROM (SELECT 1 FROM default.pm_1m WHERE run_id = {run:String}

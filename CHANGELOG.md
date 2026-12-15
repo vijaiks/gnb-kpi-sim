@@ -91,6 +91,8 @@ Data from runs made before 0.1.0 is not supported: regenerate it from the seed a
   - KPI views `dl_delay_du` (28.554 6.3.1.3.1) and `high_load_ratio` (6.4.10) per cell, and
     the gNB-level views `kpi_gnb_15m` / `kpi_gnb_1h` with `integrated_dl_delay` (6.3.1.2.1)
     and `data_energy_efficiency` (6.7.1). Every configured KPI is now available.
+  - `make drop-run` waits for the run to finish (sim.run.v1 end record in `sim_runs`) and for
+    lag 0 on all three ClickHouse consumer groups (`TIMEOUT`, default 120 s), else refuses.
 - **Phase 2: streaming pipeline.**
   - **Kafka:** 4.3.2 in KRaft mode, run by Strimzi 1.3.1. Topics: `ran.pm.v1` (6 partitions,
     key `meas_obj_ldn`), `ran.topology.v1`, `sim.run.v1`, `ran.event.v1`, `ran.forecast.v1`

@@ -199,8 +199,8 @@ verify-run: check-context ## PASS/FAIL check of RUN_ID (status, FINAL = delivere
 replay-errors: check-context ## Re-ingest ran.pm.v1 server-class errors (memory/timeout) from pm_kafka_errors into pm_1m
 	deploy/scripts/replay-errors.sh $(EXPECTED_CONTEXT) $(CH_NS)
 
-drop-run: check-context ## Delete RUN_ID from pm_1m and sim_runs so the run_id can be reused
-	deploy/scripts/drop-run.sh $(EXPECTED_CONTEXT) $(CH_NS) $(RUN_ID)
+drop-run: check-context ## Delete RUN_ID (pm_1m, sim_runs, ran_events); waits for run end + lag 0 (TIMEOUT s, default 120), else refuses
+	deploy/scripts/drop-run.sh $(EXPECTED_CONTEXT) $(CH_NS) $(RUN_ID) $(TIMEOUT)
 
 test-integration: check-context ## Run tests/integration against the kind-dev ClickHouse (throwaway db gnb_it)
 	deploy/scripts/test-integration.sh $(EXPECTED_CONTEXT) $(CH_NS)

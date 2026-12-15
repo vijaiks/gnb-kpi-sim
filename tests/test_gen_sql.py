@@ -92,3 +92,20 @@ def test_weighted_avg_and_per_rop_sql() -> None:
         "1.0 * (sumIf(counters['CellAvailNRCellDU'], meas_obj_class = 'NRCellDU')) / "
         "nullIf(countIf(meas_obj_class = 'NRCellDU'), 0) AS cell_availability"
     ) in kpi
+
+
+def test_high_load_thresholds_come_from_the_config() -> None:
+    """PRBTH1 / PRBTH2 are config values (bin_share num_min_pct / den_min_pct); the view slices
+    RRU.PrbTotDlDist at those bin edges (off-edge values fail config validation, see
+    tests/test_config_phase3.py)."""
+    import json
+
+    from sim.config import parse_scenario
+
+    raw = json.loads(CONFIG.read_text())
+    kpi = next(k for k in raw["pm"]["derived_kpis_clickhouse"] if k["id"] == "high_load_ratio")
+    kpi["bin_share"].update(num_min_pct=70, den_min_pct=20)
+    sql = render(parse_scenario(raw), "c")[KPI_FILE]
+    dist = "dists['RRU.PrbTotDlDist']"
+    assert f"sumIf(arraySum(arraySlice({dist}, 8)), meas_obj_class = 'NRCellDU') / " in sql
+    assert f"nullIf(sumIf(arraySum(arraySlice({dist}, 3)), meas_obj_class = 'NRCellDU'), 0)" in sql

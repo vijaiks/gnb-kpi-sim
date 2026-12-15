@@ -18,11 +18,13 @@ is expected to be picked up.
   - the extra storage;
   - the effect on merge cost.
 
-- **Narrow the bytes read by the KPI views.** The maps `counters` and `dists` are read whole.
-  With the Phase 3 records the 1-day 150-cell `kpi_15m` query reads about 300 MiB for the same
-  ~0.6–0.7M rows (Phase 2: 95 MiB); `high_load_ratio` alone adds the `dists` map. Options:
-  materialized columns for the KPI inputs, or map subcolumns once ClickHouse can read one key
-  of a Map without the rest.
+- **Materialized columns (or Map subcolumns) for the counters the KPI views use.** The maps
+  `counters`, `dists` and `vendor_ext` are read whole. With the Phase 3 records the 1-day
+  150-cell `kpi_15m` query reads about 300 MiB for the same ~0.6–0.7M rows (Phase 2: 95 MiB);
+  `high_load_ratio` alone adds the `dists` map. Generate (from the config, like 006/007) one
+  MATERIALIZED column per KPI input on `pm_1m` and point the views at it, or use Map
+  subcolumns / a bucketed Map serialization if the ClickHouse version can read one key without
+  the rest. Measure bytes read before and after on the 90-day run.
 
 ## Simulator model (phase to be decided)
 
