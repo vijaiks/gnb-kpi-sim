@@ -7,10 +7,14 @@
   pm_1m FINAL with the per-counter `aggregation` rule of the config (sum / avg / max / min /
   last / bin_sum / ratio_of_sums / weighted_avg). Ratios are never averaged; ratio_of_sums and
   weighted_avg are NULL when their denominator sums to 0 in the period.
-- 007_kpi_views.sql: kpi_15m and kpi_1h, one row per cell and period, one column per KPI of
-  pm.derived_kpis_clickhouse whose counters are all produced:
-  scale * product over factors of sum(num counters) / sum(den counters). Plus kpi_catalog,
-  which lists every configured KPI and whether it is available or still pending.
+- 007_kpi_views.sql: one column per KPI of pm.derived_kpis_clickhouse whose counters are all
+  produced. kpi_15m / kpi_1h: one row per cell and period (level "cell" KPIs); kpi_gnb_15m /
+  kpi_gnb_1h: one row per gNB and period (level "gnb" KPIs, over all managed objects of the
+  gNB). Each KPI is scale * one of
+    factors:   product over factors of sum(num counters) / sum(den counters)
+    terms:     sum over terms of sum((v1 + v2 ...) * weight) / sum(weight)  (weighted means)
+    bin_share: samples in the bins >= num_min_pct / samples in the bins >= den_min_pct
+  Plus kpi_catalog, which lists every configured KPI, its level and whether it is available.
 
 A test (tests/test_gen_sql.py) fails if the committed SQL differs from what this produces.
 """
@@ -22,7 +26,7 @@ import sys
 from pathlib import Path
 
 from sim.config import load_scenario
-from sim.config.models import Scenario
+from sim.config.models import CELL_CLASSES, DerivedKpi, KpiBinShare, KpiFactor, KpiTerm, Scenario
 from sim.counters import PRODUCED
 
 MIGRATIONS = Path("clickhouse/migrations")
@@ -168,70 +172,124 @@ def rollups_sql(scn: Scenario, config_name: str) -> str:
     return "".join(parts)
 
 
-def _kpi_available(scn: Scenario, kpi) -> tuple[bool, str]:
-    if kpi.factors is None:
-        return False, "pending: formula is not a ratio of summed counters yet"
-    names = {n for f in kpi.factors for n in f.num + (f.den or [])}
-    missing = sorted(n for n in names if not _produced(scn, n))
+def _kpi_available(scn: Scenario, kpi: DerivedKpi) -> tuple[bool, str]:
+    if not kpi.defined:
+        return False, "pending: formula is not expressible as factors, terms or bin_share yet"
+    missing = sorted({n for n in kpi.counter_names() if not _produced(scn, n)})
     if missing:
         return False, "pending: counters not produced yet: " + ", ".join(missing)
-    if kpi.level != "cell":
-        return False, "pending: gNB-level KPI views are not generated yet"
     return True, "available"
+
+
+def _cls_of(scn: Scenario, name: str) -> str:
+    return scn.pm.locate(name)[0]
 
 
 def _sum_if(scn: Scenario, names: list[str]) -> str:
     terms = []
     for n in names:
-        cls, _, _ = scn.pm.locate(n)
-        terms.append(f"sumIf({_col(scn, n)}, meas_obj_class = {_q(cls)})")
+        terms.append(f"sumIf({_col(scn, n)}, meas_obj_class = {_q(_cls_of(scn, n))})")
     return " + ".join(terms)
 
 
-def _den(scn: Scenario, f) -> str:
+def _den(scn: Scenario, f: KpiFactor) -> str:
     """sum(den), or the number of ROPs of the numerator's managed object (per_rop)."""
     if f.per_rop:
-        cls, _, _ = scn.pm.locate(f.num[0])
-        return f"countIf(meas_obj_class = {_q(cls)})"
+        return f"countIf(meas_obj_class = {_q(_cls_of(scn, f.num[0]))})"
+    assert f.den is not None
     return _sum_if(scn, f.den)
 
 
-def _kpi_expr(scn: Scenario, kpi) -> str:
-    factors = [f"({_sum_if(scn, f.num)}) / nullIf({_den(scn, f)}, 0)" for f in kpi.factors]
-    return f"{kpi.scale!r} * " + " * ".join(factors)
+def _term(scn: Scenario, t: KpiTerm) -> str:
+    """Weighted mean of (v1 + v2 ...) over the period; NULL when the weight sums to 0."""
+    cond = f"meas_obj_class = {_q(_cls_of(scn, t.weight))}"
+    values = " + ".join(_col(scn, v) for v in t.values)
+    if len(t.values) > 1:
+        values = f"({values})"
+    w = _col(scn, t.weight)
+    return f"sumIf({values} * {w}, {cond}) / nullIf(sumIf({w}, {cond}), 0)"
+
+
+def _bin_share(scn: Scenario, b: KpiBinShare) -> str:
+    _, _, m = scn.pm.locate(b.dist)
+    width = 100.0 / (m.bin_count or 1)  # type: ignore[union-attr]
+    cond = f"meas_obj_class = {_q(_cls_of(scn, b.dist))}"
+    col = _col(scn, b.dist)
+
+    def above(pct: float) -> str:  # samples in the bins whose lower edge is >= pct
+        first = round(pct / width) + 1  # arraySlice is 1-based
+        return f"sumIf(arraySum(arraySlice({col}, {first})), {cond})"
+
+    return f"{above(b.num_min_pct)} / nullIf({above(b.den_min_pct)}, 0)"
+
+
+def _kpi_expr(scn: Scenario, kpi: DerivedKpi) -> str:
+    if kpi.factors is not None:
+        parts = [f"({_sum_if(scn, f.num)}) / nullIf({_den(scn, f)}, 0)" for f in kpi.factors]
+        return f"{kpi.scale!r} * " + " * ".join(parts)
+    if kpi.terms is not None:
+        return f"{kpi.scale!r} * (" + " + ".join(_term(scn, t) for t in kpi.terms) + ")"
+    assert kpi.bin_share is not None
+    return f"{kpi.scale!r} * {_bin_share(scn, kpi.bin_share)}"
+
+
+# ROP counts per managed object class, in the KPI views
+ROPS = {
+    "NRCellDU": "du_rops",
+    "NRCellCU": "cu_rops",
+    "GNBCUUPFunction": "cuup_rops",
+    "PEE": "pee_rops",
+}
+VIEW_PREFIX = {"cell": "kpi", "gnb": "kpi_gnb"}
+CATALOG_STRUCTURE = _q(
+    "id String, kpi String, clause String, formula String, unit String, level String, status String"
+)
+
+
+def _kpi_view(scn: Scenario, level: str, kpis: list[DerivedKpi], suffix: str, minutes: int) -> str:
+    cols = ",\n    ".join(f"{_kpi_expr(scn, k)} AS {k.id}" for k in kpis)
+    if level == "cell":
+        classes = list(CELL_CLASSES)
+        keys = "    any(gnb_id) AS gnb_id,\n    cell_id,\n    any(persona) AS persona,\n"
+        group = "bucket_start, run_id, cell_id"
+    else:
+        classes = list(scn.pm.phase_v1_ran)
+        keys = "    gnb_id,\n"
+        group = "bucket_start, run_id, gnb_id"
+    rops = "".join(f"    countIf(meas_obj_class = {_q(c)}) AS {ROPS[c]},\n" for c in classes)
+    in_list = ", ".join(_q(c) for c in classes)
+    return f"""
+CREATE OR REPLACE VIEW default.{VIEW_PREFIX[level]}_{suffix} AS
+SELECT
+    toStartOfInterval(begin_time, INTERVAL {minutes} MINUTE) AS bucket_start,
+    run_id,
+{keys}{rops}    {cols}
+FROM default.pm_1m FINAL
+WHERE meas_obj_class IN ({in_list}) AND {PARAM_FILTER}
+GROUP BY {group};
+"""
 
 
 def kpi_sql(scn: Scenario, config_name: str) -> str:
     kpis = scn.pm.derived_kpis_clickhouse
-    available = [k for k in kpis if _kpi_available(scn, k)[0]]
     parts = [HEADER.format(config=config_name)]
     parts.append(
-        "-- KPIs per cell and period from summed counters (ratio of sums, never an average of\n"
-        "-- per-minute ratios). NULL when a denominator is 0 in the period.\n" + USAGE
+        "-- KPIs per cell (kpi_15m, kpi_1h) and per gNB (kpi_gnb_15m, kpi_gnb_1h) and period,\n"
+        "-- from summed counters (ratios of sums and weighted means over the period, never an\n"
+        "-- average of per-minute ratios). NULL when a denominator or weight is 0 in the period.\n"
+        + USAGE
     )
-    for suffix, minutes in PERIODS:
-        cols = ",\n    ".join(f"{_kpi_expr(scn, k)} AS {k.id}" for k in available)
-        parts.append(
-            f"""
-CREATE OR REPLACE VIEW default.kpi_{suffix} AS
-SELECT
-    toStartOfInterval(begin_time, INTERVAL {minutes} MINUTE) AS bucket_start,
-    run_id,
-    any(gnb_id) AS gnb_id,
-    cell_id,
-    any(persona) AS persona,
-    countIf(meas_obj_class = 'NRCellDU') AS du_rops,
-    countIf(meas_obj_class = 'NRCellCU') AS cu_rops,
-    {cols}
-FROM default.pm_1m FINAL
-WHERE meas_obj_class IN ('NRCellDU', 'NRCellCU') AND {PARAM_FILTER}
-GROUP BY bucket_start, run_id, cell_id;
-"""
-        )
+    for level in ("cell", "gnb"):
+        available = [k for k in kpis if k.level == level and _kpi_available(scn, k)[0]]
+        if not available:
+            continue
+        for suffix, minutes in PERIODS:
+            parts.append(_kpi_view(scn, level, available, suffix, minutes))
     rows = ",\n    ".join(
         "("
         + ", ".join(
-            _q(x) for x in (k.id, k.kpi, k.clause, k.formula, k.unit, _kpi_available(scn, k)[1])
+            _q(x)
+            for x in (k.id, k.kpi, k.clause, k.formula, k.unit, k.level, _kpi_available(scn, k)[1])
         )
         + ")"
         for k in kpis
@@ -240,7 +298,7 @@ GROUP BY bucket_start, run_id, cell_id;
         f"""
 CREATE OR REPLACE VIEW default.kpi_catalog AS
 SELECT * FROM VALUES(
-    'id String, kpi String, clause String, formula String, unit String, status String',
+    {CATALOG_STRUCTURE},
     {rows});
 """
     )

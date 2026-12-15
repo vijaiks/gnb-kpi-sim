@@ -11,7 +11,6 @@ from __future__ import annotations
 import copy
 import json
 import os
-import re
 
 import numpy as np
 import pytest
@@ -24,48 +23,13 @@ from sim.topology import build_topology
 from sim.traffic import TrafficGenerator
 
 from ..conftest import REPO_ROOT
+from .conftest import DB
 
 pytestmark = [
     pytest.mark.clickhouse,
     pytest.mark.skipif(not os.environ.get("CH_IT_HOST"), reason="CH_IT_HOST not set"),
 ]
-DB = "gnb_it"
 RUN = "it-run"
-
-
-def statements(sql: str) -> list[str]:
-    """Split a migration into statements (each ends with ';' at the end of a line)."""
-    parts = re.split(r";[ \t]*(?:\n|$)", sql)
-    out = []
-    for p in parts:
-        body = "\n".join(line for line in p.splitlines() if not line.strip().startswith("--"))
-        if body.strip():
-            out.append(p.strip())
-    return out
-
-
-@pytest.fixture(scope="module")
-def ch():
-    import clickhouse_connect
-
-    client = clickhouse_connect.get_client(
-        host=os.environ["CH_IT_HOST"],
-        port=int(os.environ.get("CH_IT_PORT", "8123")),
-        username=os.environ.get("CH_IT_USER", "default"),
-        password=os.environ.get("CH_IT_PASSWORD", ""),
-    )
-    client.command(f"DROP DATABASE IF EXISTS {DB}")
-    client.command(f"CREATE DATABASE {DB}")
-    for f in sorted((REPO_ROOT / "clickhouse/migrations").glob("*.sql")):
-        if "_kafka_" in f.name or f.name.startswith("000_"):
-            continue
-        for stmt in statements(f.read_text().replace("default.", f"{DB}.")):
-            if "pm_kafka;" in stmt + ";" and "TABLE" in stmt and "pm_kafka_" not in stmt:
-                continue  # DETACH/ATTACH of the Kafka engine table, which is not built here
-            client.command(stmt)
-    yield client
-    client.command(f"DROP DATABASE IF EXISTS {DB}")
-    client.close()
 
 
 @pytest.fixture(scope="module")
@@ -256,7 +220,9 @@ def test_kpi_catalog_lists_available_and_pending(ch) -> None:
     assert rows["cell_availability"] == "available" and rows["ul_residual_bler"] == "available"
     for kpi in ("total_drb_accessibility", "drb_retainability", "ho_success_rate"):
         assert rows[kpi] == "available", kpi  # NRCellCU counters (Phase 3 step 5)
-    assert rows["data_energy_efficiency"].startswith("pending")  # PEE records: step 6
+    for kpi in ("dl_delay_du", "high_load_ratio", "integrated_dl_delay", "data_energy_efficiency"):
+        assert rows[kpi] == "available", kpi  # step 8 (terms, bin_share, gNB-level views)
+    assert set(rows.values()) == {"available"}
 
 
 def test_weighted_avg_is_null_when_the_weight_is_zero(ch, loaded) -> None:

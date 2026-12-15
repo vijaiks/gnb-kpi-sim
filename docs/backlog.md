@@ -18,6 +18,12 @@ is expected to be picked up.
   - the extra storage;
   - the effect on merge cost.
 
+- **Narrow the bytes read by the KPI views.** The maps `counters` and `dists` are read whole.
+  With the Phase 3 records the 1-day 150-cell `kpi_15m` query reads about 300 MiB for the same
+  ~0.6–0.7M rows (Phase 2: 95 MiB); `high_load_ratio` alone adds the `dists` map. Options:
+  materialized columns for the KPI inputs, or map subcolumns once ClickHouse can read one key
+  of a Map without the rest.
+
 ## Simulator model (phase to be decided)
 
 - **Active UEs from served load (Little's law).** Today active UEs come from the traffic model

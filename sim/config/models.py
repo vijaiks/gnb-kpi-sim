@@ -397,16 +397,47 @@ class KpiFactor(Strict):
         return self
 
 
+class KpiTerm(Strict):
+    """Weighted mean over the period: sum((v1 + v2 + ...) * weight) / sum(weight).
+
+    The values are mean-valued counters (e.g. delays) of one managed object class and the weight
+    is a scalar counter of the same class (e.g. the TBs or SDUs the mean is taken over). Minutes
+    with weight 0 (an outage, no traffic) drop out; NULL when the weight sums to 0.
+    """
+
+    values: list[str] = Field(min_length=1)
+    weight: str
+
+
+class KpiBinShare(Strict):
+    """sum of the samples in the bins >= num_min_pct / sum of the samples in the bins >=
+    den_min_pct, of a bin_sum distribution over 0..100 % (e.g. RRU.PrbTotDlDist). Both
+    thresholds must be bin edges. NULL when no sample is >= den_min_pct."""
+
+    dist: str
+    num_min_pct: float = Field(ge=0, lt=100)
+    den_min_pct: float = Field(ge=0, lt=100)
+
+    @model_validator(mode="after")
+    def _den_below_num(self) -> KpiBinShare:
+        if self.den_min_pct > self.num_min_pct:
+            raise ValueError("bin_share: den_min_pct must be <= num_min_pct")
+        return self
+
+
 CELL_CLASSES = ("NRCellDU", "NRCellCU")
 
 
 class DerivedKpi(Strict):
-    """A KPI computed in ClickHouse: scale * product over factors of sum(num) / sum(den).
+    """A KPI computed in ClickHouse, in one of three forms (None of them: pending):
+
+    - factors: scale * product over factors of sum(num) / sum(den)
+    - terms: scale * sum over terms of a weighted mean (KpiTerm), e.g. a sum of mean delays
+    - bin_share: scale * share of distribution samples above a threshold (KpiBinShare)
 
     Sums run over all minutes of the rollup period, so rates are ratios of sums, never averages
-    of per-minute ratios. ``factors`` is None when the formula is not of that form yet.
-    level "cell": one value per cell (counters of NRCellDU / NRCellCU only); level "gnb": one
-    value per gNB, sums over all managed objects of the gNB.
+    of per-minute ratios. level "cell": one value per cell (counters of NRCellDU / NRCellCU
+    only); level "gnb": one value per gNB, sums over all managed objects of the gNB.
     """
 
     id: str = Field(pattern=r"^[a-z][a-z0-9_]*$")
@@ -417,7 +448,30 @@ class DerivedKpi(Strict):
     scale: float = 1.0
     level: Literal["cell", "gnb"] = "cell"
     factors: list[KpiFactor] | None = None
+    terms: list[KpiTerm] | None = Field(None, min_length=1)
+    bin_share: KpiBinShare | None = None
     note: str = ""
+
+    @model_validator(mode="after")
+    def _one_form(self) -> DerivedKpi:
+        if sum(x is not None for x in (self.factors, self.terms, self.bin_share)) > 1:
+            raise ValueError(f"{self.id}: give at most one of factors, terms, bin_share")
+        return self
+
+    @property
+    def defined(self) -> bool:
+        return any(x is not None for x in (self.factors, self.terms, self.bin_share))
+
+    def counter_names(self) -> list[str]:
+        """Every counter the formula reads."""
+        names: list[str] = []
+        for f in self.factors or []:
+            names += f.num + (f.den or [])
+        for t in self.terms or []:
+            names += [*t.values, t.weight]
+        if self.bin_share is not None:
+            names.append(self.bin_share.dist)
+        return names
 
 
 class PmConfig(Strict):
@@ -454,9 +508,7 @@ class PmConfig(Strict):
         ids = [k.id for k in self.derived_kpis_clickhouse]
         if len(set(ids)) != len(ids):
             errors.append("duplicate derived_kpis_clickhouse[].id")
-        names = [
-            k.num + (k.den or []) for kpi in self.derived_kpis_clickhouse for k in kpi.factors or []
-        ]
+        names = [kpi.counter_names() for kpi in self.derived_kpis_clickhouse]
         entries: list[_Aggregated] = [*self.vendor_ext]
         entries += [m for ms in self.phase_v1_ran.values() for m in ms]
         names += [[e.ratio.num, e.ratio.den] for e in entries if e.ratio]
@@ -483,15 +535,37 @@ class PmConfig(Strict):
                     f"weight {e.weight} of {e.name} must be a scalar counter of {cls_name}"
                 )
         for kpi in self.derived_kpis_clickhouse:
+            errors += self._kpi_form_errors(kpi)
             if kpi.level != "cell":
                 continue
-            for f in kpi.factors or []:
-                for n in f.num + (f.den or []):
-                    if self.locate(n)[0] not in CELL_CLASSES:
-                        errors.append(f"cell-level KPI {kpi.id} uses {n} (not a cell counter)")
+            for n in kpi.counter_names():
+                if self.locate(n)[0] not in CELL_CLASSES:
+                    errors.append(f"cell-level KPI {kpi.id} uses {n} (not a cell counter)")
         if errors:
             raise ValueError("; ".join(sorted(errors)))
         return self
+
+    def _kpi_form_errors(self, kpi: DerivedKpi) -> list[str]:
+        errors: list[str] = []
+        scalar = ("sum", "avg", "max", "min", "last")
+        for t in kpi.terms or []:
+            w_cls, _, w = self.locate(t.weight)
+            if w.aggregation not in scalar:
+                errors.append(f"KPI {kpi.id}: weight {t.weight} must be a scalar counter")
+            for v in t.values:
+                v_cls, _, e = self.locate(v)
+                if v_cls != w_cls or e.aggregation in ("bin_sum", "ratio_of_sums"):
+                    errors.append(f"KPI {kpi.id}: {v} must be a mean of {w_cls} (as {t.weight})")
+        if (b := kpi.bin_share) is not None:
+            _, _, d = self.locate(b.dist)
+            if d.aggregation != "bin_sum" or not isinstance(d, Measurement):
+                errors.append(f"KPI {kpi.id}: {b.dist} is not a distribution (bin_sum)")
+            else:
+                width = 100.0 / (d.bin_count or 1)
+                for th in (b.num_min_pct, b.den_min_pct):
+                    if abs(th / width - round(th / width)) > 1e-9:
+                        errors.append(f"KPI {kpi.id}: {th} % is not a bin edge of {b.dist}")
+        return errors
 
 
 # --- faults and scenario events ---------------------------------------------------------------

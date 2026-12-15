@@ -193,7 +193,7 @@ sim-ctl: check-context ## Control API: make sim-ctl ARGS="start --run-id X --mod
 pipeline-check: check-context ## Done check for RUN_ID: rows, FINAL, unique keys, sim_runs, errors, lag, disk (OPTIMIZE=1 merges first)
 	deploy/scripts/pipeline-check.sh $(EXPECTED_CONTEXT) $(CH_NS) $(RUN_ID) $(if $(OPTIMIZE),optimize,)
 
-verify-run: check-context ## PASS/FAIL check of RUN_ID (status, FINAL = delivered, no dups, grid, lag 0, no pm_kafka_errors); exit 1 on failure
+verify-run: check-context ## PASS/FAIL check of RUN_ID (status, FINAL = delivered, no dups, grid, lag 0, no errors, fault labels); exit 1 on failure
 	deploy/scripts/verify-run.sh $(EXPECTED_CONTEXT) $(CH_NS) $(RUN_ID)
 
 replay-errors: check-context ## Re-ingest ran.pm.v1 server-class errors (memory/timeout) from pm_kafka_errors into pm_1m

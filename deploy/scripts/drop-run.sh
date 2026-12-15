@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Remove one run from ClickHouse (pm_1m partition and sim_runs row) so its run_id can be reused.
+# Remove one run from ClickHouse (pm_1m partition, sim_runs row, ran_events labels) so its
+# run_id can be reused.
 # In Kafka mode the simulator never touches ClickHouse, so this is the consumer-side step.
 # Usage: drop-run.sh <kube-context> <namespace> <run-id>
 set -euo pipefail
@@ -17,5 +18,6 @@ kubectl --context "$CONTEXT" -n "$NS" exec -i clickhouse-0 -- \
   --param_run="$RUN_ID" <<'SQL'
 ALTER TABLE default.pm_1m DROP PARTITION {run:String};
 DELETE FROM default.sim_runs WHERE run_id = {run:String};
+DELETE FROM default.ran_events WHERE run_id = {run:String};
 SQL
-echo "dropped run $RUN_ID from pm_1m and sim_runs"
+echo "dropped run $RUN_ID from pm_1m, sim_runs and ran_events"

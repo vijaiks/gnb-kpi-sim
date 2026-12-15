@@ -1,8 +1,11 @@
 #!/usr/bin/env bash
 # PASS/FAIL check of one run's ingestion (exit 1 on any failure):
 #   sim_runs status completed|stopped, pm_1m FINAL rows = rows the producer delivered,
-#   no duplicate keys, a complete LDN x ROP grid, consumer lag 0 on both ClickHouse groups,
-#   and no pm_kafka_errors rows for the run (parse or server errors).
+#   no duplicate keys, a complete LDN x ROP grid, consumer lag 0 on the three ClickHouse groups,
+#   no pm_kafka_errors rows for the run (parse or server errors), and the fault labels:
+#   every fault / scenario event has a start and an end label (the end is the planned end, or
+#   the stop time when truncated; fault_periods.label_status = 'ok'), and pm_1m active_faults
+#   match the labels' target_dns and [start, end) exactly (fault_label_mismatch is empty).
 # Errors whose payload has no run_id cannot be attributed; they are reported, not failed on.
 # Usage: verify-run.sh <kube-context> <namespace> <run-id>
 set -euo pipefail
@@ -23,7 +26,8 @@ lag() {
 }
 
 # shellcheck disable=SC2016  # $CLICKHOUSE_* must expand inside the pod, not locally
-read -r status sim_rows rows_final unique_keys grid parse_err server_err unattributed < <(
+read -r status sim_rows rows_final unique_keys grid parse_err server_err unattributed \
+  labelled bad_labels truncated missing_in_pm not_in_labels < <(
   "${K[@]}" exec -i clickhouse-0 -- \
     sh -c 'exec clickhouse-client --user "$CLICKHOUSE_USER" --password "$CLICKHOUSE_PASSWORD" "$@"' _ \
     --param_run="$RUN_ID" --format TSV <<'SQL'
@@ -37,12 +41,21 @@ SELECT
       * (SELECT uniqExact(begin_time) FROM default.pm_1m WHERE run_id = {run:String}),
     (SELECT countIf(error_class = 'parse') FROM default.pm_kafka_errors WHERE run_id = {run:String}),
     (SELECT countIf(error_class = 'server') FROM default.pm_kafka_errors WHERE run_id = {run:String}),
-    (SELECT count() FROM default.pm_kafka_errors WHERE run_id = '')
+    (SELECT count() FROM default.pm_kafka_errors WHERE run_id = ''),
+    (SELECT count() FROM default.fault_periods(run_id = {run:String},
+        from = '1970-01-01 00:00:00', to = '2200-01-01 00:00:00')),
+    (SELECT countIf(label_status != 'ok') FROM default.fault_periods(run_id = {run:String},
+        from = '1970-01-01 00:00:00', to = '2200-01-01 00:00:00')),
+    (SELECT countIf(truncated = 1) FROM default.fault_periods(run_id = {run:String},
+        from = '1970-01-01 00:00:00', to = '2200-01-01 00:00:00')),
+    (SELECT countIf(problem = 'missing_in_pm') FROM default.fault_label_mismatch(run_id = {run:String})),
+    (SELECT countIf(problem = 'not_in_labels') FROM default.fault_label_mismatch(run_id = {run:String}))
 SETTINGS optimize_aggregation_in_order = 1, max_threads = 4
 SQL
 )
 lag_pm="$(lag clickhouse-pm)"
 lag_run="$(lag clickhouse-sim-run)"
+lag_event="$(lag clickhouse-ran-event)"
 
 fails=0
 check() { # name, ok (0/1), detail
@@ -62,8 +75,13 @@ check "no duplicate keys" "$(ok test "$unique_keys" = "$rows_final")" "unique $u
 check "complete LDN x ROP grid" "$(ok test "$grid" = "$rows_final")" "grid $grid"
 check "lag clickhouse-pm" "$(ok test "$lag_pm" = 0)" "$lag_pm"
 check "lag clickhouse-sim-run" "$(ok test "$lag_run" = 0)" "$lag_run"
+check "lag clickhouse-ran-event" "$(ok test "$lag_event" = 0)" "$lag_event"
 check "pm_kafka_errors for run" "$(ok test "$errors" = 0)" \
   "parse $parse_err, server $server_err$hint"
+check "labels: start + end each" "$(ok test "$bad_labels" = 0)" \
+  "$labelled faults/events, $bad_labels incomplete, $truncated truncated (see fault_periods)"
+check "active_faults = labels" "$(ok test "$((missing_in_pm + not_in_labels))" = 0)" \
+  "missing in pm_1m $missing_in_pm, not in labels $not_in_labels (see fault_label_mismatch)"
 if [ "$unattributed" != 0 ]; then
   echo "  WARN  $unattributed pm_kafka_errors row(s) without a run_id (see default.pm_kafka_error_counts)"
 fi

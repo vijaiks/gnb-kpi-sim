@@ -45,8 +45,35 @@ def test_kpis_are_ratios_of_sums_and_pending_ones_are_listed() -> None:
     assert status["rrc_setup_sr"] == "available"
     for kpi in ("total_drb_accessibility", "drb_retainability", "ho_success_rate"):
         assert status[kpi] == "available" and f"AS {kpi}" in sql  # NRCellCU counters (step 5)
-    assert status["data_energy_efficiency"] == "pending: gNB-level KPI views are not generated yet"
-    assert "AS data_energy_efficiency" not in sql
+    assert set(status.values()) == {"available"}  # step 8: every configured KPI
+
+
+def test_terms_bin_share_and_gnb_level_kpis() -> None:
+    sql = render(load_scenario(CONFIG), "c")[KPI_FILE]
+    du = "meas_obj_class = 'NRCellDU'"
+    tb = "counters['TB.TotNbrDl']"
+    du_delay = (
+        f"sumIf((counters['DRB.RlcSduDelayDl'] + counters['DRB.AirIfDelayDl']) * {tb}, {du}) / "
+        f"nullIf(sumIf({tb}, {du}), 0)"
+    )
+    assert f"1.0 * ({du_delay}) AS dl_delay_du" in sql
+    # PRBTH1 80 % -> bins 9..10 (1-based), PRBTH2 10 % -> bins 2..10
+    dist = "dists['RRU.PrbTotDlDist']"
+    assert (
+        f"1.0 * sumIf(arraySum(arraySlice({dist}, 9)), {du}) / "
+        f"nullIf(sumIf(arraySum(arraySlice({dist}, 2)), {du}), 0) AS high_load_ratio"
+    ) in sql
+    cuup = "meas_obj_class = 'GNBCUUPFunction'"
+    n = "vendor_ext['VS.PdcpSduNbrDl']"
+    assert (
+        f"1.0 * (sumIf(counters['DRB.PdcpSduDelayDl'] * {n}, {cuup}) / "
+        f"nullIf(sumIf({n}, {cuup}), 0) + {du_delay}) AS integrated_dl_delay"
+    ) in sql
+    cell_views, gnb_views = sql.split("CREATE OR REPLACE VIEW default.kpi_gnb_15m")
+    assert "integrated_dl_delay" not in cell_views.split("kpi_catalog")[0]
+    assert "AS data_energy_efficiency" in gnb_views and "AS dl_delay_du" not in gnb_views
+    assert gnb_views.count("GROUP BY bucket_start, run_id, gnb_id;") == 2
+    assert "countIf(meas_obj_class = 'PEE') AS pee_rops" in gnb_views
 
 
 def test_weighted_avg_and_per_rop_sql() -> None:

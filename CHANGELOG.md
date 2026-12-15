@@ -40,6 +40,8 @@ Data from runs made before 0.1.0 is not supported: regenerate it from the seed a
   - New aggregation rule `weighted_avg` (with `weight`); distributions declare `bin_count`;
     MCS distributions declare their TS 38.214 MCS table.
   - KPIs have a `level` (cell or gnb); a factor can divide by the ROP count (`per_rop`).
+  - KPIs can also be a sum of weighted means (`terms`) or a share of distribution samples
+    (`bin_share`). `kpi_catalog` has a new `level` column.
   - The `RRU.PrbAvailDl/Ul` rollup is now the mean over the period (was the last value).
   - `data_energy_efficiency` is in bit/J (TS 28.554 6.7.1), was Mbit/kWh.
 - **KPI and rollup views now take parameters (Phase 2).** `pm_15m`, `pm_1h`, `kpi_15m` and `kpi_1h`
@@ -83,6 +85,12 @@ Data from runs made before 0.1.0 is not supported: regenerate it from the seed a
     `active_faults` in every PM record.
   - CI job `schema-compat`: schema changes vs the base under BACKWARD in a throwaway Apicurio,
     with a negative test; `make schema-check` runs the same locally.
+  - ClickHouse `ran_events` (from `ran.event.v1`), the parameterized views `fault_periods` and
+    `fault_label_mismatch`, and label checks in `make verify-run` (start + end per fault,
+    `active_faults` = labels).
+  - KPI views `dl_delay_du` (28.554 6.3.1.3.1) and `high_load_ratio` (6.4.10) per cell, and
+    the gNB-level views `kpi_gnb_15m` / `kpi_gnb_1h` with `integrated_dl_delay` (6.3.1.2.1)
+    and `data_energy_efficiency` (6.7.1). Every configured KPI is now available.
 - **Phase 2: streaming pipeline.**
   - **Kafka:** 4.3.2 in KRaft mode, run by Strimzi 1.3.1. Topics: `ran.pm.v1` (6 partitions,
     key `meas_obj_ldn`), `ran.topology.v1`, `sim.run.v1`, `ran.event.v1`, `ran.forecast.v1`

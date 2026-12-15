@@ -1048,24 +1048,60 @@
       },
       {
         "id": "dl_delay_du",
-        "kpi": "DL delay in gNB-DU (NRCellDU)",
+        "kpi": "DL delay in gNB-DU for a NRCellDU (DLDelay_gNBDU_Cell)",
         "clause": "28.554 6.3.1.3.1",
-        "formula": "DRB.RlcSduDelayDl (+ DRB.AirIfDelayDl for air interface)",
-        "unit": "0.1 ms"
+        "formula": "DLDelay_gNBDU_Cell = DRB.RlcSduDelayDl + DRB.AirIfDelayDl; over a rollup period: sum((DRB.RlcSduDelayDl + DRB.AirIfDelayDl) * TB.TotNbrDl) / sum(TB.TotNbrDl)",
+        "unit": "0.1 ms",
+        "scale": 1,
+        "terms": [
+          {
+            "values": [
+              "DRB.RlcSduDelayDl",
+              "DRB.AirIfDelayDl"
+            ],
+            "weight": "TB.TotNbrDl"
+          }
+        ],
+        "note": "TS 28.554 V20.3.0 6.3.1.3.1 gives the per-ROP sum of the two delay means. Over 15 min / 1 h each minute is weighted by its DL TBs (the same weight as the pm_15m / pm_1h rollup of both counters, so the KPI equals the sum of the two rolled-up delays); minutes without TBs (outage, no traffic) drop out, NULL when the period has none. Not 6.3.1.1 DLLat_gNBDU (DRB.RlcSduLatencyDl, not produced). Deviation: an unrounded decimal (the spec type is integer, 0.1 ms)."
       },
       {
         "id": "integrated_dl_delay",
-        "kpi": "Integrated DL delay in RAN (approximation)",
-        "clause": "28.554 6.3.1.2",
-        "formula": "DRB.PdcpSduDelayDl + DRB.RlcSduDelayDl + DRB.AirIfDelayDl",
-        "unit": "0.1 ms"
+        "kpi": "Integrated DL delay in RAN, gNB as the sub-network (DLDelay_NR_SNw)",
+        "clause": "28.554 6.3.1.2.1",
+        "formula": "DLDelay_NR_SNw = DLDelay_gNBCUUP_SNw + DLDelay_gNBDU_SNw = sum(DRB.PdcpSduDelayDl * VS.PdcpSduNbrDl) / sum(VS.PdcpSduNbrDl) + sum((DRB.RlcSduDelayDl + DRB.AirIfDelayDl) * TB.TotNbrDl) / sum(TB.TotNbrDl), over the gNB's GNBCUUPFunction / NRCellDU records and the period",
+        "unit": "0.1 ms",
+        "scale": 1,
+        "level": "gnb",
+        "terms": [
+          {
+            "values": [
+              "DRB.PdcpSduDelayDl"
+            ],
+            "weight": "VS.PdcpSduNbrDl"
+          },
+          {
+            "values": [
+              "DRB.RlcSduDelayDl",
+              "DRB.AirIfDelayDl"
+            ],
+            "weight": "TB.TotNbrDl"
+          }
+        ],
+        "note": "TS 28.554 V20.3.0 6.3.1.2.1 (sum of 6.3.1.4.2 and 6.3.1.3.2). Sub-network = the cells and the CU-UP of one gNB. Weights W: CU-UP part, the number of DL PDCP SDUs (6.3.1.4.2 option 'number of DL user data packets in gNB-CU-UP'); DU part, the DL TBs of each cell and minute (6.3.1.3.2 'any other types of weight defined by the consumer of KPI'). Deviations: DRB.PdcpF1Delay is not produced and taken as 0 (as the spec does for a non-split gNB, 6.3.1.4.1 e); an unrounded decimal (the spec type is integer, 0.1 ms). NULL when the gNB had no SDUs or no TBs in the period."
       },
       {
         "id": "high_load_ratio",
-        "kpi": "High load ratio (PRB distribution)",
+        "kpi": "High load ratio based on PRB usage distribution (PrbHighLoadRatio)",
         "clause": "28.554 6.4.10",
-        "formula": "share of RRU.PrbTotDlDist samples above the high-load bin",
-        "unit": "%"
+        "formula": "PrbHighLoadRatio = samples of RRU.PrbTotDlDist >= PRBTH1 / samples of RRU.PrbTotDlDist >= PRBTH2, summed over the period (PRBTH1 = 80 %, PRBTH2 = 10 %)",
+        "unit": "ratio (0-1)",
+        "scale": 1,
+        "bin_share": {
+          "dist": "RRU.PrbTotDlDist",
+          "num_min_pct": 80,
+          "den_min_pct": 10
+        },
+        "note": "TS 28.554 V20.3.0 6.4.10: Real, 0-1, RATIO. PRBTH1 (high load) and PRBTH2 (effective-sample filter) are operator specific; set here to 80 % and 10 %, both bin edges of the 10 % bins of RRU.PrbTotDlDist. Outage minutes have no samples and drop out; NULL when no sample in the period is >= PRBTH2 (an all-outage or near-idle period)."
       },
       {
         "id": "drb_retainability",

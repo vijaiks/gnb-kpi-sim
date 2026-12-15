@@ -81,8 +81,10 @@ protect the physics: ranges, success <= attempts, distributions, energy identiti
 
 ### Querying rollups and KPIs
 
-`pm_15m`, `pm_1h`, `kpi_15m` and `kpi_1h` are parameterized views; the run and time filters are
-applied to `pm_1m` itself (partition `run_id`, minmax index on `begin_time`, 512-row granules):
+`pm_15m`, `pm_1h`, `kpi_15m`, `kpi_1h` (per cell), `kpi_gnb_15m` and `kpi_gnb_1h` (per gNB) are
+parameterized views; the run and time filters are applied to `pm_1m` itself (partition `run_id`,
+minmax index on `begin_time`, 512-row granules). `kpi_catalog` lists every KPI with its TS 28.554
+clause, formula, unit and level.
 
 ```sql
 SELECT * FROM default.kpi_15m(run_id = 'scn1-90d', from = '2026-02-01 08:00:00', to = '2026-02-02 08:00:00');
@@ -90,3 +92,14 @@ SELECT * FROM default.kpi_15m(run_id = 'scn1-90d', from = '2026-02-01 08:00:00',
 
 `from` is inclusive and `to` exclusive, on `begin_time` (UTC). On the 90-day run this query (150
 cells, 1 day, 14,400 rows) reads about 0.71M of 38.9M rows in about 0.1 s.
+
+Fault labels and scenario events (`ran.event.v1`) land in `ran_events`. `fault_periods` gives one
+row per fault or event with its start, planned end, real end and `truncated` flag;
+`fault_label_mismatch` lists every record and ROP where `active_faults` and the labels disagree
+(empty for a good run; `make verify-run` checks it):
+
+```sql
+SELECT fault_id, type, start_time, end_time, truncated, target_dns
+FROM default.fault_periods(run_id = 'r', from = '2026-01-05 00:00:00', to = '2026-01-06 00:00:00');
+SELECT problem, count() FROM default.fault_label_mismatch(run_id = 'r') GROUP BY problem;
+```
