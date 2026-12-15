@@ -27,18 +27,19 @@ SCHEMA = REPO_ROOT / "schemas/pm-record.schema.json"
 
 @pytest.fixture(scope="module")
 def day_rops():
-    """All ROPs of one simulated day (1440 x 300 records)."""
+    """All ROPs of one simulated day (1440 x 306 records: 150 cells x 2 + 3 gNBs x 2)."""
     scn = load_scenario(REPO_ROOT / "config/scenario-1.v2.json")
     topo = build_topology(scn)
     t = TrafficGenerator(scn, topo).day(0)
-    return list(RecordBuilder(scn, topo, "test-run").day(t, Engine(scn, topo).day(t)))
+    res, gnbs = Engine(scn, topo).day_with_gnbs(t)
+    return list(RecordBuilder(scn, topo, "test-run").day(t, res, gnbs))
 
 
 def test_every_record_of_a_day_validates(day_rops) -> None:
     v = RecordValidator(SCHEMA, mode="all")
     for i, rop in enumerate(day_rops):
         v.check_rop(rop, i)
-    assert v.stats.checked == 1440 * 300
+    assert v.stats.checked == 1440 * 306
     assert v.stats.failures == 0
 
 
@@ -46,8 +47,8 @@ def test_sample_mode_checks_first_rop_then_every_nth(day_rops) -> None:
     v = RecordValidator(SCHEMA, mode="sample", sample_every=1000)
     for i, rop in enumerate(day_rops[:10]):
         v.check_rop(rop, i)
-    # ROP 0: all 300 records; ROPs 1-9 (records 300..2999): every 1000th -> 1000, 2000
-    assert v.stats.checked == 300 + 2
+    # ROP 0: all 306 records; ROPs 1-9 (records 306..3059): every 1000th -> 1000, 2000, 3000
+    assert v.stats.checked == 306 + 3
 
 
 def test_off_mode_checks_nothing(day_rops) -> None:
@@ -116,10 +117,10 @@ def test_writer_drops_partition_then_inserts(day_rops) -> None:
         "ALTER TABLE pm_1m DROP PARTITION 'scn1-dev'",
     ]
     assert fake.inserts[0][0] == "sim_runs" and fake.inserts[0][1][0][1] == "running"
-    assert w.write(day_rops[0]) == 300
+    assert w.write(day_rops[0]) == 306
     table, rows, cols = fake.inserts[1]
-    assert table == "pm_1m" and cols == list(COLUMNS) and len(rows) == 300
-    done = info.at(status="completed", rops=1, rows=300)
+    assert table == "pm_1m" and cols == list(COLUMNS) and len(rows) == 306
+    done = info.at(status="completed", rops=1, rows=306)
     w.finish_run(done)
     table, rows, cols = fake.inserts[2]
     assert table == "sim_runs" and cols == list(RUN_COLUMNS)

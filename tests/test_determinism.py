@@ -37,8 +37,10 @@ def simulate(scn, days: int = 1):
 
 
 def records(scn, rops: int):
-    topo, [(t, res)] = simulate(scn)
-    it = RecordBuilder(scn, topo, "det").day(t, res)
+    topo = build_topology(scn)
+    t = TrafficGenerator(scn, topo).day(0)
+    res, gnbs = Engine(scn, topo).day_with_gnbs(t)
+    it = RecordBuilder(scn, topo, "det").day(t, res, gnbs)
     return [next(it) for _ in range(rops)]
 
 
@@ -153,8 +155,10 @@ def test_new_gnb_cell_leaves_every_existing_record_identical() -> None:
     scn_a, scn_b = scenario(), scenario(_add_gnb)
     a, b = records(scn_a, 30), records(scn_b, 30)
     for rop_a, rop_b in zip(a, b, strict=True):
-        assert rop_b[: len(rop_a)] == rop_a  # existing cells come first, byte-identical
-        assert len(rop_b) == len(rop_a) + 2  # plus the new cell's DU and CU records
+        by_ldn = {r["meas_obj_ldn"]: r for r in rop_b}
+        assert all(by_ldn[r["meas_obj_ldn"]] == r for r in rop_a)  # byte-identical, gNBs too
+        # plus the new cell's DU and CU records and the new gNB's CU-UP and PEE records
+        assert len(rop_b) == len(rop_a) + 4
 
 
 @pytest.mark.parametrize(

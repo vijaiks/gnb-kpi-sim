@@ -101,6 +101,54 @@ CREATE OR REPLACE VIEW default.pm_15m AS
         SELECT begin_time, run_id, meas_obj_class, meas_obj_ldn, seed AS src_seed, gnb_id AS src_gnb_id, cell_id AS src_cell_id, persona AS src_persona, suspect AS src_suspect, counters AS src_counters, dists AS src_dists, vendor_ext AS src_vendor_ext
         FROM default.pm_1m FINAL
         WHERE meas_obj_class = 'NRCellCU' AND run_id = {run_id:String} AND begin_time >= {from:DateTime64(0, 'UTC')} AND begin_time < {to:DateTime64(0, 'UTC')})
+    GROUP BY bucket_start, run_id, meas_obj_class, meas_obj_ldn
+    UNION ALL
+    SELECT
+        toStartOfInterval(begin_time, INTERVAL 15 MINUTE) AS bucket_start,
+        toUInt32(900) AS granularity_sec,
+        run_id,
+        meas_obj_class,
+        meas_obj_ldn,
+        any(src_seed) AS seed,
+        any(src_gnb_id) AS gnb_id,
+        any(src_cell_id) AS cell_id,
+        any(src_persona) AS persona,
+        max(src_suspect) AS suspect,
+        count() AS rops,
+        CAST(map(
+            'DRB.PdcpSduDelayDl', if(sum(src_vendor_ext['VS.PdcpSduNbrDl']) > 0, sum(src_counters['DRB.PdcpSduDelayDl'] * src_vendor_ext['VS.PdcpSduNbrDl']) / sum(src_vendor_ext['VS.PdcpSduNbrDl']), NULL)), 'Map(String, Nullable(Float64))') AS counters,
+        CAST(map(), 'Map(String, Array(UInt64))') AS dists,
+        CAST(map(
+            'VS.PdcpSduNbrDl', toFloat64(sum(src_vendor_ext['VS.PdcpSduNbrDl']))), 'Map(String, Nullable(Float64))') AS vendor_ext
+    FROM (
+        SELECT begin_time, run_id, meas_obj_class, meas_obj_ldn, seed AS src_seed, gnb_id AS src_gnb_id, cell_id AS src_cell_id, persona AS src_persona, suspect AS src_suspect, counters AS src_counters, dists AS src_dists, vendor_ext AS src_vendor_ext
+        FROM default.pm_1m FINAL
+        WHERE meas_obj_class = 'GNBCUUPFunction' AND run_id = {run_id:String} AND begin_time >= {from:DateTime64(0, 'UTC')} AND begin_time < {to:DateTime64(0, 'UTC')})
+    GROUP BY bucket_start, run_id, meas_obj_class, meas_obj_ldn
+    UNION ALL
+    SELECT
+        toStartOfInterval(begin_time, INTERVAL 15 MINUTE) AS bucket_start,
+        toUInt32(900) AS granularity_sec,
+        run_id,
+        meas_obj_class,
+        meas_obj_ldn,
+        any(src_seed) AS seed,
+        any(src_gnb_id) AS gnb_id,
+        any(src_cell_id) AS cell_id,
+        any(src_persona) AS persona,
+        max(src_suspect) AS suspect,
+        count() AS rops,
+        CAST(map(
+            'PEE.AvgPower', avg(src_counters['PEE.AvgPower']),
+            'PEE.MinPower', toFloat64(min(src_counters['PEE.MinPower'])),
+            'PEE.MaxPower', toFloat64(max(src_counters['PEE.MaxPower'])),
+            'PEE.Energy', toFloat64(sum(src_counters['PEE.Energy']))), 'Map(String, Nullable(Float64))') AS counters,
+        CAST(map(), 'Map(String, Array(UInt64))') AS dists,
+        CAST(map(), 'Map(String, Nullable(Float64))') AS vendor_ext
+    FROM (
+        SELECT begin_time, run_id, meas_obj_class, meas_obj_ldn, seed AS src_seed, gnb_id AS src_gnb_id, cell_id AS src_cell_id, persona AS src_persona, suspect AS src_suspect, counters AS src_counters, dists AS src_dists, vendor_ext AS src_vendor_ext
+        FROM default.pm_1m FINAL
+        WHERE meas_obj_class = 'PEE' AND run_id = {run_id:String} AND begin_time >= {from:DateTime64(0, 'UTC')} AND begin_time < {to:DateTime64(0, 'UTC')})
     GROUP BY bucket_start, run_id, meas_obj_class, meas_obj_ldn;
 
 CREATE OR REPLACE VIEW default.pm_1h AS
@@ -199,4 +247,52 @@ CREATE OR REPLACE VIEW default.pm_1h AS
         SELECT begin_time, run_id, meas_obj_class, meas_obj_ldn, seed AS src_seed, gnb_id AS src_gnb_id, cell_id AS src_cell_id, persona AS src_persona, suspect AS src_suspect, counters AS src_counters, dists AS src_dists, vendor_ext AS src_vendor_ext
         FROM default.pm_1m FINAL
         WHERE meas_obj_class = 'NRCellCU' AND run_id = {run_id:String} AND begin_time >= {from:DateTime64(0, 'UTC')} AND begin_time < {to:DateTime64(0, 'UTC')})
+    GROUP BY bucket_start, run_id, meas_obj_class, meas_obj_ldn
+    UNION ALL
+    SELECT
+        toStartOfInterval(begin_time, INTERVAL 60 MINUTE) AS bucket_start,
+        toUInt32(3600) AS granularity_sec,
+        run_id,
+        meas_obj_class,
+        meas_obj_ldn,
+        any(src_seed) AS seed,
+        any(src_gnb_id) AS gnb_id,
+        any(src_cell_id) AS cell_id,
+        any(src_persona) AS persona,
+        max(src_suspect) AS suspect,
+        count() AS rops,
+        CAST(map(
+            'DRB.PdcpSduDelayDl', if(sum(src_vendor_ext['VS.PdcpSduNbrDl']) > 0, sum(src_counters['DRB.PdcpSduDelayDl'] * src_vendor_ext['VS.PdcpSduNbrDl']) / sum(src_vendor_ext['VS.PdcpSduNbrDl']), NULL)), 'Map(String, Nullable(Float64))') AS counters,
+        CAST(map(), 'Map(String, Array(UInt64))') AS dists,
+        CAST(map(
+            'VS.PdcpSduNbrDl', toFloat64(sum(src_vendor_ext['VS.PdcpSduNbrDl']))), 'Map(String, Nullable(Float64))') AS vendor_ext
+    FROM (
+        SELECT begin_time, run_id, meas_obj_class, meas_obj_ldn, seed AS src_seed, gnb_id AS src_gnb_id, cell_id AS src_cell_id, persona AS src_persona, suspect AS src_suspect, counters AS src_counters, dists AS src_dists, vendor_ext AS src_vendor_ext
+        FROM default.pm_1m FINAL
+        WHERE meas_obj_class = 'GNBCUUPFunction' AND run_id = {run_id:String} AND begin_time >= {from:DateTime64(0, 'UTC')} AND begin_time < {to:DateTime64(0, 'UTC')})
+    GROUP BY bucket_start, run_id, meas_obj_class, meas_obj_ldn
+    UNION ALL
+    SELECT
+        toStartOfInterval(begin_time, INTERVAL 60 MINUTE) AS bucket_start,
+        toUInt32(3600) AS granularity_sec,
+        run_id,
+        meas_obj_class,
+        meas_obj_ldn,
+        any(src_seed) AS seed,
+        any(src_gnb_id) AS gnb_id,
+        any(src_cell_id) AS cell_id,
+        any(src_persona) AS persona,
+        max(src_suspect) AS suspect,
+        count() AS rops,
+        CAST(map(
+            'PEE.AvgPower', avg(src_counters['PEE.AvgPower']),
+            'PEE.MinPower', toFloat64(min(src_counters['PEE.MinPower'])),
+            'PEE.MaxPower', toFloat64(max(src_counters['PEE.MaxPower'])),
+            'PEE.Energy', toFloat64(sum(src_counters['PEE.Energy']))), 'Map(String, Nullable(Float64))') AS counters,
+        CAST(map(), 'Map(String, Array(UInt64))') AS dists,
+        CAST(map(), 'Map(String, Nullable(Float64))') AS vendor_ext
+    FROM (
+        SELECT begin_time, run_id, meas_obj_class, meas_obj_ldn, seed AS src_seed, gnb_id AS src_gnb_id, cell_id AS src_cell_id, persona AS src_persona, suspect AS src_suspect, counters AS src_counters, dists AS src_dists, vendor_ext AS src_vendor_ext
+        FROM default.pm_1m FINAL
+        WHERE meas_obj_class = 'PEE' AND run_id = {run_id:String} AND begin_time >= {from:DateTime64(0, 'UTC')} AND begin_time < {to:DateTime64(0, 'UTC')})
     GROUP BY bucket_start, run_id, meas_obj_class, meas_obj_ldn;

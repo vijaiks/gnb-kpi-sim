@@ -34,7 +34,8 @@ FAULTS = [
 ]  # fmt: skip
 WINDOWS = {"f-out": (600, 720), "f-sleep": (1140, 1260), "f-intf": (1140, 1200), "f-tn": (840, 900)}
 
-# key counters per fault type: target cells, and (outage / sleeping) their neighbours
+# key counters per fault type: target cells, (outage / sleeping) their neighbours, and the
+# target's gNB records (GNBCUUPFunction, PEE)
 SIGNATURES = {
     "cell_outage": {
         "target": {
@@ -51,6 +52,9 @@ SIGNATURES = {
             "RRC.ReEstabAtt": ">",  # re-establishment burst from the outage cell's UEs
             "CellAvailNRCellDU": 100,
         },
+        "gnb": {  # the target's gNB records (GNBCUUPFunction + PEE)
+            "PEE.AvgPower": "<", "PEE.Energy": "<",  # the cell's radio unit at sleep power
+        },
     },
     "sleeping_cell": {
         "target": {
@@ -63,6 +67,7 @@ SIGNATURES = {
             "HO_SR": "<",  # handovers into the sleeping cell fail
             "CellAvailNRCellDU": 100,
         },
+        "gnb": {"PEE.AvgPower": "<"},  # radio on at idle level, its traffic lost
     },
     "interference_spike": {
         "target": {
@@ -70,11 +75,16 @@ SIGNATURES = {
             "DRB.UEThpDl": "<", "RRU.PrbDl": ">", "TB.ErrTotNbrDl": ">",
             "DRB.MeanActiveUeDl": "=", "CellAvailNRCellDU": 100,
         },
+        "gnb": {"PEE.AvgPower": ">"},  # more PRBs for the same traffic
     },
     "transport_bottleneck": {
         "target": {  # all 50 cells of the gNB
             "DRB.UEThpDl": "<", "RRU.PrbDl": "<", "VS.ThpVolDl": "<", "TB.TotNbrDl": "<",
             "DRB.MeanActiveUeDl": "=", "VS.SinrAvgDb": "=", "CellAvailNRCellDU": 100,
+        },
+        "gnb": {
+            "DRB.PdcpSduDelayDl": ">",  # the PDCP queue builds behind the capped transport
+            "VS.PdcpSduNbrDl": "<", "PEE.AvgPower": "<",  # less served traffic
         },
     },
 }  # fmt: skip
@@ -99,14 +109,17 @@ def records_day0(scn) -> dict[str, dict[str, np.ndarray]]:
     topo = build_topology(scn)
     day = DayPipeline(scn, topo).day(0)
     cols: dict[str, dict[str, list]] = defaultdict(lambda: defaultdict(list))
-    for rop in RecordBuilder(scn, topo, "sig").day(day.traffic, day.results):
+    for rop in RecordBuilder(scn, topo, "sig").day(day.traffic, day.results, day.gnbs):
         for r in rop:
-            c = cols[r["cell_id"]]
+            c = cols[r.get("cell_id", f"gnb{r['gnb_id']}")]  # gNB: CU-UP and PEE together
             for k, v in {**r["measurements"], **r.get("vendor_ext", {})}.items():
                 c[k].append(v)
     out = {}
     for cell, c in cols.items():
         arr = {k: np.asarray(v, dtype=float) for k, v in c.items()}
+        if "CARR.WBCQIDist" not in arr:  # gNB records
+            out[cell] = arr
+            continue
         for name, key in (("CARR.WBCQIDist", "CQI"), ("CARR.PDSCHMCSDist", "PDSCH_MCS")):
             counts = arr[name]
             arr[key + "_n"] = counts.sum(axis=1)
@@ -187,6 +200,8 @@ def test_fault_signature(runs, fid: str, ftype: str) -> None:
         check(op, name, targets, faulted, base, lo, hi)
     for name, op in table.get("neighbours", {}).items():
         check(op, name, neighbours(targets[0]), faulted, base, lo, hi)
+    for name, op in table.get("gnb", {}).items():
+        check(op, name, [targets[0].split("-")[0]], faulted, base, lo, hi)
     # before the first fault of the run the targets match the baseline exactly
     first = min(w[0] for w in WINDOWS.values())
     for c in targets:

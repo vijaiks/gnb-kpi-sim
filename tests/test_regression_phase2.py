@@ -3,7 +3,8 @@
 The golden values in tests/data/phase2_checksums.json were produced by the same hash on main at
 the Phase 2 merge (6f2216c), with renamed counters mapped to their Phase 3 names
 (TB.ErrTotalNbrDl -> TB.ErrTotNbrDl, RRU.PrbTotDl/Ul -> RRU.PrbDl/Ul); values are unchanged.
-New Phase 3 counters are excluded from the hash; they draw from their own RNG streams.
+New Phase 3 counters and the gNB records (GNBCUUPFunction, PEE) are excluded from the hash;
+the new counters draw from their own RNG streams.
 """
 
 import copy
@@ -38,8 +39,10 @@ def day_hashes(scn, days: int) -> list[str]:
     for _ in range(days):
         d = pipeline.day(len(out))
         h = hashlib.sha256()
-        for rop in rb.day(d.traffic, d.results):
+        for rop in rb.day(d.traffic, d.results, d.gnbs):
             for r in rop:
+                if r["meas_obj_class"] not in ("NRCellDU", "NRCellCU"):
+                    continue  # Phase 2 had cell records only
                 vals = {**r["measurements"], **r.get("vendor_ext", {})}
                 vals = {k: v for k, v in vals.items() if k in PHASE2_NAMES}
                 h.update(

@@ -144,6 +144,9 @@ class ModelConfig(Strict):
     ho_fail_load_max: float = Field(0.1, ge=0, lt=1)
     ho_fail_low_sinr_extra: float = Field(0.1, ge=0, lt=1)
     ho_cfra_share: float = Field(0.8, ge=0, le=1)
+    pdcp_delay_base_ms: float = Field(1.0, gt=0)
+    pdcp_sdu_kbit: float = Field(11.2, gt=0)
+    gnb_baseband_w: float = Field(800.0, ge=0)
 
     @model_validator(mode="after")
     def _ranges(self) -> ModelConfig:
@@ -181,9 +184,18 @@ class EngineConfig(Strict):
 
 
 class PowerModel(Strict):
+    """Radio unit input power (W) of one cell: idle + (max - idle) x DL PRB use; sleep when the
+    cell is out of service (ASSUMPTIONS.md P1)."""
+
     idle: float = Field(ge=0)
     max: float = Field(gt=0)
     sleep: float = Field(ge=0)
+
+    @model_validator(mode="after")
+    def _order(self) -> PowerModel:
+        if not self.sleep <= self.idle <= self.max:
+            raise ValueError("power_model_w needs sleep <= idle <= max")
+        return self
 
 
 class Carrier(Strict):
@@ -405,6 +417,7 @@ class DerivedKpi(Strict):
     scale: float = 1.0
     level: Literal["cell", "gnb"] = "cell"
     factors: list[KpiFactor] | None = None
+    note: str = ""
 
 
 class PmConfig(Strict):

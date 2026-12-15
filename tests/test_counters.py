@@ -21,16 +21,21 @@ def first_hour():
     scn = load_scenario(CONFIG)
     topo = build_topology(scn)
     t = TrafficGenerator(scn, topo).day(0)
-    res = Engine(scn, topo).day(t)
-    rops = RecordBuilder(scn, topo, "test-run").day(t, res)
+    res, gnbs = Engine(scn, topo).day_with_gnbs(t)
+    rops = RecordBuilder(scn, topo, "test-run").day(t, res, gnbs)
     return scn, topo, [next(rops) for _ in range(60)]
 
 
-def test_two_records_per_cell_per_rop(first_hour) -> None:
-    _, topo, rops = first_hour
-    assert all(len(r) == 2 * len(topo.cells) for r in rops)
+def test_two_records_per_cell_and_per_gnb_per_rop(first_hour) -> None:
+    scn, topo, rops = first_hour
+    n_cells, n_gnbs = len(topo.cells), len(scn.gnbs)
+    assert all(len(r) == 2 * n_cells + 2 * n_gnbs for r in rops)
     classes = [rec["meas_obj_class"] for rec in rops[0]]
-    assert classes[:2] == ["NRCellDU", "NRCellCU"]
+    assert classes[: 2 * n_cells] == ["NRCellDU", "NRCellCU"] * n_cells
+    assert classes[2 * n_cells :] == ["GNBCUUPFunction", "PEE"] * n_gnbs
+    ldns = [rec["meas_obj_ldn"] for rec in rops[0][2 * n_cells :]]
+    assert ldns[:2] == ["ManagedElement=gnb1001,GNBCUUPFunction=1", "ManagedElement=gnb1001"]
+    assert sorted(o.ldn for o in topo.objects) == sorted(rec["meas_obj_ldn"] for rec in rops[0])
 
 
 def test_counter_sets(first_hour) -> None:
@@ -63,9 +68,16 @@ def test_counter_relationships(first_hour) -> None:
                 assert m["TB.ResidualErrNbrDl"] <= m["TB.ErrTotNbrDl"] <= m["TB.TotNbrDl"]
                 assert min(m["CARR.WBCQIDist"]) >= 0
                 assert m["DRB.MeanActiveUeDl"] >= 0
-            else:
+            elif rec["meas_obj_class"] == "NRCellCU":
                 assert m["RRC.ConnEstabSucc"] <= m["RRC.ConnEstabAtt"]
                 assert m["RRC.ConnMax"] >= m["RRC.ConnMean"]
+            elif rec["meas_obj_class"] == "PEE":
+                assert m["PEE.MinPower"] <= m["PEE.AvgPower"] <= m["PEE.MaxPower"]
+                assert m["PEE.Energy"] == m["PEE.AvgPower"] * rec["granularity_sec"] / 3.6e6
+            else:
+                assert rec["meas_obj_class"] == "GNBCUUPFunction"
+                assert rec["vendor_ext"]["VS.PdcpSduNbrDl"] > 0
+                assert m["DRB.PdcpSduDelayDl"] >= 10.0  # >= base 1 ms, in 0.1 ms
 
 
 def test_rrc_connections_per_active_ue_in_model_range(first_hour) -> None:
@@ -73,7 +85,8 @@ def test_rrc_connections_per_active_ue_in_model_range(first_hour) -> None:
     scn, _, rops = first_hour
     boost = scn.engine.model.rrc_conn_night_boost
     for rop in rops:
-        for du, cu in zip(rop[::2], rop[1::2], strict=True):
+        cells = [r for r in rop if "cell_id" in r]
+        for du, cu in zip(cells[::2], cells[1::2], strict=True):
             assert du["cell_id"] == cu["cell_id"]
             base = scn.personas[du["persona"]].rrc_conn_per_active_ue
             ratio = cu["measurements"]["RRC.ConnMean"] / du["measurements"]["DRB.MeanActiveUeDl"]
@@ -82,7 +95,7 @@ def test_rrc_connections_per_active_ue_in_model_range(first_hour) -> None:
 
 def test_prb_avail_from_carrier(first_hour) -> None:
     scn, topo, rops = first_hour
-    for c, du in zip(topo.cells, rops[0][::2], strict=True):
+    for c, du in zip(topo.cells, rops[0][: 2 * len(topo.cells) : 2], strict=True):
         assert du["measurements"]["RRU.PrbAvailDl"] == scn.carriers[c.carrier].max_prb
 
 
@@ -104,7 +117,7 @@ def test_throughput_equals_volume_over_time(first_hour) -> None:
     # DRB.UEThpDl = ThpVolDl / ThpTimeDl (TS 28.552 5.1.1.3.1), so rollups can use sum/sum
     _, _, rops = first_hour
     for rop in rops[::10]:
-        for du in rop[::2]:
+        for du in (r for r in rop if r["meas_obj_class"] == "NRCellDU"):
             v, m = du["vendor_ext"], du["measurements"]
             for d in ("Dl", "Ul"):
                 assert v[f"VS.ThpVol{d}"] >= 0 and v[f"VS.ThpTime{d}"] >= 0
@@ -132,7 +145,7 @@ def busy_hour():
     scn = parse_scenario(raw)
     topo = build_topology(scn)
     d = DayPipeline(scn, topo).day(0)
-    rops = list(RecordBuilder(scn, topo, "p3").day(d.traffic, d.results))[600:660]
+    rops = list(RecordBuilder(scn, topo, "p3").day(d.traffic, d.results, d.gnbs))[600:660]
     return scn, [r for rop in rops for r in rop if r["meas_obj_class"] == "NRCellDU"]
 
 

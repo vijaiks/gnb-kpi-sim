@@ -10,6 +10,7 @@ from datetime import datetime
 
 from sim.config.models import Scenario
 from sim.engine import Engine
+from sim.engine.gnb import GnbMinutes
 from sim.engine.model import CellMinutes
 from sim.events.scenario import Occurrence, ScenarioEvents
 from sim.faults.apply import DayFaults, day_effects
@@ -29,6 +30,7 @@ class SimDay:
     spills: tuple[Spill, ...]
     spill_events: tuple[Occurrence, ...]  # one per cell_outage active during the day
     results: list[CellMinutes]
+    gnbs: list[GnbMinutes]  # GNBCUUPFunction and PEE, in config gNB order
 
 
 class DayPipeline:
@@ -67,6 +69,7 @@ class DayPipeline:
             if self._has_spillover
             else ()
         )
+        results, gnbs = self.engine.day_with_gnbs(t, eff, pre)
         return SimDay(
             index=index,
             traffic=t,
@@ -74,5 +77,6 @@ class DayPipeline:
             crowd=tuple(crowd),
             spills=tuple(spills),
             spill_events=spill_events,
-            results=self.engine.day(t, eff, pre),
+            results=results,
+            gnbs=gnbs,
         )

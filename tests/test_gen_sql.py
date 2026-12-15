@@ -25,9 +25,9 @@ def test_rollup_rules() -> None:
     thp = "1000.0 * sum(src_vendor_ext['VS.ThpVolDl']) / sum(src_vendor_ext['VS.ThpTimeDl'])"
     assert thp in sql
     assert "avg(src_counters['DRB.UEThpDl'])" not in sql
-    assert sql.count("FROM default.pm_1m FINAL") == 4  # 2 classes x (15m, 1h)
+    assert sql.count("FROM default.pm_1m FINAL") == 8  # 4 classes x (15m, 1h)
     # parameterized: run and time filters are applied to pm_1m, under every FINAL read
-    assert sql.count(PARAM_FILTER) == 4
+    assert sql.count(PARAM_FILTER) == 8
     # aggregates read only the renamed inputs, never a column that is also an output alias
     for col in ("counters", "dists", "vendor_ext", "seed", "suspect"):
         assert f"({col}[" not in sql and f"({col})" not in sql
@@ -45,7 +45,7 @@ def test_kpis_are_ratios_of_sums_and_pending_ones_are_listed() -> None:
     assert status["rrc_setup_sr"] == "available"
     for kpi in ("total_drb_accessibility", "drb_retainability", "ho_success_rate"):
         assert status[kpi] == "available" and f"AS {kpi}" in sql  # NRCellCU counters (step 5)
-    assert status["data_energy_efficiency"] == "pending: counters not produced yet: PEE.Energy"
+    assert status["data_energy_efficiency"] == "pending: gNB-level KPI views are not generated yet"
     assert "AS data_energy_efficiency" not in sql
 
 
@@ -60,7 +60,7 @@ def test_weighted_avg_and_per_rop_sql() -> None:
     w = "src_counters['TB.TotNbrDl']"
     assert f"sum(src_counters['DRB.AirIfDelayDl'] * {w}) / sum({w}), NULL)" in roll
     assert "nan" not in roll  # undefined rollups are NULL, never NaN
-    assert roll.count("'Map(String, Nullable(Float64))') AS counters") == 4
+    assert roll.count("'Map(String, Nullable(Float64))') AS counters") == 8
     assert (
         "1.0 * (sumIf(counters['CellAvailNRCellDU'], meas_obj_class = 'NRCellDU')) / "
         "nullIf(countIf(meas_obj_class = 'NRCellDU'), 0) AS cell_availability"

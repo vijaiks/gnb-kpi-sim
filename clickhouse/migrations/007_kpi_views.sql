@@ -66,7 +66,7 @@ SELECT * FROM VALUES(
     ('high_load_ratio', 'High load ratio (PRB distribution)', '28.554 6.4.10', 'share of RRU.PrbTotDlDist samples above the high-load bin', '%', 'pending: formula is not a ratio of summed counters yet'),
     ('drb_retainability', 'DRB retainability', '28.554 6.5.2', 'DRB.RelActNbr / DRB.SessionTime (abnormal releases per active time)', '1/s', 'available'),
     ('ho_success_rate', 'NG-RAN handover success rate', '28.554 6.6.1', '(MM.HoExeIntraSucc + MM.HoExeInterSucc) / (MM.HoExeIntraReq + MM.HoExeInterReq) * 100', '%', 'available'),
-    ('data_energy_efficiency', 'NG-RAN data energy efficiency', '28.554 6.7.1', 'sum over the gNB\'s NRCellCU of (DRB.PdcpSduVolumeDL + DRB.PdcpSduVolumeUL) / PEE.Energy', 'Mbit/kWh', 'pending: counters not produced yet: PEE.Energy'),
+    ('data_energy_efficiency', 'NG-RAN data energy efficiency', '28.554 6.7.1', 'EE_MN,DV = sum over the gNB\'s NRCellCU of (DRB.PdcpSduVolumeDL + DRB.PdcpSduVolumeUL) / PEE.Energy (non-split gNB form)', 'bit/J', 'pending: gNB-level KPI views are not generated yet'),
     ('cell_availability', 'Cell availability', '28.554 6.11.1', 'sum(CellAvailNRCellDU) / ROP count', '%', 'available'),
     ('dl_residual_bler', 'DL residual BLER (operator KPI)', 'from 28.552 5.1.1.7', 'TB.ResidualErrNbrDl / TB.TotNbrDl * 100', '%', 'available'),
     ('ul_residual_bler', 'UL residual BLER (operator KPI)', 'from 28.552 5.1.1.7', 'TB.ResidualErrNbrUl / TB.TotNbrUl * 100', '%', 'available'),

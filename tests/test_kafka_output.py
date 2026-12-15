@@ -91,7 +91,7 @@ def one_day(scn):
 def test_pm_records_keyed_by_ldn_and_exactly_the_schema_record(one_day, scn) -> None:
     p, summary = one_day
     pm = p.topic("ran.pm.v1")
-    assert len(pm) == summary.rows == 150 * 2 * 1440
+    assert len(pm) == summary.rows == 306 * 1440
     v = validator_for("pm")
     for m in pm[:600] + pm[-300:]:
         rec = json.loads(m["value"])
@@ -108,7 +108,7 @@ def test_record_count_per_rop_equals_object_count(one_day) -> None:
         t = json.loads(m["value"])["begin_time"]
         per_rop[t] = per_rop.get(t, 0) + 1
     assert len(per_rop) == 1440
-    assert set(per_rop.values()) == {300}  # 150 cells x (NRCellDU + NRCellCU)
+    assert set(per_rop.values()) == {306}  # 150 x (NRCellDU + NRCellCU) + 3 x (CU-UP + PEE)
 
 
 def test_topology_published_first_and_valid(one_day, scn) -> None:
@@ -205,9 +205,9 @@ def test_paced_run_flushes_every_rop_updates_cache_and_stops(scn) -> None:
         pacer=pacer,
         on_progress=progress,
     )
-    assert s.status == "stopped" and s.rops == 5 and s.rows == 5 * 300
+    assert s.status == "stopped" and s.rops == 5 and s.rows == 5 * 306
     assert [r.status for r in w.runs] == ["running", "stopped"]
-    assert cache.writes == 5 * 300 and len(cache._r.store) == 300  # latest per DN
+    assert cache.writes == 5 * 306 and len(cache._r.store) == 306  # latest per DN
     key = "pm:latest:ManagedElement=gnb1001,GNBDUFunction=1,NRCellDU=1"
     value, ttl = cache._r.store[key]
     assert ttl == 120 and json.loads(value)["meas_obj_ldn"] in key

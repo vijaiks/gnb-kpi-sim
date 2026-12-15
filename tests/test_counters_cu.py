@@ -172,7 +172,7 @@ def test_rach_standard_counters_are_rounded_vendor_counts(day) -> None:
 
     scn, topo, d = day
     seen = dict.fromkeys(("A", "B", "Ded"), 0)
-    for i, rop in enumerate(RecordBuilder(scn, topo, "rach").day(d.traffic, d.results)):
+    for i, rop in enumerate(RecordBuilder(scn, topo, "rach").day(d.traffic, d.results, d.gnbs)):
         if i % 60:  # one ROP per hour is enough
             continue
         for rec in rop:

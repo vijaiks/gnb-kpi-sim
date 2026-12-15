@@ -104,7 +104,11 @@ class CellMinutes:
     rach_b: np.ndarray  # int
     rach_a_cnt: np.ndarray  # int, group A preambles in the ROP (VS.RACH.PreambleACellCnt)
     rach_b_cnt: np.ndarray  # int, group B preambles in the ROP
+    dl_demand_mbps: np.ndarray  # offered DL up to the radio capacity, 0 in outage (CU-UP load)
+    dl_transport_mbps: np.ndarray  # transport share of the DL capacity (cap x C), 0 in outage
     cu: CellCu | None = None  # NRCellCU counters and handovers (sim/engine/cu.py, cross-cell)
+    # (T, 60) one-second DL PRB use; the Engine folds it into gNB power and then drops it
+    prb_samples: np.ndarray | None = None
 
 
 # --- pure building blocks ------------------------------------------------------------------------
@@ -338,4 +342,7 @@ def simulate_cell(
         rach_b=np.rint(rach_b_cnt / 60.0).astype(np.int64),
         rach_a_cnt=rach_a_cnt,
         rach_b_cnt=rach_b_cnt,
+        dl_demand_mbps=np.where(out, 0.0, np.minimum(offered_dl, cap_dl)),
+        dl_transport_mbps=np.where(out, 0.0, eff_dl),
+        prb_samples=samples,
     )

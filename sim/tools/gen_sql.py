@@ -176,7 +176,7 @@ def _kpi_available(scn: Scenario, kpi) -> tuple[bool, str]:
     if missing:
         return False, "pending: counters not produced yet: " + ", ".join(missing)
     if kpi.level != "cell":
-        raise NotImplementedError(f"{kpi.id}: gNB-level KPI SQL is not generated yet")
+        return False, "pending: gNB-level KPI views are not generated yet"
     return True, "available"
 
 

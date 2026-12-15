@@ -28,6 +28,7 @@ Data from runs made before 0.1.0 is not supported: regenerate it from the seed a
     MCS distributions declare their TS 38.214 MCS table.
   - KPIs have a `level` (cell or gnb); a factor can divide by the ROP count (`per_rop`).
   - The `RRU.PrbAvailDl/Ul` rollup is now the mean over the period (was the last value).
+  - `data_energy_efficiency` is in bit/J (TS 28.554 6.7.1), was Mbit/kWh.
 - **KPI and rollup views now take parameters (Phase 2).** `pm_15m`, `pm_1h`, `kpi_15m` and `kpi_1h`
   are parameterized views. Every query must pass `run_id`, `from` and `to`:
 
@@ -60,6 +61,11 @@ Data from runs made before 0.1.0 is not supported: regenerate it from the seed a
     intra- and inter-gNB handovers, PDCP SDU volume.
   - KPI views `total_drb_accessibility`, `drb_retainability`, `ho_success_rate`,
     `cell_availability`, `ul_residual_bler`.
+  - Vendor counters `VS.RACH.PreambleACellCnt/BCellCnt/DedCellCnt`: raw preamble counts per ROP
+    behind the integer per-second means `RACH.Preamble*Cell`.
+  - GNBCUUPFunction records (`DRB.PdcpSduDelayDl`, vendor `VS.PdcpSduNbrDl`) and PEE records
+    (`PEE.AvgPower/MinPower/MaxPower/Energy`) per gNB: 306 records per ROP in scenario 1
+    (was 300).
 - **Phase 2: streaming pipeline.**
   - **Kafka:** 4.3.2 in KRaft mode, run by Strimzi 1.3.1. Topics: `ran.pm.v1` (6 partitions,
     key `meas_obj_ldn`), `ran.topology.v1`, `sim.run.v1`, `ran.event.v1`, `ran.forecast.v1`

@@ -85,7 +85,10 @@
       "ho_fail_load_start_util": 0.8,
       "ho_fail_load_max": 0.1,
       "ho_fail_low_sinr_extra": 0.1,
-      "ho_cfra_share": 0.8
+      "ho_cfra_share": 0.8,
+      "pdcp_delay_base_ms": 1.0,
+      "pdcp_sdu_kbit": 11.2,
+      "gnb_baseband_w": 800
     }
   },
   "output": {
@@ -1106,9 +1109,10 @@
         "id": "data_energy_efficiency",
         "kpi": "NG-RAN data energy efficiency",
         "clause": "28.554 6.7.1",
-        "formula": "sum over the gNB's NRCellCU of (DRB.PdcpSduVolumeDL + DRB.PdcpSduVolumeUL) / PEE.Energy",
-        "unit": "Mbit/kWh",
-        "scale": 1,
+        "formula": "EE_MN,DV = sum over the gNB's NRCellCU of (DRB.PdcpSduVolumeDL + DRB.PdcpSduVolumeUL) / PEE.Energy (non-split gNB form)",
+        "unit": "bit/J",
+        "scale": 0.2777777777777778,
+        "note": "TS 28.554 V20.3.0 6.7.1: unit bit/J. Volumes are in Mbit (TS 28.552) and PEE.Energy in kWh, so scale = 1e6 bit/Mbit / 3.6e6 J/kWh = 1/3.6. Reported as a real (the spec says integer).",
         "factors": [
           {
             "num": [

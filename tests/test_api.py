@@ -53,7 +53,7 @@ def test_start_max_speed_run_completes(api) -> None:
     assert r.status_code == 202 and r.json()["status"]["state"] == "running"
     runner.wait(120)
     s = client.get("/v1/status").json()
-    assert s["state"] == "completed" and s["rops"] == 1440 and s["rows"] == 432_000
+    assert s["state"] == "completed" and s["rops"] == 1440 and s["rows"] == 440_640
     assert [i.status for i in writers[0].runs] == ["running", "completed"]
     assert bus.status["state"] == "completed"  # mirrored to the status hash
 

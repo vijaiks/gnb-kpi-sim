@@ -8,6 +8,7 @@ import numpy as np
 
 from sim.config.models import Scenario
 from sim.engine.cu import cell_cu, check_cu, handovers, outage_bursts
+from sim.engine.gnb import GnbMinutes, cell_power_s, check_gnb, gnb_minutes
 from sim.engine.model import (
     SAMPLES_PER_ROP,
     CellFaults,
@@ -60,6 +61,9 @@ class Engine:
         mobility = [scn.personas[c.persona].mobility for c in topo.cells]
         self._ho_rate = np.array([rate[x] / 60.0 for x in mobility])
         self._pos_of = {c.cell_id: c.pos for c in topo.cells}
+        self._gnb_ids = [g.gnb_id for g in scn.gnbs]
+        self._gnb_of = [self._gnb_ids.index(c.gnb_id) for c in topo.cells]
+        self._power = [scn.carriers[c.carrier].power_model_w for c in topo.cells]
 
     def nominal_capacity_dl(
         self, pos: int, sinr_drop_db: np.ndarray, capacity_cap: np.ndarray
@@ -80,7 +84,16 @@ class Engine:
     def day(
         self, t: TrafficDay, faults: DayFaults | None = None, pre: TrafficDay | None = None
     ) -> list[CellMinutes]:
-        """faults: the day's fault effects; a cell in outage adds no interference to its
+        """Cell results only; see day_with_gnbs."""
+        return self.day_with_gnbs(t, faults, pre)[0]
+
+    def day_with_gnbs(
+        self, t: TrafficDay, faults: DayFaults | None = None, pre: TrafficDay | None = None
+    ) -> tuple[list[CellMinutes], list[GnbMinutes]]:
+        """Cell results (NRCellDU / NRCellCU) and gNB results (GNBCUUPFunction / PEE), in
+        topology and config order.
+
+        faults: the day's fault effects; a cell in outage adds no interference to its
         neighbours, a sleeping cell (no traffic) still radiates its idle common channels.
         pre: the traffic before fault effects (after events), for the outage-start bursts."""
         m = self._scn.engine.model
@@ -90,33 +103,70 @@ class Engine:
             u0 = [np.where(faults.outage[i], 0.0, u) for i, u in enumerate(u0)]
         n = len(t.grid)
         out: list[CellMinutes] = []
+        power_s = np.zeros((len(self._gnb_ids), n, SAMPLES_PER_ROP))
         for i, r in enumerate(self._radios):
             fx = (
                 CellFaults(faults.outage[i], faults.sinr_drop_db[i], faults.capacity_cap[i])
                 if faults is not None
                 else CellFaults.none(n)
             )
-            out.append(
-                simulate_cell(
-                    r,
-                    m,
-                    coupling,
-                    t.active_ues[i],
-                    t.offered_dl_mbps[i],
-                    t.offered_ul_mbps[i],
-                    neighbour_mean(u0, self._nbrs[i], len(t.grid)),
-                    self._rngs[i],
-                    t.conn_ratio[i],
-                    self._rngs_p3[i],
-                    fx,
-                )
+            res = simulate_cell(
+                r,
+                m,
+                coupling,
+                t.active_ues[i],
+                t.offered_dl_mbps[i],
+                t.offered_ul_mbps[i],
+                neighbour_mean(u0, self._nbrs[i], len(t.grid)),
+                self._rngs[i],
+                t.conn_ratio[i],
+                self._rngs_p3[i],
+                fx,
             )
+            # per-second power of the cell's radio unit; the samples are not kept (memory)
+            power_s[self._gnb_of[i]] += cell_power_s(res.prb_samples, res.outage, self._power[i])
+            out.append(replace(res, prb_samples=None))
         out = self._cu(t, out, faults, pre if pre is not None else t)
+        gnbs = self._gnbs(out, power_s)
         if self._scn.engine.consistency_checks:
             for c, res in zip(self._topo.cells, out, strict=True):
                 check_invariants(c.cell_id, res, t.active_ues[c.pos])
             check_handover_balance(out)
-        return out
+            for k, g in enumerate(gnbs):
+                problems = check_gnb(g, m, self._scn.pm.granularity_sec, *self._power_bounds(k))
+                if problems:
+                    raise InvariantError(f"gNB {g.gnb_id}: " + "; ".join(problems))
+        return out, gnbs
+
+    def _cells_of(self, k: int) -> list[int]:
+        return [i for i, g in enumerate(self._gnb_of) if g == k]
+
+    def _power_bounds(self, k: int) -> tuple[float, float]:
+        """gNB power with every cell asleep / every cell at max (W)."""
+        base = self._scn.engine.model.gnb_baseband_w
+        cells = self._cells_of(k)
+        return (
+            base + sum(self._power[i].sleep for i in cells),
+            base + sum(self._power[i].max for i in cells),
+        )
+
+    def _gnbs(self, out: list[CellMinutes], power_s: np.ndarray) -> list[GnbMinutes]:
+        m, gran = self._scn.engine.model, self._scn.pm.granularity_sec
+        result = []
+        for k, gnb_id in enumerate(self._gnb_ids):
+            cells = [out[i] for i in self._cells_of(k)]
+            result.append(
+                gnb_minutes(
+                    gnb_id,
+                    power_s[k],
+                    sum(r.dl_demand_mbps for r in cells),
+                    sum(r.dl_transport_mbps for r in cells),
+                    sum(r.thp_vol_dl_kbit for r in cells),
+                    m,
+                    gran,
+                )
+            )
+        return result
 
     def _cu(
         self, t: TrafficDay, out: list[CellMinutes], faults: DayFaults | None, pre: TrafficDay

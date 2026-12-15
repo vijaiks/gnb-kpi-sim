@@ -1,4 +1,5 @@
-"""Build NRCellDU and NRCellCU PM records (schemas/pm-record.schema.json) from engine output.
+"""Build PM records (schemas/pm-record.schema.json) from engine output: NRCellDU and NRCellCU
+per cell, GNBCUUPFunction and PEE per gNB.
 
 Every counter name below must exist in pm.phase_v1_ran of the config; this is checked when the
 builder is created, so a renamed or missing counter fails before any data is produced.
@@ -13,6 +14,7 @@ from typing import Any
 import numpy as np
 
 from sim.config.models import Scenario
+from sim.engine.gnb import GnbMinutes
 from sim.engine.model import CellMinutes
 from sim.topology.build import Topology
 from sim.traffic.generate import TrafficDay
@@ -65,12 +67,17 @@ CU_FIELDS = {
     "DRB.PdcpSduVolumeUL": "pdcp_vol_ul_mbit",
 }
 CU_COUNTERS += tuple(CU_FIELDS)
+CUUP_COUNTERS = ("DRB.PdcpSduDelayDl",)
+CUUP_VENDOR = ("VS.PdcpSduNbrDl",)
+PEE_COUNTERS = ("PEE.AvgPower", "PEE.MinPower", "PEE.MaxPower", "PEE.Energy")
 DU_VENDOR = ("VS.SinrAvgDb", "VS.ThpVolDl", "VS.ThpTimeDl", "VS.ThpVolUl", "VS.ThpTimeUl")
 # Raw preamble counts per ROP behind the integer per-second means RACH.Preamble*Cell
 DU_VENDOR += ("VS.RACH.PreambleACellCnt", "VS.RACH.PreambleBCellCnt", "VS.RACH.PreambleDedCellCnt")
 # Every measurement and vendor extension the simulator produces today. The config lists the full
 # Phase-3 counter set with rollup rules; only these get rollup / KPI SQL (sim.tools.gen_sql).
-PRODUCED = frozenset(DU_COUNTERS + DU_DISTS + CU_COUNTERS + DU_VENDOR)
+PRODUCED = frozenset(
+    DU_COUNTERS + DU_DISTS + CU_COUNTERS + DU_VENDOR + CUUP_COUNTERS + CUUP_VENDOR + PEE_COUNTERS
+)
 
 # Units the formulas below produce; must match pm.phase_v1_ran exactly.
 EXPECTED_UNITS = {
@@ -121,6 +128,11 @@ EXPECTED_UNITS = {
     "DRB.PdcpSduVolumeDL": "Mbit",
     "DRB.PdcpSduVolumeUL": "Mbit",
     "RACH.PreambleDedCell": "preambles/s (mean)",
+    "DRB.PdcpSduDelayDl": "0.1 ms",
+    "PEE.AvgPower": "W",
+    "PEE.MinPower": "W",
+    "PEE.MaxPower": "W",
+    "PEE.Energy": "kWh",
 }
 
 
@@ -128,6 +140,8 @@ def check_names_against_config(scn: Scenario) -> None:
     for cls_name, names in (
         ("NRCellDU", DU_COUNTERS + DU_DISTS),
         ("NRCellCU", CU_COUNTERS),
+        ("GNBCUUPFunction", CUUP_COUNTERS),
+        ("PEE", PEE_COUNTERS),
     ):
         for name in names:
             unit = scn.pm.measurement(cls_name, name).unit  # KeyError if not listed
@@ -139,11 +153,12 @@ def check_names_against_config(scn: Scenario) -> None:
         if scn.pm.measurement("NRCellDU", name).bin_count is None:
             raise ValueError(f"{name}: no bin_count in the config")
     vendor = {(v.object, v.name) for v in scn.pm.vendor_ext}
-    for name in DU_VENDOR:
-        if ("NRCellDU", name) not in vendor:
-            raise ValueError(f"{name} is not listed in pm.vendor_ext for NRCellDU")
+    for cls_name, names in (("NRCellDU", DU_VENDOR), ("GNBCUUPFunction", CUUP_VENDOR)):
+        for name in names:
+            if (cls_name, name) not in vendor:
+                raise ValueError(f"{name} is not listed in pm.vendor_ext for {cls_name}")
     # Every produced value needs a rollup rule (clickhouse/migrations/006_rollups.sql)
-    for name in DU_COUNTERS + DU_DISTS + CU_COUNTERS + DU_VENDOR:
+    for name in sorted(PRODUCED):
         if scn.pm.locate(name)[2].aggregation is None:
             raise ValueError(f"{name}: produced but has no 'aggregation' rule in the config")
 
@@ -160,13 +175,20 @@ class RecordBuilder:
         self._run_id = run_id
         self._gran = scn.pm.granularity_sec
 
-    def day(self, t: TrafficDay, res: list[CellMinutes]) -> Iterator[list[dict[str, Any]]]:
-        """Yield the day's records one ROP (minute) at a time: [DU, CU] for each cell, in order."""
+    def day(
+        self, t: TrafficDay, res: list[CellMinutes], gnbs: list[GnbMinutes]
+    ) -> Iterator[list[dict[str, Any]]]:
+        """Yield the day's records one ROP (minute) at a time: [DU, CU] for each cell, in order,
+        then [CU-UP, PEE] for each gNB in config order (2 x cells + 2 x gNBs records)."""
+        if [g.gnb_id for g in gnbs] != [g.gnb_id for g in self._scn.gnbs]:
+            raise ValueError("gNB results must cover every gNB of the config, in config order")
         gran = timedelta(seconds=self._gran)
         begins = [_iso(b) for b in t.grid.begin_utc]
         ends = [_iso(b + gran) for b in t.grid.begin_utc]
         cols = [self._columns(c.carrier, r) for c, r in zip(self._topo.cells, res, strict=True)]
         static = [self._static(c) for c in self._topo.cells]
+        gnb_static = [self._gnb_static(g.gnb_id) for g in gnbs]
+        gnb_cols = [self._gnb_columns(g) for g in gnbs]
         for i in range(len(begins)):
             rop: list[dict[str, Any]] = []
             for (du_base, cu_base), col in zip(static, cols, strict=True):
@@ -181,7 +203,51 @@ class RecordBuilder:
                 cu["active_faults"] = []
                 rop.append(du)
                 rop.append(cu)
+            for (cuup_base, pee_base), col in zip(gnb_static, gnb_cols, strict=True):
+                cuup = dict(cuup_base)
+                cuup["begin_time"], cuup["end_time"] = begins[i], ends[i]
+                delay = col["delay"][i]
+                # no SDUs in the ROP: the mean delay is undefined, so it is not reported
+                cuup["measurements"] = {} if delay is None else {"DRB.PdcpSduDelayDl": delay}
+                cuup["vendor_ext"] = {"VS.PdcpSduNbrDl": col["sdus"][i]}
+                cuup["active_faults"] = []
+                pee = dict(pee_base)
+                pee["begin_time"], pee["end_time"] = begins[i], ends[i]
+                pee["measurements"] = {k: v[i] for k, v in col["pee"].items()}
+                pee["active_faults"] = []  # PEE records never list faults (F4)
+                rop.append(cuup)
+                rop.append(pee)
             yield rop
+
+    def _gnb_static(self, gnb_id: int) -> tuple[dict[str, Any], dict[str, Any]]:
+        dn = self._scn.pm.dn_format
+        common = {
+            "granularity_sec": self._gran,
+            "run_id": self._run_id,
+            "seed": self._scn.run.seed,
+            "gnb_id": gnb_id,
+            "suspect": False,
+        }
+        cuup = {
+            **common,
+            "meas_obj_class": "GNBCUUPFunction",
+            "meas_obj_ldn": dn.GNBCUUPFunction.format(gnb_id=gnb_id),
+        }
+        pee = {**common, "meas_obj_class": "PEE", "meas_obj_ldn": dn.PEE.format(gnb_id=gnb_id)}
+        return cuup, pee
+
+    @staticmethod
+    def _gnb_columns(g: GnbMinutes) -> dict[str, Any]:
+        return {
+            "delay": [None if np.isnan(x) else x for x in g.pdcp_delay.tolist()],
+            "sdus": g.pdcp_sdus.tolist(),
+            "pee": {
+                "PEE.AvgPower": g.power_avg.tolist(),
+                "PEE.MinPower": g.power_min.tolist(),
+                "PEE.MaxPower": g.power_max.tolist(),
+                "PEE.Energy": g.energy_kwh.tolist(),
+            },
+        }
 
     def _static(self, c) -> tuple[dict[str, Any], dict[str, Any]]:
         common = {

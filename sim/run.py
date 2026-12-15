@@ -153,7 +153,7 @@ def run_simulation(
         while req.days is None or day < req.days:
             sim_day = pipeline.day(day)
             t_day, res = sim_day.traffic, sim_day.results
-            for i, rop in enumerate(builder.day(t_day, res)):
+            for i, rop in enumerate(builder.day(t_day, res, sim_day.gnbs)):
                 if stop is not None and stop.is_set():
                     status = "stopped"
                     break
