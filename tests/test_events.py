@@ -141,6 +141,11 @@ OUTAGES = [
     # stadium cell during the match
     {"fault_id": "f-c", "type": "cell_outage", "cell_id": "gnb1001-c045",
      "start": "2026-01-10T19:00:00", "duration_min": 120},
+    # two neighbouring stadium cells during the match: their shared neighbours fill up
+    {"fault_id": "f-d", "type": "cell_outage", "cell_id": "gnb1001-c048",
+     "start": "2026-01-10T18:20:00", "duration_min": 100},
+    {"fault_id": "f-e", "type": "cell_outage", "cell_id": "gnb1001-c049",
+     "start": "2026-01-10T18:30:00", "duration_min": 100},
     # sleeping neighbour of f-a: not eligible to absorb
     {"fault_id": "f-s", "type": "sleeping_cell", "cell_id": "gnb1001-c009",
      "start": "2026-01-10T10:30:00", "duration_min": 60},
@@ -164,7 +169,7 @@ def outage_day():
 
 def test_spillover_conserves_load_per_outage_minute(outage_day) -> None:
     scn, topo, day, _, events_only = outage_day
-    assert {s.fault_id for s in day.spills} == {"f-a", "f-b", "f-c"}
+    assert {s.fault_id for s in day.spills} == {"f-a", "f-b", "f-c", "f-d", "f-e"}
     for s in day.spills:
         offered = events_only.traffic.offered_dl_mbps[s.cell_pos, s.lo : s.hi]
         served = day.traffic.offered_dl_mbps[s.cell_pos, s.lo : s.hi]
@@ -196,6 +201,26 @@ def test_absorbed_load_is_capped_by_neighbour_capacity(outage_day) -> None:
         assert (absorbed_total[j] <= headroom * (1 + 1e-12) + 1e-12).all()
         capped |= bool(((absorbed_total[j] > 0) & np.isclose(absorbed_total[j], headroom)).any())
     assert capped, "at least one neighbour must hit its capacity in this scenario"
+
+
+def test_shared_neighbour_headroom_is_split_pro_rata(outage_day) -> None:
+    """f-d and f-e overlap and share neighbours: when a shared neighbour is full, both get the
+    same fraction of their request (not first-come)."""
+    _, _, day, _, _ = outage_day
+    a = next(s for s in day.spills if s.fault_id == "f-d")
+    b = next(s for s in day.spills if s.fault_id == "f-e")
+    shared = set(a.nbr_pos) & set(b.nbr_pos)
+    assert shared
+    checked = 0
+    for j in shared:
+        ka, kb = a.nbr_pos.index(j), b.nbr_pos.index(j)
+        for t in range(b.lo, a.hi):  # day minutes where both outages are active
+            ra, rb = a.requested_dl[ka, t - a.lo], b.requested_dl[kb, t - b.lo]
+            xa, xb = a.absorbed_dl[ka, t - a.lo], b.absorbed_dl[kb, t - b.lo]
+            if ra > 0 and rb > 0 and xa < ra:  # capped
+                assert xa / ra == pytest.approx(xb / rb, rel=1e-12)
+                checked += xa > 0  # a partial share, not just a full neighbour
+    assert checked > 0, "needs a shared neighbour with some, but not enough, headroom"
 
 
 def test_ineligible_neighbours_absorb_nothing(outage_day) -> None:
@@ -244,7 +269,7 @@ def test_spillover_labels(outage_day) -> None:
     start = local_start_to_utc(scn.run.start_time, scn.run.timezone)
     v = Draft202012Validator(EVENT_SCHEMA, format_checker=Draft202012Validator.FORMAT_CHECKER)
     now = datetime(2026, 4, 1, tzinfo=UTC)
-    assert [o.parent_fault_id for o in day.spill_events] == ["f-a", "f-b", "f-c"]
+    assert [o.parent_fault_id for o in day.spill_events] == ["f-a", "f-b", "f-d", "f-e", "f-c"]
     for o in day.spill_events:
         lab = event_label(o, "start", run_id="r", topo=topo, run_start_utc=start, published_at=now)
         v.validate(lab)

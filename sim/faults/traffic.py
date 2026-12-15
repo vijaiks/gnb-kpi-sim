@@ -7,9 +7,12 @@ Order: the crowd multiplier first (it changes what users demand), then the fault
   an equal part of absorb_share x the outage cell's offered DL load and takes at most its
   headroom = max(0, C_nom x (1 - idle_prb_floor) - own offered DL). C_nom is the neighbour's
   interference-free DL capacity with its own fault SINR drop and transport cap applied (the same
-  interference-free view the engine uses for neighbour load, ASSUMPTIONS.md R2). The rest is lost.
-  Active UEs and UL load move in the same proportion as DL. Outages are processed in (start, id)
-  order, so two outages next to the same neighbour share its headroom.
+  interference-free view the engine uses for neighbour load, ASSUMPTIONS.md R2; it avoids a
+  SINR <-> load loop). The rest is lost. When several outages ask the same neighbour in the same
+  minute, its headroom is split pro-rata to their requests (each request x min(1, headroom /
+  total requests)), never first-come. Active UEs and UL load move in the same proportion as DL.
+  "Absorbed" is offered load handed over to the neighbour; the engine's processor-sharing model
+  then decides how much of the neighbour's offered load is served.
 Per outage minute: served (0) + absorbed + lost = offered (Spill keeps all three).
 """
 
@@ -34,7 +37,8 @@ class Spill:
     hi: int
     nbr_pos: tuple[int, ...]
     offered_dl: np.ndarray  # (hi - lo,) outage cell's offered DL after events, Mbit/s
-    absorbed_dl: np.ndarray  # (n_nbrs, hi - lo)
+    requested_dl: np.ndarray  # (n_nbrs, hi - lo) asked of each neighbour (0 if not eligible)
+    absorbed_dl: np.ndarray  # (n_nbrs, hi - lo) handed over (pro-rata share of headroom)
     lost_dl: np.ndarray  # (hi - lo,)
     offered_ues: np.ndarray
     absorbed_ues: np.ndarray
@@ -67,12 +71,12 @@ def apply_faults(
         return t, []
     own_active, own_dl, own_ul = t.active_ues, t.offered_dl_mbps, t.offered_ul_mbps
     active, dl, ul = (np.where(off, 0.0, a) for a in (own_active, own_dl, own_ul))
-    spills: list[Spill] = []
-    headroom: dict[int, np.ndarray] = {}
-    pos_of = {}  # fault id -> outage cell position (one cell per outage)
-    for i, spans in enumerate(eff.cell_spans):
-        for s in spans:
-            pos_of[s.fault_id] = i
+    n_min = dl.shape[1]
+    pos_of = {s.fault_id: i for i, spans in enumerate(eff.cell_spans) for s in spans}
+
+    # 1. requests of every outage, independent of the other outages
+    asks: list[tuple[str, int, int, int, list[int], np.ndarray]] = []
+    total: dict[int, np.ndarray] = {}
     for f in eff.faults:
         if f.type != "cell_outage":
             continue
@@ -80,33 +84,48 @@ def apply_faults(
         span = next(s for s in eff.cell_spans[p] if s.fault_id == f.fault_id)
         lo, hi = span.lo, span.hi
         nbrs = list(neighbours[p])
-        for j in nbrs:
-            if j not in headroom:
-                usable = capacity_dl(j) * (1.0 - idle_floor[j])
-                headroom[j] = np.maximum(usable - dl[j], 0.0)
-        o_dl, o_ues, o_ul = own_dl[p, lo:hi], own_active[p, lo:hi], own_ul[p, lo:hi]
         if nbrs:
             elig = ~off[nbrs, lo:hi]
-            request = absorb_share * o_dl / np.maximum(elig.sum(axis=0), 1)
-            hr = np.stack([headroom[j][lo:hi] for j in nbrs])
-            absorbed = np.where(elig, np.minimum(request, hr), 0.0)
+            per = absorb_share * own_dl[p, lo:hi] / np.maximum(elig.sum(axis=0), 1)
+            request = np.where(elig, per, 0.0)
         else:
-            absorbed = np.zeros((0, hi - lo))
+            request = np.zeros((0, hi - lo))
+        for k, j in enumerate(nbrs):
+            total.setdefault(j, np.zeros(n_min))[lo:hi] += request[k]
+        asks.append((f.fault_id, p, lo, hi, nbrs, request))
+
+    # 2. pro-rata share of each neighbour's headroom
+    scale: dict[int, np.ndarray] = {}
+    for j, req in total.items():
+        headroom = np.maximum(capacity_dl(j) * (1.0 - idle_floor[j]) - dl[j], 0.0)
+        scale[j] = np.where(
+            req > headroom, np.divide(headroom, req, where=req > 0, out=np.ones(n_min)), 1.0
+        )
+
+    # 3. hand the absorbed load over
+    spills: list[Spill] = []
+    for fault_id, p, lo, hi, nbrs, request in asks:
+        o_dl, o_ues, o_ul = own_dl[p, lo:hi], own_active[p, lo:hi], own_ul[p, lo:hi]
+        absorbed = (
+            np.stack([request[k] * scale[j][lo:hi] for k, j in enumerate(nbrs)])
+            if nbrs
+            else request
+        )
         frac = np.divide(absorbed, o_dl, out=np.zeros_like(absorbed), where=o_dl > 0)
         for k, j in enumerate(nbrs):
-            headroom[j][lo:hi] -= absorbed[k]
             dl[j, lo:hi] += absorbed[k]
             active[j, lo:hi] += frac[k] * o_ues
             ul[j, lo:hi] += frac[k] * o_ul
         abs_ues = frac * o_ues
         spills.append(
             Spill(
-                fault_id=f.fault_id,
+                fault_id=fault_id,
                 cell_pos=p,
                 lo=lo,
                 hi=hi,
                 nbr_pos=tuple(nbrs),
                 offered_dl=o_dl.copy(),
+                requested_dl=request,
                 absorbed_dl=absorbed,
                 lost_dl=o_dl - absorbed.sum(axis=0),
                 offered_ues=o_ues.copy(),
