@@ -17,3 +17,19 @@ is expected to be picked up.
     (`deduplicate_merge_projection_mode`);
   - the extra storage;
   - the effect on merge cost.
+
+## Simulator model (phase to be decided)
+
+- **Active UEs from served load (Little's law).** Today active UEs come from the traffic model
+  only, so they do not rise when a transport bottleneck or interference slows the cell down.
+  With users who each bring a fixed amount of data, active UEs = arrival rate × time in system,
+  so they should grow as UE throughput falls. Affects `DRB.MeanActiveUe*`, `RRC.ConnMean` and
+  everything derived from them; recalibrate PRB targets afterwards.
+- **Build records as columns (NumPy / Arrow) instead of dicts.** About 70% of the time per
+  simulated day (≈3.5 s of 5 s) goes into creating one dict per record. Column batches would
+  feed Kafka and ClickHouse writers directly and cut the 90-day run time.
+
+## Before the public release
+
+- **Split slow tests.** Mark the tests that simulate full days `@pytest.mark.slow`. The default
+  suite should run in about 2 minutes or less; run the slow tests before merge and nightly in CI.
