@@ -49,17 +49,26 @@ class Fault:
         return self.start_min <= minute < self.end_min
 
 
-def gnb_dns(topo: Topology, gnb_id: int) -> tuple[str, ...]:
-    """GNBCUUPFunction and PEE DNs of a gNB."""
-    return tuple(o.ldn for o in topo.gnb_objects if o.gnb_id == gnb_id)
+def cuup_dn(topo: Topology, gnb_id: int) -> str:
+    return next(
+        o.ldn
+        for o in topo.gnb_objects
+        if o.gnb_id == gnb_id and o.meas_obj_class == "GNBCUUPFunction"
+    )
 
 
 def target_dns(fault: Fault, topo: Topology) -> tuple[str, ...]:
-    """DNs of every record that lists the fault in active_faults: the DU and CU records of each
-    target cell, then the gNB's CU-UP and PEE records (they aggregate the gNB's cells)."""
+    """Direct targets only: the DNs of every record that lists the fault in active_faults.
+
+    Cell fault: the cell's DU and CU records. transport_bottleneck: the gNB's CU-UP record, then
+    the DU and CU records of all its cells. PEE records never list faults, and CU-UP records list
+    only transport faults; consumers relate cell faults to gNB records through gnb_id.
+    """
     by_id = topo.by_id()
     dns: list[str] = []
+    if fault.type in GNB_FAULT_TYPES:
+        dns.append(cuup_dn(topo, fault.gnb_id))
     for cell_id in fault.cells:
         c = by_id[cell_id]
         dns += [c.du_ldn, c.cu_ldn]
-    return tuple(dns) + gnb_dns(topo, fault.gnb_id)
+    return tuple(dns)

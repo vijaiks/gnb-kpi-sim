@@ -16,7 +16,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from sim.faults.model import Fault
+from sim.faults.model import GNB_FAULT_TYPES, Fault
 from sim.faults.schedule import MINUTES_PER_DAY, FaultSchedule
 from sim.topology.build import Topology
 
@@ -39,7 +39,7 @@ class DayFaults:
     sinr_drop_db: np.ndarray  # float >= 0
     capacity_cap: np.ndarray  # float in (0, 1]
     cell_spans: tuple[tuple[Span, ...], ...]  # per cell position
-    gnb_spans: dict[int, tuple[Span, ...]]  # per gNB (CU-UP and PEE records)
+    gnb_spans: dict[int, tuple[Span, ...]]  # per gNB: transport faults (CU-UP record only)
 
     def ids_at(self, spans: tuple[Span, ...], minute: int) -> list[str]:
         return [s.fault_id for s in spans if s.lo <= minute < s.hi]
@@ -64,7 +64,8 @@ def day_effects(schedule: FaultSchedule, topo: Topology, day: int) -> DayFaults:
     for f in faults:
         lo, hi = max(f.start_min - base, 0), min(f.end_min - base, MINUTES_PER_DAY)
         span = Span(f.fault_id, lo, hi)
-        gnb_spans.setdefault(f.gnb_id, []).append(span)
+        if f.type in GNB_FAULT_TYPES:
+            gnb_spans.setdefault(f.gnb_id, []).append(span)
         for cell_id in f.cells:
             p = pos[cell_id]
             cell_spans[p].append(span)

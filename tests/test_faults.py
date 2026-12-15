@@ -12,7 +12,7 @@ from jsonschema import Draft202012Validator
 
 from sim.config import parse_scenario
 from sim.faults import FaultSchedule, day_effects, fault_label, target_dns
-from sim.faults.model import CELL_FAULT_TYPES
+from sim.faults.model import CELL_FAULT_TYPES, cuup_dn
 from sim.faults.schedule import MINUTES_PER_DAY
 from sim.timeutil import local_start_to_utc
 from sim.topology import build_topology
@@ -228,15 +228,21 @@ def test_effects_exist_exactly_where_faults_are_active() -> None:
                 for t in range(MINUTES_PER_DAY):
                     if f.active(base + t):
                         expect[f.type][pos[cid].pos, t] = True
-            # the label lists exactly the records that carry the id
-            assert target_dns(f, topo)[: 2 * len(f.cells)] == tuple(
-                dn for cid in f.cells for dn in (pos[cid].du_ldn, pos[cid].cu_ldn)
-            )
+            # the label lists exactly the direct targets: cells (DU, CU), CU-UP for transport
+            cell_dns = tuple(dn for cid in f.cells for dn in (pos[cid].du_ldn, pos[cid].cu_ldn))
+            gnb = (cuup_dn(topo, f.gnb_id),) if f.type == "transport_bottleneck" else ()
+            assert target_dns(f, topo) == gnb + cell_dns
         drop_types = expect["interference_spike"] | expect["gradual_degradation"]
         assert np.array_equal(eff.outage, expect["cell_outage"])
         assert np.array_equal(eff.sleeping, expect["sleeping_cell"])
         assert np.array_equal(eff.sinr_drop_db > 0, drop_types)  # no effect without label
         assert np.array_equal(eff.capacity_cap < 1, expect["transport_bottleneck"])
+        # gNB records: only transport faults, on the CU-UP record
+        for g, spans in eff.gnb_spans.items():
+            ids = {sp.fault_id for sp in spans}
+            assert ids == {
+                f.fault_id for f in eff.faults if f.gnb_id == g and f.type == "transport_bottleneck"
+            }
         # active ids per cell and minute == the faults whose effect is applied there
         for c in topo.cells:
             for t in (0, 359, 720, 1439):
@@ -308,8 +314,11 @@ def test_labels_validate_and_carry_the_applied_values() -> None:
     assert lab["target_dns"] == [
         "ManagedElement=gnb1002,GNBDUFunction=1,NRCellDU=17",
         "ManagedElement=gnb1002,GNBCUCPFunction=1,NRCellCU=17",
-        "ManagedElement=gnb1002,GNBCUUPFunction=1",
-        "ManagedElement=gnb1002",
     ]
+    f002 = next(f for f in faults if f.fault_id == "f-002")
+    lab = fault_label(f002, "start", run_id="r1", topo=topo, run_start_utc=start, published_at=now)
+    assert lab["target_dns"][0] == "ManagedElement=gnb1001,GNBCUUPFunction=1"
+    assert len(lab["target_dns"]) == 1 + 2 * 50
+    assert not any(dn == "ManagedElement=gnb1001" for dn in lab["target_dns"])  # never PEE
     bad = dict(lab, scenario={"event_id": "x", "kind": "crowd", "parent_fault_id": None})
     assert not v.is_valid(bad)  # a fault label never carries a scenario block
