@@ -18,7 +18,7 @@ securityContext:
 - name: KAFKA_BOOTSTRAP_SERVERS
   value: {{ .Values.kafka.bootstrapServers | quote }}
 - name: SCHEMA_REGISTRY_URL
-  value: {{ .Values.schemaRegistry.url | quote }}
+  value: {{ required "schemaRegistry.url is required (strict: registry ids in the record headers)" .Values.schemaRegistry.url | quote }}
 - name: REDIS_URL
   value: {{ .Values.redis.url | quote }}
 - name: REDIS_PASSWORD

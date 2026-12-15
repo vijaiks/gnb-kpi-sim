@@ -279,3 +279,40 @@ def test_topology_records_cover_all_objects(scn) -> None:
     recs = topology_records(scn, topo, "r", "a" * 64, "2026-01-05T08:00:00.000+00:00")
     assert {r["meas_obj_class"] for r in recs} == {"NRCellDU", "NRCellCU", "GNBCUUPFunction", "PEE"}
     assert len({r["dn"] for r in recs}) == len(recs) == 306
+
+
+def test_without_registry_url_records_carry_only_the_local_hash(scn, monkeypatch, caplog) -> None:
+    from sim.run import make_writer
+
+    monkeypatch.delenv("SCHEMA_REGISTRY_URL", raising=False)
+    with caplog.at_level("WARNING", logger="sim"):
+        w = make_writer("kafka", scn, SCHEMAS)
+    try:
+        warnings = [r for r in caplog.records if "SCHEMA_REGISTRY_URL is not set" in r.message]
+        assert len(warnings) == 1
+        for kind, headers in w._headers.items():
+            assert [k for k, _ in headers] == ["schema.sha256"], kind
+            assert dict(headers)["schema.sha256"] == RESOLVED[kind].sha256.encode()
+    finally:
+        w.close()
+
+
+def test_with_registry_url_the_ids_are_resolved_strictly(scn, monkeypatch) -> None:
+    import sim.run as run_mod
+    from sim.tools.schema_registry import RegistryError
+
+    monkeypatch.setenv("SCHEMA_REGISTRY_URL", "http://registry.invalid:8080")
+    calls = []
+    monkeypatch.setattr(run_mod, "resolve", lambda reg, m, root: calls.append(root) or RESOLVED)
+    w = run_mod.make_writer("kafka", scn, SCHEMAS)
+    try:
+        assert calls and dict(w._headers["pm"])["apicurio.value.version"] == b"2"
+    finally:
+        w.close()
+
+    def unreachable(reg, m, root):
+        raise RegistryError("registry unreachable")
+
+    monkeypatch.setattr(run_mod, "resolve", unreachable)
+    with pytest.raises(RegistryError):  # strict: no silent fallback when a URL is given
+        run_mod.make_writer("kafka", scn, SCHEMAS)

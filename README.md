@@ -43,7 +43,8 @@ make pipeline-check RUN_ID=scn1-90d        # rows, FINAL, unique keys, sim_runs,
 make verify-run RUN_ID=scn1-90d            # PASS/FAIL (exit 1): status, FINAL = delivered, no dups, grid, lag 0, no errors
 make backfill-dev DAYS=1 RUN_ID=x OUTPUT=kafka   # one-shot Job instead of the service
 make replay-errors                         # re-ingest ran.pm.v1 rows from pm_kafka_errors (see below)
-make register-schemas                      # pm, topology and run-event schemas in Apicurio
+make register-schemas                      # schemas/registry.json versions in Apicurio, BACKWARD on (strict)
+make schema-check                          # schema changes vs main (BASE=ref) in a throwaway Apicurio
 make gen-sql                               # regenerate migrations 006/007 from the config (re-applied by migrate when changed)
 make test-integration                      # pytest -m clickhouse against the dev ClickHouse (db gnb_it)
 
@@ -64,6 +65,19 @@ table. Messages that really are malformed fail again and stay listed.
 `default.pm_kafka_error_counts` splits the errors per run into `parse_errors` (bad data) and
 `server_errors` (memory limit, timeout: the message may be fine). `make verify-run` fails when the
 run has any error rows; `make replay-errors` re-ingests only the server-class ones.
+
+### What protects what
+
+Three checks protect three different things. **Apicurio** (BACKWARD rule, CI job
+`schema-compat`, `make schema-check`) protects the *record structure*: required fields, types and
+allowed keys of the JSON schemas in `schemas/`, so consumers can still read old records. It does
+not see counter names or values: `measurements` is an open map, so a renamed counter or a changed
+formula passes it. Those are protected by the **Phase 2 regression goldens**
+(`tests/test_regression_phase2.py`: the Phase 2 counters of six days hash to the committed values
+with faults and events off) and by **`gen_sql --check`** (the committed rollup and KPI SQL equals
+what the config generates, so every produced counter has its rollup rule and every KPI its
+formula). The **engine invariants** (`engine.consistency_checks`, every value of every record)
+protect the physics: ranges, success <= attempts, distributions, energy identities.
 
 ### Querying rollups and KPIs
 

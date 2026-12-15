@@ -16,7 +16,9 @@ Kafka serde header names (io.apicurio.registry.serde.kafka.headers.KafkaSerdeHea
                               readable: group, artifact and schema version (schemas/registry.json)
   schema.sha256               sha256 of the schema file the record was validated against
 The ids come from the registry at start (sim/tools/schema_registry.resolve), which also checks
-that the registered content equals the local schema file.
+that the registered content equals the local schema file. Without a registry (SCHEMA_REGISTRY_URL
+unset; local development only) records carry schema.sha256 only; validation against the local
+schema files is the same either way.
 
 The producer is idempotent (enable.idempotence, acks=all) with zstd compression.
 Delivery is confirmed by callbacks: `delivered` counts acknowledged records and any delivery
@@ -28,6 +30,7 @@ from __future__ import annotations
 import json
 import struct
 from collections.abc import Callable
+from dataclasses import dataclass
 from typing import Any
 
 from sim.output.base import RunInfo, check_run_id
@@ -44,7 +47,16 @@ def dumps(obj: Any) -> bytes:
     return json.dumps(obj, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
 
 
-def schema_headers(r: Resolved) -> list[tuple[str, bytes]]:
+@dataclass(frozen=True)
+class LocalSchema:
+    """A schema known only by its local file (no registry): sha256 of the file."""
+
+    sha256: str
+
+
+def schema_headers(r: Resolved | LocalSchema) -> list[tuple[str, bytes]]:
+    if isinstance(r, LocalSchema):
+        return [("schema.sha256", r.sha256.encode())]
     return [
         ("apicurio.value.globalId", struct.pack(">q", r.global_id)),
         ("apicurio.value.groupId", r.group.encode()),
@@ -73,11 +85,12 @@ class KafkaWriter:
         self,
         bootstrap_servers: str,
         topics: dict[str, str],
-        schemas: dict[str, Resolved],
+        schemas: dict[str, Resolved | LocalSchema],
         producer: Any | None = None,
     ) -> None:
         """topics: pm / topology / run / event -> topic name; schemas: same keys -> the
-        registered schema version (sim.tools.schema_registry.resolve)."""
+        registered schema version (sim.tools.schema_registry.resolve), or LocalSchema when
+        there is no registry."""
         missing = [k for k in KINDS if k not in topics or k not in schemas]
         if missing:
             raise ValueError(f"Kafka output needs a topic and a registered schema for {missing}")
@@ -88,7 +101,8 @@ class KafkaWriter:
         self._p = producer
         self._topics = topics
         for kind in KINDS:
-            if schemas[kind].artifact != f"{topics[kind]}-value":
+            r = schemas[kind]
+            if isinstance(r, Resolved) and r.artifact != f"{topics[kind]}-value":
                 raise ValueError(
                     f"{kind}: artifact {schemas[kind].artifact} is not for topic {topics[kind]}"
                 )

@@ -26,7 +26,8 @@ kafka:
   bootstrapServers: ran-kafka-kafka-bootstrap.data.svc:9092
 
 schemaRegistry:
-  # Apicurio Registry: record headers carry the registered schema ids (make register-schemas)
+  # Apicurio Registry: record headers carry the registered schema ids (make register-schemas).
+  # Required here (strict). Only a local run without SCHEMA_REGISTRY_URL goes without it.
   url: http://apicurio-registry.data.svc:8080
 
 redis:

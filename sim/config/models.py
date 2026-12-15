@@ -692,7 +692,6 @@ ScenarioEvent = Annotated[CrowdEvent | SpilloverEvent, Field(discriminator="type
 
 class KafkaOutput(Strict):
     bootstrap_servers: str
-    schema_registry_url: str  # Apicurio Registry (record headers carry its schema ids)
     topics: dict[str, str]
     key: Literal["meas_obj_ldn"]
 

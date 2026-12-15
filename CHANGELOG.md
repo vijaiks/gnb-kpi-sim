@@ -30,8 +30,10 @@ Data from runs made before 0.1.0 is not supported: regenerate it from the seed a
   - Kafka headers follow the Apicurio 3.x serde names: `apicurio.value.globalId` (8-byte
     big-endian long) and `apicurio.value.version` are new; Java consumers set
     `apicurio.registry.use-id=globalId`.
-  - The Kafka output needs the registry (`SCHEMA_REGISTRY_URL`, default
-    `output.kafka.schema_registry_url`) and `output.kafka.topics.event`.
+  - The Kafka output reads the registry from `SCHEMA_REGISTRY_URL` (set by the Helm chart:
+    strict, ids resolved and content checked at start). Unset, records carry only
+    `schema.sha256` and one warning is logged; validation against the local schema files is the
+    same. `output.kafka.topics.event` is required.
 - **Config `schema_version` is now 2.3 (Phase 3).**
   - `faults` and `events` are typed and validated. Scheduled fault times without an offset are
     local time in `run.timezone`; times in a DST gap or overlap are rejected.

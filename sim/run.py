@@ -10,7 +10,8 @@ current UTC minute. Output: kafka (default), clickhouse (direct, for tests) or n
 
 Connection settings come from the environment, never the command line:
   KAFKA_BOOTSTRAP_SERVERS (default: output.kafka.bootstrap_servers of the config)
-  SCHEMA_REGISTRY_URL (default: output.kafka.schema_registry_url; Kafka output only)
+  SCHEMA_REGISTRY_URL  Apicurio Registry (Kafka output; the Helm chart sets it). Unset: records
+                       carry no registry headers (one warning); validation is unchanged.
   REDIS_URL (default: output.redis.url), REDIS_PASSWORD      (only with --latest-cache)
   CLICKHOUSE_HOST, CLICKHOUSE_PORT, CLICKHOUSE_USER, CLICKHOUSE_PASSWORD, CLICKHOUSE_DATABASE
 """
@@ -44,12 +45,13 @@ from sim.output import (
     Writer,
     check_run_id,
 )
-from sim.output.kafka import DeliveryError, KafkaWriter
+from sim.output.kafka import KINDS as KAFKA_KINDS
+from sim.output.kafka import DeliveryError, KafkaWriter, LocalSchema
 from sim.output.redis_latest import LatestCache, redis_client
 from sim.output.topology import topology_records
 from sim.pacing import Mode, Pacer, parse_speed, speed_label
 from sim.pipeline import DayPipeline
-from sim.tools.schema_registry import Manifest, Registry, resolve
+from sim.tools.schema_registry import Manifest, Registry, Resolved, resolve, sha256
 from sim.topology import build_topology, cell_variations
 
 log = logging.getLogger("sim")
@@ -258,8 +260,18 @@ def make_writer(kind: str, scn: Scenario, schemas: dict[str, Path]) -> Writer:
         return NullWriter()
     if kind == "kafka":
         root = schemas["pm"].parent  # schemas/ with registry.json
-        url = env.get("SCHEMA_REGISTRY_URL", scn.output.kafka.schema_registry_url)
-        resolved = resolve(Registry(url), Manifest.load(root / "registry.json"), root)
+        url = env.get("SCHEMA_REGISTRY_URL", "").strip()
+        resolved: dict[str, Resolved | LocalSchema]
+        if url:
+            resolved = dict(resolve(Registry(url), Manifest.load(root / "registry.json"), root))
+        else:
+            log.warning(
+                "SCHEMA_REGISTRY_URL is not set: Kafka records carry no registry headers "
+                "(schema.sha256 only); records are still validated against the local schemas"
+            )
+            resolved = {
+                k: LocalSchema(sha256(schemas[k].read_text(encoding="utf-8"))) for k in KAFKA_KINDS
+            }
         return KafkaWriter(
             env.get("KAFKA_BOOTSTRAP_SERVERS", scn.output.kafka.bootstrap_servers),
             scn.output.kafka.topics,
