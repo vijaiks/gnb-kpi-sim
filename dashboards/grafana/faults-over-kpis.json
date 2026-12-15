@@ -60,7 +60,7 @@
           "editorType": "sql",
           "format": 1,
           "queryType": "table",
-          "rawSql": "SELECT start_time AS time, coalesce(end_time, planned_end) AS timeEnd,\n    concat(fault_id, ': ', type, ' (', source, ')', if(truncated = 1, ', truncated at the stop', ''), if(label_status != 'ok', concat(', labels ', label_status), ''),\n        ', gNB ', toString(gnb_id), ', ', toString(length(target_dns)), ' DNs') AS text,\n    [type, label_status] AS tags\nFROM default.fault_periods(run_id = '${run}', from = $__fromTime, to = $__toTime)\nWHERE type = 'cell_outage'\n  AND (('${scope}' = 'gnb' AND gnb_id = ${gnb}) OR hasAny(target_dns, (SELECT groupArray(meas_obj_ldn) FROM default.pm_1m WHERE run_id = '${run}' AND cell_id = '${cell}' AND meas_obj_class IN ('NRCellDU', 'NRCellCU') AND begin_time = (SELECT start_utc FROM default.sim_runs FINAL WHERE run_id = '${run}'))))"
+          "rawSql": "SELECT start_time AS time, coalesce(end_time, planned_end) AS timeEnd,\n    concat(fault_id, ': ', type, ' (', source, ')', if(truncated = 1, ', truncated at the stop', ''), if(label_status != 'ok', concat(', labels ', label_status), ''),\n        ', gNB ', toString(gnb_id), ', ', toString(length(target_dns)), ' DNs') AS text,\n    [type, label_status] AS tags\nFROM default.fault_periods(run_id = '${run}', from = $__fromTime, to = $__toTime)\nWHERE type = 'cell_outage'\n  AND (('${scope}' = 'gnb' AND gnb_id = ${gnb}) OR hasAny(target_dns, ['${du_ldn}', '${cu_ldn}']))"
         }
       },
       {
@@ -80,7 +80,7 @@
           "editorType": "sql",
           "format": 1,
           "queryType": "table",
-          "rawSql": "SELECT start_time AS time, coalesce(end_time, planned_end) AS timeEnd,\n    concat(fault_id, ': ', type, ' (', source, ')', if(truncated = 1, ', truncated at the stop', ''), if(label_status != 'ok', concat(', labels ', label_status), ''),\n        ', gNB ', toString(gnb_id), ', ', toString(length(target_dns)), ' DNs') AS text,\n    [type, label_status] AS tags\nFROM default.fault_periods(run_id = '${run}', from = $__fromTime, to = $__toTime)\nWHERE type = 'sleeping_cell'\n  AND (('${scope}' = 'gnb' AND gnb_id = ${gnb}) OR hasAny(target_dns, (SELECT groupArray(meas_obj_ldn) FROM default.pm_1m WHERE run_id = '${run}' AND cell_id = '${cell}' AND meas_obj_class IN ('NRCellDU', 'NRCellCU') AND begin_time = (SELECT start_utc FROM default.sim_runs FINAL WHERE run_id = '${run}'))))"
+          "rawSql": "SELECT start_time AS time, coalesce(end_time, planned_end) AS timeEnd,\n    concat(fault_id, ': ', type, ' (', source, ')', if(truncated = 1, ', truncated at the stop', ''), if(label_status != 'ok', concat(', labels ', label_status), ''),\n        ', gNB ', toString(gnb_id), ', ', toString(length(target_dns)), ' DNs') AS text,\n    [type, label_status] AS tags\nFROM default.fault_periods(run_id = '${run}', from = $__fromTime, to = $__toTime)\nWHERE type = 'sleeping_cell'\n  AND (('${scope}' = 'gnb' AND gnb_id = ${gnb}) OR hasAny(target_dns, ['${du_ldn}', '${cu_ldn}']))"
         }
       },
       {
@@ -100,7 +100,7 @@
           "editorType": "sql",
           "format": 1,
           "queryType": "table",
-          "rawSql": "SELECT start_time AS time, coalesce(end_time, planned_end) AS timeEnd,\n    concat(fault_id, ': ', type, ' (', source, ')', if(truncated = 1, ', truncated at the stop', ''), if(label_status != 'ok', concat(', labels ', label_status), ''),\n        ', gNB ', toString(gnb_id), ', ', toString(length(target_dns)), ' DNs') AS text,\n    [type, label_status] AS tags\nFROM default.fault_periods(run_id = '${run}', from = $__fromTime, to = $__toTime)\nWHERE type = 'interference_spike'\n  AND (('${scope}' = 'gnb' AND gnb_id = ${gnb}) OR hasAny(target_dns, (SELECT groupArray(meas_obj_ldn) FROM default.pm_1m WHERE run_id = '${run}' AND cell_id = '${cell}' AND meas_obj_class IN ('NRCellDU', 'NRCellCU') AND begin_time = (SELECT start_utc FROM default.sim_runs FINAL WHERE run_id = '${run}'))))"
+          "rawSql": "SELECT start_time AS time, coalesce(end_time, planned_end) AS timeEnd,\n    concat(fault_id, ': ', type, ' (', source, ')', if(truncated = 1, ', truncated at the stop', ''), if(label_status != 'ok', concat(', labels ', label_status), ''),\n        ', gNB ', toString(gnb_id), ', ', toString(length(target_dns)), ' DNs') AS text,\n    [type, label_status] AS tags\nFROM default.fault_periods(run_id = '${run}', from = $__fromTime, to = $__toTime)\nWHERE type = 'interference_spike'\n  AND (('${scope}' = 'gnb' AND gnb_id = ${gnb}) OR hasAny(target_dns, ['${du_ldn}', '${cu_ldn}']))"
         }
       },
       {
@@ -120,7 +120,7 @@
           "editorType": "sql",
           "format": 1,
           "queryType": "table",
-          "rawSql": "SELECT start_time AS time, coalesce(end_time, planned_end) AS timeEnd,\n    concat(fault_id, ': ', type, ' (', source, ')', if(truncated = 1, ', truncated at the stop', ''), if(label_status != 'ok', concat(', labels ', label_status), ''),\n        ', gNB ', toString(gnb_id), ', ', toString(length(target_dns)), ' DNs') AS text,\n    [type, label_status] AS tags\nFROM default.fault_periods(run_id = '${run}', from = $__fromTime, to = $__toTime)\nWHERE type = 'transport_bottleneck'\n  AND (('${scope}' = 'gnb' AND gnb_id = ${gnb}) OR hasAny(target_dns, (SELECT groupArray(meas_obj_ldn) FROM default.pm_1m WHERE run_id = '${run}' AND cell_id = '${cell}' AND meas_obj_class IN ('NRCellDU', 'NRCellCU') AND begin_time = (SELECT start_utc FROM default.sim_runs FINAL WHERE run_id = '${run}'))))"
+          "rawSql": "SELECT start_time AS time, coalesce(end_time, planned_end) AS timeEnd,\n    concat(fault_id, ': ', type, ' (', source, ')', if(truncated = 1, ', truncated at the stop', ''), if(label_status != 'ok', concat(', labels ', label_status), ''),\n        ', gNB ', toString(gnb_id), ', ', toString(length(target_dns)), ' DNs') AS text,\n    [type, label_status] AS tags\nFROM default.fault_periods(run_id = '${run}', from = $__fromTime, to = $__toTime)\nWHERE type = 'transport_bottleneck'\n  AND (('${scope}' = 'gnb' AND gnb_id = ${gnb}) OR hasAny(target_dns, ['${du_ldn}', '${cu_ldn}']))"
         }
       },
       {
@@ -140,7 +140,7 @@
           "editorType": "sql",
           "format": 1,
           "queryType": "table",
-          "rawSql": "SELECT start_time AS time, coalesce(end_time, planned_end) AS timeEnd,\n    concat(fault_id, ': ', type, ' (', source, ')', if(truncated = 1, ', truncated at the stop', ''), if(label_status != 'ok', concat(', labels ', label_status), ''),\n        ', gNB ', toString(gnb_id), ', ', toString(length(target_dns)), ' DNs') AS text,\n    [type, label_status] AS tags\nFROM default.fault_periods(run_id = '${run}', from = $__fromTime, to = $__toTime)\nWHERE type = 'gradual_degradation'\n  AND (('${scope}' = 'gnb' AND gnb_id = ${gnb}) OR hasAny(target_dns, (SELECT groupArray(meas_obj_ldn) FROM default.pm_1m WHERE run_id = '${run}' AND cell_id = '${cell}' AND meas_obj_class IN ('NRCellDU', 'NRCellCU') AND begin_time = (SELECT start_utc FROM default.sim_runs FINAL WHERE run_id = '${run}'))))"
+          "rawSql": "SELECT start_time AS time, coalesce(end_time, planned_end) AS timeEnd,\n    concat(fault_id, ': ', type, ' (', source, ')', if(truncated = 1, ', truncated at the stop', ''), if(label_status != 'ok', concat(', labels ', label_status), ''),\n        ', gNB ', toString(gnb_id), ', ', toString(length(target_dns)), ' DNs') AS text,\n    [type, label_status] AS tags\nFROM default.fault_periods(run_id = '${run}', from = $__fromTime, to = $__toTime)\nWHERE type = 'gradual_degradation'\n  AND (('${scope}' = 'gnb' AND gnb_id = ${gnb}) OR hasAny(target_dns, ['${du_ldn}', '${cu_ldn}']))"
         }
       },
       {
@@ -160,7 +160,7 @@
           "editorType": "sql",
           "format": 1,
           "queryType": "table",
-          "rawSql": "SELECT start_time AS time, coalesce(end_time, planned_end) AS timeEnd,\n    concat(fault_id, ': ', type, ' (', source, ')', if(truncated = 1, ', truncated at the stop', ''), if(label_status != 'ok', concat(', labels ', label_status), ''),\n        ', gNB ', toString(gnb_id), ', ', toString(length(target_dns)), ' DNs') AS text,\n    [type, label_status] AS tags\nFROM default.fault_periods(run_id = '${run}', from = $__fromTime, to = $__toTime)\nWHERE type = 'scenario_event'\n  AND (('${scope}' = 'gnb' AND gnb_id = ${gnb}) OR hasAny(target_dns, (SELECT groupArray(meas_obj_ldn) FROM default.pm_1m WHERE run_id = '${run}' AND cell_id = '${cell}' AND meas_obj_class IN ('NRCellDU', 'NRCellCU') AND begin_time = (SELECT start_utc FROM default.sim_runs FINAL WHERE run_id = '${run}'))))"
+          "rawSql": "SELECT start_time AS time, coalesce(end_time, planned_end) AS timeEnd,\n    concat(fault_id, ': ', type, ' (', source, ')', if(truncated = 1, ', truncated at the stop', ''), if(label_status != 'ok', concat(', labels ', label_status), ''),\n        ', gNB ', toString(gnb_id), ', ', toString(length(target_dns)), ' DNs') AS text,\n    [type, label_status] AS tags\nFROM default.fault_periods(run_id = '${run}', from = $__fromTime, to = $__toTime)\nWHERE type = 'scenario_event'\n  AND (('${scope}' = 'gnb' AND gnb_id = ${gnb}) OR hasAny(target_dns, ['${du_ldn}', '${cu_ldn}']))"
         }
       }
     ]
@@ -275,6 +275,48 @@
         }
       },
       {
+        "name": "du_ldn",
+        "label": "NRCellDU DN",
+        "type": "query",
+        "datasource": {
+          "type": "grafana-clickhouse-datasource",
+          "uid": "clickhouse"
+        },
+        "definition": "SELECT meas_obj_ldn FROM default.pm_1m WHERE run_id = '${run}' AND meas_obj_class = 'NRCellDU' AND cell_id = '${cell}' AND begin_time = (SELECT start_utc FROM default.sim_runs FINAL WHERE run_id = '${run}')",
+        "query": {
+          "editorType": "sql",
+          "format": 1,
+          "queryType": "table",
+          "rawSql": "SELECT meas_obj_ldn FROM default.pm_1m WHERE run_id = '${run}' AND meas_obj_class = 'NRCellDU' AND cell_id = '${cell}' AND begin_time = (SELECT start_utc FROM default.sim_runs FINAL WHERE run_id = '${run}')"
+        },
+        "refresh": 1,
+        "sort": 0,
+        "hide": 2,
+        "multi": false,
+        "includeAll": false
+      },
+      {
+        "name": "cu_ldn",
+        "label": "NRCellCU DN",
+        "type": "query",
+        "datasource": {
+          "type": "grafana-clickhouse-datasource",
+          "uid": "clickhouse"
+        },
+        "definition": "SELECT meas_obj_ldn FROM default.pm_1m WHERE run_id = '${run}' AND meas_obj_class = 'NRCellCU' AND cell_id = '${cell}' AND begin_time = (SELECT start_utc FROM default.sim_runs FINAL WHERE run_id = '${run}')",
+        "query": {
+          "editorType": "sql",
+          "format": 1,
+          "queryType": "table",
+          "rawSql": "SELECT meas_obj_ldn FROM default.pm_1m WHERE run_id = '${run}' AND meas_obj_class = 'NRCellCU' AND cell_id = '${cell}' AND begin_time = (SELECT start_utc FROM default.sim_runs FINAL WHERE run_id = '${run}')"
+        },
+        "refresh": 1,
+        "sort": 0,
+        "hide": 2,
+        "multi": false,
+        "includeAll": false
+      },
+      {
         "name": "run_from_ms",
         "label": "run start (ms)",
         "type": "query",
@@ -357,7 +399,7 @@
           "editorType": "sql",
           "format": 0,
           "queryType": "timeseries",
-          "rawSql": "SELECT bucket_start AS time, dl_prb_util AS \"DL PRB %\", ul_prb_util AS \"UL PRB %\"\nFROM default.kpi_${res}(run_id = '${run}', from = toStartOfInterval($__fromTime, toIntervalMinute(if('${res}' = '1h', 60, 15))), to = toStartOfInterval($__toTime - INTERVAL 1 SECOND, toIntervalMinute(if('${res}' = '1h', 60, 15))) + toIntervalMinute(if('${res}' = '1h', 60, 15)))\nWHERE cell_id = '${cell}'\nORDER BY time"
+          "rawSql": "SELECT bucket_start AS time, dl_prb_util AS \"DL PRB %\", ul_prb_util AS \"UL PRB %\"\nFROM default.kpi_cell_${res}(run_id = '${run}', from = toStartOfInterval($__fromTime, toIntervalMinute(if('${res}' = '1h', 60, 15))), to = toStartOfInterval($__toTime - INTERVAL 1 SECOND, toIntervalMinute(if('${res}' = '1h', 60, 15))) + toIntervalMinute(if('${res}' = '1h', 60, 15)),\n    du_ldn = '${du_ldn}', cu_ldn = '${cu_ldn}')\nORDER BY time"
         }
       ],
       "fieldConfig": {
@@ -411,7 +453,7 @@
           "editorType": "sql",
           "format": 0,
           "queryType": "timeseries",
-          "rawSql": "SELECT bucket_start AS time, dl_ue_thp AS \"DL UE thp\", ul_ue_thp AS \"UL UE thp\"\nFROM default.kpi_${res}(run_id = '${run}', from = toStartOfInterval($__fromTime, toIntervalMinute(if('${res}' = '1h', 60, 15))), to = toStartOfInterval($__toTime - INTERVAL 1 SECOND, toIntervalMinute(if('${res}' = '1h', 60, 15))) + toIntervalMinute(if('${res}' = '1h', 60, 15)))\nWHERE cell_id = '${cell}'\nORDER BY time"
+          "rawSql": "SELECT bucket_start AS time, dl_ue_thp AS \"DL UE thp\", ul_ue_thp AS \"UL UE thp\"\nFROM default.kpi_cell_${res}(run_id = '${run}', from = toStartOfInterval($__fromTime, toIntervalMinute(if('${res}' = '1h', 60, 15))), to = toStartOfInterval($__toTime - INTERVAL 1 SECOND, toIntervalMinute(if('${res}' = '1h', 60, 15))) + toIntervalMinute(if('${res}' = '1h', 60, 15)),\n    du_ldn = '${du_ldn}', cu_ldn = '${cu_ldn}')\nORDER BY time"
         }
       ],
       "fieldConfig": {
@@ -462,7 +504,7 @@
           "editorType": "sql",
           "format": 0,
           "queryType": "timeseries",
-          "rawSql": "SELECT bucket_start AS time, dl_delay_du / 10 AS \"DL delay gNB-DU\"\nFROM default.kpi_${res}(run_id = '${run}', from = toStartOfInterval($__fromTime, toIntervalMinute(if('${res}' = '1h', 60, 15))), to = toStartOfInterval($__toTime - INTERVAL 1 SECOND, toIntervalMinute(if('${res}' = '1h', 60, 15))) + toIntervalMinute(if('${res}' = '1h', 60, 15)))\nWHERE cell_id = '${cell}'\nORDER BY time"
+          "rawSql": "SELECT bucket_start AS time, dl_delay_du / 10 AS \"DL delay gNB-DU\"\nFROM default.kpi_cell_${res}(run_id = '${run}', from = toStartOfInterval($__fromTime, toIntervalMinute(if('${res}' = '1h', 60, 15))), to = toStartOfInterval($__toTime - INTERVAL 1 SECOND, toIntervalMinute(if('${res}' = '1h', 60, 15))) + toIntervalMinute(if('${res}' = '1h', 60, 15)),\n    du_ldn = '${du_ldn}', cu_ldn = '${cu_ldn}')\nORDER BY time"
         }
       ],
       "fieldConfig": {
@@ -514,7 +556,7 @@
           "editorType": "sql",
           "format": 0,
           "queryType": "timeseries",
-          "rawSql": "SELECT bucket_start AS time, high_load_ratio AS \"High load ratio\"\nFROM default.kpi_${res}(run_id = '${run}', from = toStartOfInterval($__fromTime, toIntervalMinute(if('${res}' = '1h', 60, 15))), to = toStartOfInterval($__toTime - INTERVAL 1 SECOND, toIntervalMinute(if('${res}' = '1h', 60, 15))) + toIntervalMinute(if('${res}' = '1h', 60, 15)))\nWHERE cell_id = '${cell}'\nORDER BY time"
+          "rawSql": "SELECT bucket_start AS time, high_load_ratio AS \"High load ratio\"\nFROM default.kpi_cell_${res}(run_id = '${run}', from = toStartOfInterval($__fromTime, toIntervalMinute(if('${res}' = '1h', 60, 15))), to = toStartOfInterval($__toTime - INTERVAL 1 SECOND, toIntervalMinute(if('${res}' = '1h', 60, 15))) + toIntervalMinute(if('${res}' = '1h', 60, 15)),\n    du_ldn = '${du_ldn}', cu_ldn = '${cu_ldn}')\nORDER BY time"
         }
       ],
       "fieldConfig": {
@@ -567,7 +609,7 @@
           "editorType": "sql",
           "format": 0,
           "queryType": "timeseries",
-          "rawSql": "SELECT bucket_start AS time, cell_availability AS \"Cell availability\", rrc_setup_sr AS \"RRC setup SR\", ho_success_rate AS \"HO SR\", total_drb_accessibility AS \"DRB accessibility\"\nFROM default.kpi_${res}(run_id = '${run}', from = toStartOfInterval($__fromTime, toIntervalMinute(if('${res}' = '1h', 60, 15))), to = toStartOfInterval($__toTime - INTERVAL 1 SECOND, toIntervalMinute(if('${res}' = '1h', 60, 15))) + toIntervalMinute(if('${res}' = '1h', 60, 15)))\nWHERE cell_id = '${cell}'\nORDER BY time"
+          "rawSql": "SELECT bucket_start AS time, cell_availability AS \"Cell availability\", rrc_setup_sr AS \"RRC setup SR\", ho_success_rate AS \"HO SR\", total_drb_accessibility AS \"DRB accessibility\"\nFROM default.kpi_cell_${res}(run_id = '${run}', from = toStartOfInterval($__fromTime, toIntervalMinute(if('${res}' = '1h', 60, 15))), to = toStartOfInterval($__toTime - INTERVAL 1 SECOND, toIntervalMinute(if('${res}' = '1h', 60, 15))) + toIntervalMinute(if('${res}' = '1h', 60, 15)),\n    du_ldn = '${du_ldn}', cu_ldn = '${cu_ldn}')\nORDER BY time"
         }
       ],
       "fieldConfig": {
@@ -620,7 +662,7 @@
           "editorType": "sql",
           "format": 0,
           "queryType": "timeseries",
-          "rawSql": "SELECT bucket_start AS time, dl_initial_bler AS \"DL initial BLER\", dl_residual_bler AS \"DL residual BLER\"\nFROM default.kpi_${res}(run_id = '${run}', from = toStartOfInterval($__fromTime, toIntervalMinute(if('${res}' = '1h', 60, 15))), to = toStartOfInterval($__toTime - INTERVAL 1 SECOND, toIntervalMinute(if('${res}' = '1h', 60, 15))) + toIntervalMinute(if('${res}' = '1h', 60, 15)))\nWHERE cell_id = '${cell}'\nORDER BY time"
+          "rawSql": "SELECT bucket_start AS time, dl_initial_bler AS \"DL initial BLER\", dl_residual_bler AS \"DL residual BLER\"\nFROM default.kpi_cell_${res}(run_id = '${run}', from = toStartOfInterval($__fromTime, toIntervalMinute(if('${res}' = '1h', 60, 15))), to = toStartOfInterval($__toTime - INTERVAL 1 SECOND, toIntervalMinute(if('${res}' = '1h', 60, 15))) + toIntervalMinute(if('${res}' = '1h', 60, 15)),\n    du_ldn = '${du_ldn}', cu_ldn = '${cu_ldn}')\nORDER BY time"
         }
       ],
       "fieldConfig": {

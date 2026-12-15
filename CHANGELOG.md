@@ -94,6 +94,8 @@ Data from runs made before 0.1.0 is not supported: regenerate it from the seed a
   - Grafana dashboard "Faults over KPIs": KPI panels per cell and gNB on the parameterized
     views, fault periods as region annotations coloured by type, fault table with
     `label_status`, Run → gNB → Cell variables and a "Run span" link.
+  - One-cell KPI views `kpi_cell_15m` / `kpi_cell_1h` (parameters `du_ldn`, `cu_ldn`): a 1-day
+    query for one cell reads 5,120 rows instead of 709,632.
   - `make drop-run` waits for the run to finish (sim.run.v1 end record in `sim_runs`) and for
     lag 0 on all three ClickHouse consumer groups (`TIMEOUT`, default 120 s), else refuses.
 - **Phase 2: streaming pipeline.**

@@ -10,7 +10,9 @@
 - 007_kpi_views.sql: one column per KPI of pm.derived_kpis_clickhouse whose counters are all
   produced. kpi_15m / kpi_1h: one row per cell and period (level "cell" KPIs); kpi_gnb_15m /
   kpi_gnb_1h: one row per gNB and period (level "gnb" KPIs, over all managed objects of the
-  gNB). Each KPI is scale * one of
+  gNB); kpi_cell_15m / kpi_cell_1h: the cell KPIs of one cell, given by the DNs of its
+  NRCellDU and NRCellCU (parameters du_ldn, cu_ldn; reads only that cell's granules).
+  Each KPI is scale * one of
     factors:   product over factors of sum(num counters) / sum(den counters)
     terms:     sum over terms of sum((v1 + v2 ...) * weight) / sum(weight)  (weighted means)
     bin_share: samples in the bins >= num_min_pct / samples in the bins >= den_min_pct
@@ -246,8 +248,26 @@ CATALOG_STRUCTURE = _q(
 )
 
 
-def _kpi_view(scn: Scenario, level: str, kpis: list[DerivedKpi], suffix: str, minutes: int) -> str:
+# One-cell views (kpi_cell_*): the cell is given by the DN of each of its managed objects, so
+# the filter is on the pm_1m sort key (meas_obj_ldn) and only that cell's granules are read.
+CELL_LDN_PARAMS = {"NRCellDU": "du_ldn", "NRCellCU": "cu_ldn"}
+
+
+def _kpi_view(
+    scn: Scenario,
+    level: str,
+    kpis: list[DerivedKpi],
+    suffix: str,
+    minutes: int,
+    one_cell: bool = False,
+) -> str:
     cols = ",\n    ".join(f"{_kpi_expr(scn, k)} AS {k.id}" for k in kpis)
+    name = f"{VIEW_PREFIX[level]}_{suffix}"
+    ldn_filter = ""
+    if one_cell:
+        name = f"kpi_cell_{suffix}"
+        params = ", ".join(f"{{{CELL_LDN_PARAMS[c]}:String}}" for c in CELL_CLASSES)
+        ldn_filter = f" AND meas_obj_ldn IN ({params})"
     if level == "cell":
         classes = list(CELL_CLASSES)
         keys = "    any(gnb_id) AS gnb_id,\n    cell_id,\n    any(persona) AS persona,\n"
@@ -259,13 +279,13 @@ def _kpi_view(scn: Scenario, level: str, kpis: list[DerivedKpi], suffix: str, mi
     rops = "".join(f"    countIf(meas_obj_class = {_q(c)}) AS {ROPS[c]},\n" for c in classes)
     in_list = ", ".join(_q(c) for c in classes)
     return f"""
-CREATE OR REPLACE VIEW default.{VIEW_PREFIX[level]}_{suffix} AS
+CREATE OR REPLACE VIEW default.{name} AS
 SELECT
     toStartOfInterval(begin_time, INTERVAL {minutes} MINUTE) AS bucket_start,
     run_id,
 {keys}{rops}    {cols}
 FROM default.pm_1m FINAL
-WHERE meas_obj_class IN ({in_list}) AND {PARAM_FILTER}
+WHERE meas_obj_class IN ({in_list}){ldn_filter} AND {PARAM_FILTER}
 GROUP BY {group};
 """
 
@@ -274,7 +294,8 @@ def kpi_sql(scn: Scenario, config_name: str) -> str:
     kpis = scn.pm.derived_kpis_clickhouse
     parts = [HEADER.format(config=config_name)]
     parts.append(
-        "-- KPIs per cell (kpi_15m, kpi_1h) and per gNB (kpi_gnb_15m, kpi_gnb_1h) and period,\n"
+        "-- KPIs per cell (kpi_15m, kpi_1h; one cell: kpi_cell_15m, kpi_cell_1h with du_ldn and\n"
+        "-- cu_ldn) and per gNB (kpi_gnb_15m, kpi_gnb_1h) and period,\n"
         "-- from summed counters (ratios of sums and weighted means over the period, never an\n"
         "-- average of per-minute ratios). NULL when a denominator or weight is 0 in the period.\n"
         + USAGE
@@ -285,6 +306,9 @@ def kpi_sql(scn: Scenario, config_name: str) -> str:
             continue
         for suffix, minutes in PERIODS:
             parts.append(_kpi_view(scn, level, available, suffix, minutes))
+        if level == "cell":
+            for suffix, minutes in PERIODS:
+                parts.append(_kpi_view(scn, level, available, suffix, minutes, one_cell=True))
     rows = ",\n    ".join(
         "("
         + ", ".join(

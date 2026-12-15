@@ -29,7 +29,7 @@ def test_every_view_query_passes_the_run_and_the_dashboard_range() -> None:
     views = 0
     for sql in sqls(FAULTS):
         for m in re.finditer(
-            r"default\.(kpi_gnb_|kpi_|pm_)\$\{res\}\(|default\.fault_periods\(", sql
+            r"default\.(kpi_cell_|kpi_gnb_|kpi_|pm_)\$\{res\}\(|default\.fault_periods\(", sql
         ):
             views += 1
             args = sql[m.end() : m.end() + 400].split("\n")[0]
@@ -63,3 +63,26 @@ def test_variables_chain_run_gnb_cell_and_the_fault_table_flags_label_status() -
     mappings = next(p["value"] for p in over["properties"] if p["id"] == "mappings")
     assert {"type": "regex", "options": {"pattern": "^(?!ok$).+$",
             "result": {"color": "red", "index": 1}}} in mappings  # fmt: skip
+
+
+def test_committed_dashboard_matches_its_generator() -> None:
+    import subprocess
+    import sys
+
+    gen = REPO_ROOT / "dashboards/gen_faults_over_kpis.py"
+    assert subprocess.run([sys.executable, str(gen), "--check"]).returncode == 0
+
+
+def test_cell_panels_filter_on_the_cell_dns() -> None:
+    """Cell panels read kpi_cell_* with the cell's DU and CU DNs (pm_1m sort key), never the
+    all-cell kpi_* views filtered on cell_id afterwards."""
+    cell = [
+        t["rawSql"]
+        for p in FAULTS["panels"]
+        for t in p.get("targets", [])
+        if "kpi_cell_" in t["rawSql"]
+    ]
+    assert len(cell) == 6
+    for sql in cell:
+        assert "du_ldn = '${du_ldn}', cu_ldn = '${cu_ldn}'" in sql
+    assert not any("cell_id = '${cell}'" in s for s in sqls(FAULTS))

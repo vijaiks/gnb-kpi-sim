@@ -343,3 +343,26 @@ def test_high_load_ratio_for_a_sleeping_cell(ch, loaded) -> None:
         f"from = '{HOUR['from']}', to = '{HOUR['to']}')"
     ).result_rows
     assert got == [(None, 100.0)]
+
+
+def test_one_cell_views_equal_the_all_cell_views(ch, loaded) -> None:
+    """kpi_cell_* (filtered on the cell's DU and CU DNs) returns exactly the kpi_* row of the
+    cell, for a normal cell and the two outage cells."""
+    rops = loaded[0]
+    for cell in ("gnb1001-c001", "gnb1001-c005", "gnb1001-c006"):
+        du = recs(rops[:1], "NRCellDU", cell_id=cell)[0]["meas_obj_ldn"]
+        cu = recs(rops[:1], "NRCellCU", cell_id=cell)[0]["meas_obj_ldn"]
+        for suffix in ("15m", "1h"):
+            args = f"run_id = '{RUN}', from = '{HOUR['from']}', to = '{HOUR['to']}'"
+            full = ch.query(
+                f"SELECT * FROM {DB}.kpi_{suffix}({args}) WHERE cell_id = {{c:String}} "
+                "ORDER BY bucket_start",
+                parameters={"c": cell},
+            ).result_rows
+            one = ch.query(
+                f"SELECT * FROM {DB}.kpi_cell_{suffix}({args}, du_ldn = {{d:String}}, "
+                "cu_ldn = {u:String}) ORDER BY bucket_start",
+                parameters={"d": du, "u": cu},
+            ).result_rows
+            assert len(full) == 60 // (15 if suffix == "15m" else 60)
+            assert repr(one) == repr(full), (cell, suffix)  # repr: NULL and NaN compare as text
