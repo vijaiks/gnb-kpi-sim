@@ -28,11 +28,11 @@ FAULTS = [
     {"fault_id": "f-sleep", "type": "sleeping_cell", "cell_id": "gnb1002-c010",
      "start": f"{DAY0}T19:00:00", "duration_min": 120},
     {"fault_id": "f-intf", "type": "interference_spike", "cell_id": "gnb1002-c020",
-     "start": f"{DAY0}T19:00:00", "duration_min": 60, "sinr_drop_db": 8},
+     "start": f"{DAY0}T21:00:00", "duration_min": 60, "sinr_drop_db": 8},  # after f-sleep
     {"fault_id": "f-tn", "type": "transport_bottleneck", "gnb_id": 1001,
      "start": f"{DAY0}T14:00:00", "duration_min": 60, "capacity_cap_pct": 30},
 ]  # fmt: skip
-WINDOWS = {"f-out": (600, 720), "f-sleep": (1140, 1260), "f-intf": (1140, 1200), "f-tn": (840, 900)}
+WINDOWS = {"f-out": (600, 720), "f-sleep": (1140, 1260), "f-intf": (1260, 1320), "f-tn": (840, 900)}
 
 # key counters per fault type: target cells, (outage / sleeping) their neighbours, and the
 # target's gNB records (GNBCUUPFunction, PEE)
