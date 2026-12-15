@@ -7,9 +7,17 @@
 - Scenario 1 (3 gNBs x 50 cells): `config/scenario-1.v2.json`
 - PM record contract: `schemas/pm-record.schema.json`
 
-Status: Phase 1 (simulator MVP): 150 cells, NRCellDU + NRCellCU records at 1-minute
-granularity, backfill into ClickHouse `pm_1m`, Grafana PRB dashboard. Modelling assumptions:
-[`sim/engine/ASSUMPTIONS.md`](sim/engine/ASSUMPTIONS.md).
+Status: Phase 3 (faults and the full counter set).
+
+- **Simulator:** 150 cells, 306 PM records per minute: NRCellDU and NRCellCU per cell,
+  GNBCUUPFunction and PEE per gNB, with every TS 28.552 counter of `pm.phase_v1_ran`.
+- **Faults and events:** random and scheduled faults, a stadium match and outage spillover.
+  Labels go on `ran.event.v1`, and every record lists its active faults.
+- **Pipeline:** Kafka → ClickHouse (`pm_1m`, rollups, TS 28.554 KPI views, `ran_events`).
+- **Dashboards:** Grafana dashboards, including "Faults over KPIs".
+- **Docs:** modelling assumptions are in
+  [`sim/engine/ASSUMPTIONS.md`](sim/engine/ASSUMPTIONS.md); changes are in
+  [`CHANGELOG.md`](CHANGELOG.md).
 
 ## Quickstart
 
@@ -48,10 +56,42 @@ make schema-check                          # schema changes vs main (BASE=ref) i
 make gen-sql                               # regenerate migrations 006/007 from the config (re-applied by migrate when changed)
 make test-integration                      # pytest -m clickhouse against the dev ClickHouse (db gnb_it)
 
+# Phase 3: faults, labels, gNB records, all KPIs
+make verify-run RUN_ID=x                   # also: every fault has start + end labels, active_faults = labels
+make drop-run RUN_ID=x TIMEOUT=120         # waits for the run end + lag 0 on all ClickHouse groups, else refuses
+uv run python dashboards/gen_faults_over_kpis.py   # regenerate the Faults over KPIs dashboard JSON
+
 # Simulator image (no registry: loaded straight into the kind cluster "dev")
 make docker-build  # gnb-kpi-sim:dev
 make kind-load     # kind load docker-image gnb-kpi-sim:dev --name dev
 ```
+
+### Faults and scenario events
+
+Faults are configured under `faults` in `config/scenario-1.v2.json`:
+
+- **Random faults:** a rate per cell (or per gNB) per day for each type: `cell_outage`,
+  `sleeping_cell`, `interference_spike`, `gradual_degradation` and `transport_bottleneck`.
+- **Scheduled faults:** `faults.scheduled[]`, with a local start time and a duration. Scenario 1
+  has `f-001`, an outage of gnb1002-c017 on 2026-01-15 at 02:00 for 90 min, and `f-002`, a
+  transport bottleneck on gNB 1001 on 2026-01-22 at 08:00 for 60 min.
+
+Random faults are drawn from the seed per day and target, so the same seed and config give the
+same faults in backfill, accelerated and realtime runs. Scenario events are configured under
+`events`:
+
+- **Stadium match:** Saturdays 18:00–22:00 on the stadium cells, 6× load with 45-minute ramps.
+- **Outage spillover:** neighbours absorb up to 70 % of an outage cell's load.
+
+Each fault and event gets one start and one end label on `ran.event.v1`
+(`schemas/event-record.schema.json`, key `fault_id`). A fault still running when the run stops
+gets `truncated: true` and the real stop time. Each PM record's `active_faults` lists the faults
+whose labels cover it, so the labels and the records can be checked against each other
+(`fault_label_mismatch`, `make verify-run`). Scenario events are context only and never appear
+in `active_faults`.
+
+The model of each fault and event (what changes, in which order, and which records are labelled)
+is in ASSUMPTIONS F1–F7 and E1–E4.
 
 ### Dead-letter table and replay
 

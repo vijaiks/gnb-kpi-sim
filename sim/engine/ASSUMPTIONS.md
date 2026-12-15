@@ -1,10 +1,22 @@
 # Statistical engine: modelling assumptions
 
-This file lists every assumption the Phase 1 simulator makes, the formula that implements it, and
-the config value that controls it. Constants live in `config/scenario-1.v2.json` under
-`engine.model`. If that block is missing, the pydantic defaults in `sim/config/models.py`
-(`ModelConfig`) apply; they use the same values. Code references point to `sim/traffic/` and
-`sim/engine/`.
+This file lists every assumption the simulator makes (Phases 1–3), the formula that implements
+it, and the config value that controls it. Constants live in `config/scenario-1.v2.json`, under
+`engine.model` for the radio model. If that block is missing, the pydantic defaults in
+`sim/config/models.py` (`ModelConfig`) apply; they use the same values. Code references point to
+`sim/traffic/`, `sim/engine/`, `sim/faults/`, `sim/events/` and `sim/labels.py`.
+
+Where to find each model:
+
+| Model | Sections |
+|---|---|
+| Traffic, radio, NRCellDU counters | Traffic (L), Radio (R), Counters C1–C23 |
+| NRCellCU, handover and mobility | Counters C24–C30 |
+| Faults and their labels | Faults F1–F7 |
+| Stadium match and outage spillover | Scenario events E1–E4 |
+| Power (PEE) and CU-UP delay | gNB objects P1–P4, U1–U3 |
+| KPI formulas in ClickHouse | gNB objects K1, KPIs in ClickHouse K2–K6 |
+| Vendor counters (`VS.*`) | Vendor counters V1–V2 |
 
 The engine is **statistical**. It models the per-minute averages that a gNB would report. It does
 not schedule individual slots or UEs.
@@ -195,7 +207,22 @@ For comparison, sd 2 dB with a 55% median gives 73% in 40–80% and 8.7% hot.
 Hot cells are mostly cells with a large negative SINR offset (−4 to −11 dB) or a high load
 multiplier (1.4–1.7). Individual minutes can reach 100% because of the noise; the cap handles them.
 
-## Not modelled in Phase 1
+## Not modelled
 
-Faults, events (stadium match, spillover), mobility and handover, delay counters, UL TB counters,
-QoS and cause sub-counters, GNBCUUPFunction and PEE records, slot-level scheduling.
+Each item below is either not modelled or modelled only in part. Where useful, the backlog
+(`docs/backlog.md`) has a follow-up.
+
+- **Scheduling:** slot-level scheduling. The engine is statistical: it produces per-minute
+  averages.
+- **Sub-counters:** the QoS, S-NSSAI, cause and MCS (`.X`) sub-counters. Only the totals under
+  the base names are reported.
+- **PDCP packet drops:** a CU-UP under a heavy transport cap keeps its delay at the limit
+  (U1), but no packets are dropped.
+- **Missing counters:**
+  - `DRB.PdcpF1Delay`: taken as 0 in `integrated_dl_delay` (K3).
+  - `DRB.RlcSduLatencyDl` (28.554 6.3.1.1): not produced.
+  - The split-gNB F1-U / Xn-U / X2-U volumes behind the split form of energy efficiency (K1).
+- **Active UEs:** they come from the traffic model only, so they don't grow when a fault slows
+  the cell (backlog: Little's law).
+- **UL power:** UL load does not change radio-unit power (P1).
+- **5G Core counters:** `pm.phase_v2_core` is disabled until asked.
