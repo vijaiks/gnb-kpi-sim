@@ -164,3 +164,23 @@ def test_handovers_are_deterministic_per_seed() -> None:
     a, b, c = run(1), run(1), run(2)
     assert all(np.array_equal(getattr(a, f), getattr(b, f)) for f in a.__dataclass_fields__)
     assert not np.array_equal(a.intra_req, c.intra_req)
+
+
+def test_rach_standard_counters_are_rounded_vendor_counts(day) -> None:
+    """RACH.Preamble*Cell (spec: integer per-second mean) = rint(VS.RACH.Preamble*CellCnt / 60)."""
+    from sim.counters.nrcell import RecordBuilder
+
+    scn, topo, d = day
+    seen = dict.fromkeys(("A", "B", "Ded"), 0)
+    for i, rop in enumerate(RecordBuilder(scn, topo, "rach").day(d.traffic, d.results)):
+        if i % 60:  # one ROP per hour is enough
+            continue
+        for rec in rop:
+            if rec["meas_obj_class"] != "NRCellDU":
+                continue
+            for g in seen:
+                cnt = rec["vendor_ext"][f"VS.RACH.Preamble{g}CellCnt"]
+                assert isinstance(cnt, int) and cnt >= 0
+                assert rec["measurements"][f"RACH.Preamble{g}Cell"] == round(cnt / 60)
+                seen[g] += cnt
+    assert all(v > 0 for v in seen.values()), seen  # the raw counts are non-zero

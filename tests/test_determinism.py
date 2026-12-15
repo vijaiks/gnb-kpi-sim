@@ -157,9 +157,20 @@ def test_new_gnb_cell_leaves_every_existing_record_identical() -> None:
         assert len(rop_b) == len(rop_a) + 2  # plus the new cell's DU and CU records
 
 
-def test_growing_a_group_only_changes_cells_whose_neighbours_change() -> None:
+@pytest.mark.parametrize(
+    ("group", "min_cu_checked"),
+    [
+        # dt-business 30 -> 31: later cells are renumbered and the proportional cross-group
+        # mapping changes, so no gNB 1001 cell keeps all its handover sources (DU check only).
+        (0, 0),
+        # dt-stadium 8 -> 9 (last group): 6 gNB 1001 cells keep their 2-hop neighbourhood.
+        (2, 6),
+    ],
+    ids=["grow-dt-business", "grow-dt-stadium"],
+)
+def test_growing_a_group_only_changes_cells_whose_neighbours_change(group, min_cu_checked) -> None:
     def grow(raw):
-        raw["gnbs"][0]["cell_groups"][0]["count"] += 1  # dt-business 30 -> 31
+        raw["gnbs"][0]["cell_groups"][group]["count"] += 1
 
     topo_a, [(_, res_a)] = simulate(scenario())
     topo_b, [(_, res_b)] = simulate(scenario(grow))
@@ -194,7 +205,8 @@ def test_growing_a_group_only_changes_cells_whose_neighbours_change() -> None:
     # No cross-gNB neighbours: every cell of the other gNBs is untouched and identical.
     others = [c.cell_id for c in topo_a.cells if c.gnb_id != 1001]
     assert set(others) <= set(unchanged)
-    # Inside gNB 1001 the later cells are renumbered and the proportional cross-group mapping of
-    # dt-business changes, so only some keep their neighbour set; their DU output must be identical
-    # too. (No gNB 1001 cell keeps all its handover sources, so none is checked for NRCellCU.)
+    # Inside gNB 1001 only some cells keep their neighbour set; their DU output must be identical.
+    # NRCellCU is checked where the full 2-hop neighbourhood (sources and their neighbours) is
+    # unchanged.
     assert any(cid.startswith("gnb1001-") for cid in du_unchanged)
+    assert sum(cid.startswith("gnb1001-") for cid in unchanged) >= min_cu_checked

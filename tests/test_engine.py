@@ -214,6 +214,8 @@ def test_invariants_catch_phase3_violations() -> None:
         ("prb_sample_mean", bad_mean, "RRU.PrbDl"),
         ("tb_err_ul", res.tb_tot_ul + 1, "UL TB"),
         ("rlc_delay", -res.rlc_delay - 1, "negative delay"),
+        ("rach_a_cnt", res.rach_a_cnt + 30, r"rint\(VS.RACH.PreambleA/BCellCnt / 60\)"),
+        ("rach_b", res.rach_b + 1, "RACH.PreambleA/BCell"),
     ]:
         with pytest.raises(InvariantError, match=msg):
             check_invariants("c", dataclasses.replace(res, **{field: value}), active)

@@ -214,7 +214,7 @@ def check_cu(cell_id: str, c: CellCu) -> list[str]:
     if (c.reestab_succ_with + c.reestab_succ_without > c.reestab_att).any():
         problems.append("RRC.ReEstabSuccWith + Without > RRC.ReEstabAtt")
     if not np.array_equal(c.rach_ded, np.rint(c.ho_in_cfra / 60.0)):
-        problems.append("RACH.PreambleDedCell != contention-free incoming HOs / 60")
+        problems.append("RACH.PreambleDedCell != rint(VS.RACH.PreambleDedCellCnt / 60)")
     if (c.ho_in_cfra > c.ho_in_intra + c.ho_in_ext).any():
         problems.append("contention-free incoming HOs > incoming HOs")
     arrays = (c.drb_rel_act, c.drb_session_s, c.reestab_att, c.pdcp_vol_dl_mbit, c.uecntx_att)

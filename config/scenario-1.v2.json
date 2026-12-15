@@ -1290,6 +1290,27 @@
         "aggregation": "sum"
       },
       {
+        "name": "VS.RACH.PreambleACellCnt",
+        "object": "NRCellDU",
+        "unit": "preambles",
+        "note": "contention-based group A RACH preambles received in the ROP; RACH.PreambleACell = rint(count / 60) (the spec's integer per-second mean, 0 at low rates); exposed so the rate can be rolled up without rounding loss",
+        "aggregation": "sum"
+      },
+      {
+        "name": "VS.RACH.PreambleBCellCnt",
+        "object": "NRCellDU",
+        "unit": "preambles",
+        "note": "contention-based group B RACH preambles received in the ROP; RACH.PreambleBCell = rint(count / 60) (the spec's integer per-second mean, 0 at low rates); exposed so the rate can be rolled up without rounding loss",
+        "aggregation": "sum"
+      },
+      {
+        "name": "VS.RACH.PreambleDedCellCnt",
+        "object": "NRCellDU",
+        "unit": "preambles",
+        "note": "dedicated (contention-free) RACH preambles received in the ROP; RACH.PreambleDedCell = rint(count / 60) (the spec's integer per-second mean, 0 at low rates); exposed so the rate can be rolled up without rounding loss",
+        "aggregation": "sum"
+      },
+      {
         "name": "VS.PdcpSduNbrDl",
         "object": "GNBCUUPFunction",
         "unit": "SDUs",

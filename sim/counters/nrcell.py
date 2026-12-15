@@ -66,6 +66,8 @@ CU_FIELDS = {
 }
 CU_COUNTERS += tuple(CU_FIELDS)
 DU_VENDOR = ("VS.SinrAvgDb", "VS.ThpVolDl", "VS.ThpTimeDl", "VS.ThpVolUl", "VS.ThpTimeUl")
+# Raw preamble counts per ROP behind the integer per-second means RACH.Preamble*Cell
+DU_VENDOR += ("VS.RACH.PreambleACellCnt", "VS.RACH.PreambleBCellCnt", "VS.RACH.PreambleDedCellCnt")
 # Every measurement and vendor extension the simulator produces today. The config lists the full
 # Phase-3 counter set with rollup rules; only these get rollup / KPI SQL (sim.tools.gen_sql).
 PRODUCED = frozenset(DU_COUNTERS + DU_DISTS + CU_COUNTERS + DU_VENDOR)
@@ -244,5 +246,8 @@ class RecordBuilder:
             "VS.ThpTimeDl": np.round(r.thp_time_dl_ms, 1).tolist(),
             "VS.ThpVolUl": np.round(r.thp_vol_ul_kbit, 1).tolist(),
             "VS.ThpTimeUl": np.round(r.thp_time_ul_ms, 1).tolist(),
+            "VS.RACH.PreambleACellCnt": r.rach_a_cnt.tolist(),
+            "VS.RACH.PreambleBCellCnt": r.rach_b_cnt.tolist(),
+            "VS.RACH.PreambleDedCellCnt": r.cu.ho_in_cfra.tolist(),
         }
         return {"du": du, "cu": cu, "vendor": vendor}

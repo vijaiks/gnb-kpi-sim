@@ -81,7 +81,7 @@ not schedule individual slots or UEs.
 | C27 | Outage start (deterministic): in the first outage minute the cell releases all DRBs active in the minute before (`DRB.RelActNbr` += rint(active × DRBs per context)), and rint(0.6 × connected UEs) re-establishment attempts land on its neighbours that are neither in outage nor sleeping, split equally (remainder to the first neighbours in list order). No other abnormal releases are counted during the outage (no traffic). | `outage_bursts` | `reestab_outage_share` |
 | C28 | Handovers: per source cell and minute, attempts ~ Poisson(connected UEs × rate / 60), rate by persona mobility (low 0.5, medium 2, high 6 per connected UE-hour); Binomial(attempts, 0.1) are inter-gNB (to cells outside the scenario), the rest go to a neighbour chosen with equal probability among neighbours not in outage. With no eligible neighbour the UE stays (no attempt). Failure probability = base + load term of the target (0 below 80 % DL PRB, linear to 0.1 at 100 %) + low-SINR extra × w(source); a handover to a **sleeping** target always fails. Counters are on the source: `MM.HoExeIntraReq/Succ`, `MM.HoExeInterReq/Succ`. Per minute, Σ outgoing intra-gNB attempts = Σ incoming over all cells (checked). | `sim/engine/cu.py::handovers` | `ho_rate_per_conn_hour`, `ho_inter_gnb_share`, `ho_fail_*` |
 | C29 | Inter-gNB handovers into the scenario come from outside at the same rate as they leave: incoming external ~ Poisson(λ × inter share) per cell. Contention-free random access is used by Binomial(incoming intra + external, 0.8) handovers. | `handovers` | `ho_cfra_share` |
-| C30 | `RACH.PreambleDedCell` is the per-second mean over the ROP of dedicated (contention-free) preambles = rint(CFRA incoming handovers / 60), an integer as the spec defines it. At scenario-1 rates this is 0 in almost every minute (see the step 5 report). PDCP SDU volume (`DRB.PdcpSduVolumeDL/UL`, NRCellCU) = rint(served kbit / 1000) Mbit. | `cell_cu` | — |
+| C30 | RACH preambles: the standard counters `RACH.PreambleACell/BCell/DedCell` keep the spec's integer per-second mean over the ROP, = rint(count / 60), so they are 0 whenever fewer than 30 preambles arrive in a minute (DedCell in every minute of scenario 1). The raw counts per ROP are vendor counters `VS.RACH.PreambleACellCnt/BCellCnt/DedCellCnt` (rollup: sum), so rates roll up without rounding loss. Every record: standard = rint(VS count / 60). Counts: A + B = rint(RRC attempts × 1.1), B = rint(that × 0.1); Ded = contention-free incoming handovers. PDCP SDU volume (`DRB.PdcpSduVolumeDL/UL`, NRCellCU) = rint(served kbit / 1000) Mbit. | `simulate_cell`, `cell_cu` | `rach_preambles_per_attempt`, `rach_group_b_share`, `pm.vendor_ext` |
 
 ## Faults (Phase 3)
 
@@ -107,6 +107,7 @@ not schedule individual slots or UEs.
 | # | Assumption | Formula / rule | Config |
 |---|---|---|---|
 | V1 | `VS.PdcpSduNbrDl` is a vendor counter used only as the weight of the `DRB.PdcpSduDelayDl` rollup (SDU-weighted mean); it is not a 3GPP measurement. | `weighted_avg` | `pm.vendor_ext` |
+| V2 | `VS.RACH.PreambleACellCnt`, `VS.RACH.PreambleBCellCnt`, `VS.RACH.PreambleDedCellCnt` (NRCellDU) are vendor raw preamble counts per ROP behind the integer per-second means of TS 28.552 5.1.1.20.1 (C30). | sum | `pm.vendor_ext` |
 
 ## Calibration
 

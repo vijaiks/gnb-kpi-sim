@@ -227,8 +227,13 @@ def check_invariants(cell_id: str, r: CellMinutes, active_ues: np.ndarray) -> No
         problems.append("DRB.MaxActiveUe < DRB.MeanActiveUe")
     if (r.rlc_delay < 0).any() or (r.air_if_delay < 0).any():
         problems.append("negative delay")
-    if (r.rach_a < 0).any() or (r.rach_b < 0).any():
+    if (r.rach_a_cnt < 0).any() or (r.rach_b_cnt < 0).any():
         problems.append("negative RACH preambles")
+    if not (
+        np.array_equal(r.rach_a, np.rint(r.rach_a_cnt / 60.0))
+        and np.array_equal(r.rach_b, np.rint(r.rach_b_cnt / 60.0))
+    ):
+        problems.append("RACH.PreambleA/BCell != rint(VS.RACH.PreambleA/BCellCnt / 60)")
     if not np.isin(r.cell_avail_pct, (0.0, 100.0)).all():
         problems.append("CellAvailNRCellDU not 0 or 100")
     if (r.util_dl[r.outage] != 0).any() or (r.util_ul[r.outage] != 0).any():

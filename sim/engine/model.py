@@ -100,8 +100,10 @@ class CellMinutes:
     prb_sample_mean: np.ndarray  # mean of the samples (= util_dl exactly), NaN in outage
     rlc_delay: np.ndarray  # DRB.RlcSduDelayDl, 0.1 ms
     air_if_delay: np.ndarray  # DRB.AirIfDelayDl, 0.1 ms
-    rach_a: np.ndarray  # int, preambles/s (mean over the ROP)
+    rach_a: np.ndarray  # int, preambles/s (mean over the ROP) = rint(rach_a_cnt / 60)
     rach_b: np.ndarray  # int
+    rach_a_cnt: np.ndarray  # int, group A preambles in the ROP (VS.RACH.PreambleACellCnt)
+    rach_b_cnt: np.ndarray  # int, group B preambles in the ROP
     cu: CellCu | None = None  # NRCellCU counters and handovers (sim/engine/cu.py, cross-cell)
 
 
@@ -295,7 +297,9 @@ def simulate_cell(
     slot_ms = 15.0 / r.scs_khz
     rlc = np.where(out, 0.0, 10.0 * queue_delay(m.rlc_delay_base_ms, util_dl, m.queue_rho_max))
     air = np.where(out, 0.0, 10.0 * slot_ms * (m.air_if_delay_slots + bler * m.harq_rtt_slots))
-    preambles_per_s = att * m.rach_preambles_per_attempt / 60.0
+    preambles = np.rint(att * m.rach_preambles_per_attempt).astype(np.int64)
+    rach_b_cnt = np.rint(preambles * m.rach_group_b_share).astype(np.int64)
+    rach_a_cnt = preambles - rach_b_cnt
 
     return CellMinutes(
         active_ues=active_ues,
@@ -330,6 +334,8 @@ def simulate_cell(
         prb_sample_mean=np.where(out, np.nan, sample_mean),
         rlc_delay=rlc,
         air_if_delay=air,
-        rach_a=np.rint(preambles_per_s * (1.0 - m.rach_group_b_share)).astype(np.int64),
-        rach_b=np.rint(preambles_per_s * m.rach_group_b_share).astype(np.int64),
+        rach_a=np.rint(rach_a_cnt / 60.0).astype(np.int64),
+        rach_b=np.rint(rach_b_cnt / 60.0).astype(np.int64),
+        rach_a_cnt=rach_a_cnt,
+        rach_b_cnt=rach_b_cnt,
     )
