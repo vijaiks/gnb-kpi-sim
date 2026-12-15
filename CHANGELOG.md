@@ -67,7 +67,7 @@ Data from runs made before 0.1.0 is not supported: regenerate it from the seed a
 
 ### Added
 
-- **Phase 3: faults, scenario events and the remaining NR cell counters** (in progress).
+- **Phase 3: faults, scenario events and the remaining NR cell counters.**
   - Fault injector (random and scheduled faults) and scenario events (stadium match, outage
     spillover); fault effects on traffic and on the radio engine.
   - NRCellDU: MCS, PRB and CQI distributions, UL TB counters, active UE max, RLC and air-interface
