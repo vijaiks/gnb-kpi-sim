@@ -11,9 +11,8 @@ import json
 
 from sim.config import parse_scenario
 from sim.counters import RecordBuilder
-from sim.engine import Engine
+from sim.pipeline import DayPipeline
 from sim.topology import build_topology
-from sim.traffic import TrafficGenerator
 
 from .conftest import REPO_ROOT
 
@@ -32,13 +31,13 @@ DAYS = 6  # Monday .. first stadium Saturday
 
 def day_hashes(scn, days: int) -> list[str]:
     topo = build_topology(scn)
-    tg, eng = TrafficGenerator(scn, topo), Engine(scn, topo)
+    pipeline = DayPipeline(scn, topo)
     rb = RecordBuilder(scn, topo, "p2")
     out = []
     for _ in range(days):
-        t = tg.day(len(out))
+        d = pipeline.day(len(out))
         h = hashlib.sha256()
-        for rop in rb.day(t, eng.day(t)):
+        for rop in rb.day(d.traffic, d.results):
             for r in rop:
                 vals = {**r["measurements"], **r.get("vendor_ext", {})}
                 vals = {k: v for k, v in vals.items() if k in PHASE2_NAMES}

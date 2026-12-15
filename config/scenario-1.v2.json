@@ -445,6 +445,7 @@
     {
       "event_id": "stadium-match",
       "type": "crowd",
+      "kind": "stadium_match",
       "target": {
         "group_id": "dt-stadium"
       },

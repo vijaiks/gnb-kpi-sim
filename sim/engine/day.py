@@ -5,7 +5,13 @@ from __future__ import annotations
 import numpy as np
 
 from sim.config.models import Scenario
-from sim.engine.model import CellMinutes, CellRadio, nominal_utilisation, simulate_cell
+from sim.engine.model import (
+    CellMinutes,
+    CellRadio,
+    link_capacity_mbps,
+    nominal_utilisation,
+    simulate_cell,
+)
 from sim.rng import Purpose, cell_stream
 from sim.topology.build import Topology
 from sim.topology.variation import CellVariation, cell_variations
@@ -35,6 +41,22 @@ class Engine:
         ]
         index = topo.by_id()
         self._nbrs = [[index[n].pos for n in c.neighbours] for c in topo.cells]
+
+    def nominal_capacity_dl(
+        self, pos: int, sinr_drop_db: np.ndarray, capacity_cap: np.ndarray
+    ) -> np.ndarray:
+        """Interference-free DL capacity (Mbit/s) per minute with fault SINR drop and cap."""
+        r, m = self._radios[pos], self._scn.engine.model
+        cap, _ = link_capacity_mbps(r.sinr_mean_db - sinr_drop_db, r, m, uplink=False)
+        return cap * capacity_cap
+
+    @property
+    def neighbours(self) -> list[list[int]]:
+        return self._nbrs
+
+    @property
+    def idle_floors(self) -> list[float]:
+        return [r.idle_prb_floor for r in self._radios]
 
     def day(self, t: TrafficDay) -> list[CellMinutes]:
         m = self._scn.engine.model

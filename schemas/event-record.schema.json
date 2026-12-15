@@ -75,10 +75,9 @@
               "description": "events[].event_id of the config"
             },
             "kind": {
-              "enum": [
-                "crowd",
-                "spillover"
-              ]
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9_]*$",
+              "description": "events[].kind of a crowd event (e.g. stadium_match), or spillover"
             },
             "parent_fault_id": {
               "type": [

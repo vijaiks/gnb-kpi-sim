@@ -607,6 +607,9 @@ class CrowdEvent(Strict):
 
     event_id: str = Field(pattern=r"^[a-z0-9][a-z0-9-]*$")
     type: Literal["crowd"]
+    kind: str = Field(
+        "crowd", pattern=r"^[a-z][a-z0-9_]*$", description="Label kind on ran.event.v1"
+    )
     description: str = ""
     target: EventTarget
     recurrence: Recurrence

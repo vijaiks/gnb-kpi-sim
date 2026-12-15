@@ -65,6 +65,31 @@ not schedule individual slots or UEs.
 | C11 | `VS.SinrAvgDb` (vendor extension): mean DL SINR after interference. | `μ_eff` | `pm.vendor_ext` |
 | C12 | Random draws per cell per day follow a fixed order: attempts, successes, TB errors, residual errors, CQI. Days are processed in order, so a run's output depends only on the seed and the config. | `sim/engine/model.py::simulate_cell` | `run.seed` |
 
+## Faults (Phase 3)
+
+| # | Assumption | Formula / rule | Config |
+|---|---|---|---|
+| F1 | Random faults are drawn per target and run day from their own stream `SeedSequence(seed, spawn_key=(gnb_id, index, FAULTS, day))` (gNB-level targets use index 0). Per cell and fault type: count ~ Poisson(rate), then start minute ~ U{0..1439}, duration ~ U{lo..hi}, parameters ~ U(lo, hi) (rounded to 0.01). A day's draws never depend on other days or on the run length, so realtime and backfill runs produce the same faults. | `sim/faults/schedule.py` | `faults.random.*`, `run.seed` |
+| F2 | Scheduled faults are placed as configured. A start without an offset is local time in `run.timezone`; times in a DST gap or overlap are rejected at config load. | `local_to_utc_strict` | `faults.scheduled[]` |
+| F3 | One fault per cell at a time. Processing order: carry-over from earlier days, scheduled faults starting this day, gNB-level random faults (gNB order, then start), cell random faults (cell index, then start). A random candidate that overlaps an accepted fault, or any scheduled fault of the run, on a shared cell is **dropped whole, never cut short**, so every label carries the span the engine applied. Scheduled faults always win, also over random faults drawn on earlier days. | `FaultSchedule._generate` | — |
+| F4 | `active_faults` and the label's `target_dns` list direct targets only: a cell fault lists the cell's NRCellDU and NRCellCU records; `transport_bottleneck` lists the gNB's GNBCUUPFunction record and the DU and CU records of all its cells. PEE records never list faults, and CU-UP records list only transport faults; consumers relate cell faults to gNB records through `gnb_id`. | `sim/faults/model.py::target_dns` | — |
+| F5 | Fault effects per minute: `cell_outage` and `sleeping_cell` remove the cell's traffic (active UEs, offered DL/UL); `interference_spike` lowers SINR by its drop; `gradual_degradation` lowers SINR by min(drift × (t − start + 1)/1440, max) dB and recovers at the end; `transport_bottleneck` caps the capacity of every cell of the gNB at `capacity_cap_pct`. | `sim/faults/apply.py` | `faults.random.*.sinr_drop_db`, `sinr_drift_db_per_day`, `sinr_drift_max_db` (9 dB), `capacity_cap_pct` |
+
+## Scenario events (Phase 3)
+
+| # | Assumption | Formula / rule | Config |
+|---|---|---|---|
+| E1 | Crowd event (stadium match): every matching weekday, [start, end) local time; active UEs and offered DL/UL of the target group × m(t), ramped linearly at both ends, so m > 1 in every minute of the occurrence. RRC-connected UEs follow active UEs. | `m = 1 + (M − 1) × min(1, (t − start + 1)/ramp, (end − t)/ramp)` | `events[type=crowd].load_multiplier` (6), `ramp_minutes` (45), `recurrence` |
+| E2 | Order when events and faults overlap: the event multiplier first (what users demand), then the fault effect (what the network serves). An outage on a stadium cell during a match spills the match load. | `sim/pipeline.py` | — |
+| E3 | Spillover of an outage: each eligible neighbour (not in outage, not sleeping) is asked for an equal part of `absorb_share` × the outage cell's offered DL and takes at most its headroom = max(0, C_nom × (1 − idle_prb_floor) − own offered DL), where C_nom is the interference-free DL capacity with the neighbour's own fault SINR drop and transport cap (as R2). The rest is lost. Active UEs and UL move in the same proportion as DL. Outages are processed in (start, id) order and share a neighbour's headroom. Per outage minute: served (0) + absorbed + lost = offered. A sleeping cell's traffic is lost, not spilled. | `sim/faults/traffic.py` | `events[type=spillover].absorb_share` (0.7) |
+| E4 | Labels on `ran.event.v1` (type `scenario_event`): one start and one end label per crowd occurrence (`ev-<event_id>-<local date>`, kind from `events[].kind`, target = DU and CU DNs of the group's cells) and per outage spillover (`ev-spill-<fault_id>`, kind `spillover`, `parent_fault_id`, target = the outage cell's neighbours, same span as the outage). Scenario events are context and never appear in `active_faults`. | `sim/events/scenario.py` | `events[]` |
+
+## Vendor counters (Phase 3)
+
+| # | Assumption | Formula / rule | Config |
+|---|---|---|---|
+| V1 | `VS.PdcpSduNbrDl` is a vendor counter used only as the weight of the `DRB.PdcpSduDelayDl` rollup (SDU-weighted mean); it is not a 3GPP measurement. | `weighted_avg` | `pm.vendor_ext` |
+
 ## Calibration
 
 Target (schema 2.1): a spread of loads, not every cell at the same level. At the weekday busy

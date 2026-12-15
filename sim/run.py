@@ -32,7 +32,7 @@ from pathlib import Path
 from sim.config import ConfigError, config_hash, parse_scenario, read_config
 from sim.config.models import Scenario
 from sim.counters import RecordBuilder
-from sim.engine import Engine, InvariantError
+from sim.engine import InvariantError
 from sim.output import (
     ClickHouseWriter,
     NullWriter,
@@ -46,8 +46,8 @@ from sim.output.kafka import DeliveryError, KafkaWriter
 from sim.output.redis_latest import LatestCache, redis_client
 from sim.output.topology import topology_records
 from sim.pacing import Mode, Pacer, parse_speed, speed_label
+from sim.pipeline import DayPipeline
 from sim.topology import build_topology, cell_variations
-from sim.traffic import TrafficGenerator
 
 log = logging.getLogger("sim")
 
@@ -127,8 +127,7 @@ def run_simulation(
         start = None
     topo = build_topology(scn)
     variations = cell_variations(scn, topo)
-    traffic = TrafficGenerator(scn, topo, variations, start_utc=start)
-    engine = Engine(scn, topo, variations)
+    pipeline = DayPipeline(scn, topo, variations, start_utc=start)
     builder = RecordBuilder(scn, topo, req.run_id)
 
     info = RunInfo(
@@ -140,7 +139,7 @@ def run_simulation(
         scenario_id=scn.scenario_id,
         mode=req.mode,
         speed=speed_label(pacer.speed),
-        start_utc=traffic.start_utc,
+        start_utc=pipeline.start_utc,
         days=req.days or 0,
     ).at()
     topo_recs = topology_records(scn, topo, req.run_id, cfg_hash, info.event()["event_time"])
@@ -152,8 +151,8 @@ def run_simulation(
     try:
         day = 0
         while req.days is None or day < req.days:
-            t_day = traffic.day(day)
-            res = engine.day(t_day)
+            sim_day = pipeline.day(day)
+            t_day, res = sim_day.traffic, sim_day.results
             for i, rop in enumerate(builder.day(t_day, res)):
                 if stop is not None and stop.is_set():
                     status = "stopped"
