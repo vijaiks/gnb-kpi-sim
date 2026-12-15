@@ -1,0 +1,1201 @@
+{
+  "uid": "gnb-faults-kpis",
+  "title": "Faults over KPIs",
+  "description": "TS 28.554 KPIs of one cell and its gNB with the fault labels of the run shaded (one colour per fault type). Pick Run -> gNB -> Cell; the 'Run span' link sets the time range to the whole run.",
+  "tags": [
+    "gnb-kpi-sim",
+    "faults",
+    "kpi"
+  ],
+  "timezone": "utc",
+  "editable": false,
+  "graphTooltip": 1,
+  "schemaVersion": 39,
+  "version": 1,
+  "time": {
+    "from": "2026-01-05T08:00:00.000Z",
+    "to": "2026-01-07T08:00:00.000Z"
+  },
+  "refresh": "",
+  "links": [
+    {
+      "title": "Run span",
+      "type": "link",
+      "icon": "dashboard",
+      "tooltip": "Set the time range to the selected run (start to last ROP)",
+      "url": "/d/gnb-faults-kpis/faults-over-kpis?${run:queryparam}&${gnb:queryparam}&${cell:queryparam}&${res:queryparam}&${scope:queryparam}&from=${run_from_ms}&to=${run_to_ms}",
+      "targetBlank": false,
+      "keepTime": false,
+      "includeVars": false
+    }
+  ],
+  "annotations": {
+    "list": [
+      {
+        "builtIn": 1,
+        "datasource": {
+          "type": "grafana",
+          "uid": "-- Grafana --"
+        },
+        "enable": true,
+        "hide": true,
+        "iconColor": "rgba(0, 211, 255, 1)",
+        "name": "Annotations & Alerts",
+        "type": "dashboard"
+      },
+      {
+        "name": "Cell outage",
+        "datasource": {
+          "type": "grafana-clickhouse-datasource",
+          "uid": "clickhouse"
+        },
+        "enable": true,
+        "iconColor": "red",
+        "target": {
+          "refId": "Anno",
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "clickhouse"
+          },
+          "editorType": "sql",
+          "format": 1,
+          "queryType": "table",
+          "rawSql": "SELECT start_time AS time, coalesce(end_time, planned_end) AS timeEnd,\n    concat(fault_id, ': ', type, ' (', source, ')', if(truncated = 1, ', truncated at the stop', ''), if(label_status != 'ok', concat(', labels ', label_status), ''),\n        ', gNB ', toString(gnb_id), ', ', toString(length(target_dns)), ' DNs') AS text,\n    [type, label_status] AS tags\nFROM default.fault_periods(run_id = '${run}', from = $__fromTime, to = $__toTime)\nWHERE type = 'cell_outage'\n  AND (('${scope}' = 'gnb' AND gnb_id = ${gnb}) OR hasAny(target_dns, (SELECT groupArray(meas_obj_ldn) FROM default.pm_1m WHERE run_id = '${run}' AND cell_id = '${cell}' AND meas_obj_class IN ('NRCellDU', 'NRCellCU') AND begin_time = (SELECT start_utc FROM default.sim_runs FINAL WHERE run_id = '${run}'))))"
+        }
+      },
+      {
+        "name": "Sleeping cell",
+        "datasource": {
+          "type": "grafana-clickhouse-datasource",
+          "uid": "clickhouse"
+        },
+        "enable": true,
+        "iconColor": "purple",
+        "target": {
+          "refId": "Anno",
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "clickhouse"
+          },
+          "editorType": "sql",
+          "format": 1,
+          "queryType": "table",
+          "rawSql": "SELECT start_time AS time, coalesce(end_time, planned_end) AS timeEnd,\n    concat(fault_id, ': ', type, ' (', source, ')', if(truncated = 1, ', truncated at the stop', ''), if(label_status != 'ok', concat(', labels ', label_status), ''),\n        ', gNB ', toString(gnb_id), ', ', toString(length(target_dns)), ' DNs') AS text,\n    [type, label_status] AS tags\nFROM default.fault_periods(run_id = '${run}', from = $__fromTime, to = $__toTime)\nWHERE type = 'sleeping_cell'\n  AND (('${scope}' = 'gnb' AND gnb_id = ${gnb}) OR hasAny(target_dns, (SELECT groupArray(meas_obj_ldn) FROM default.pm_1m WHERE run_id = '${run}' AND cell_id = '${cell}' AND meas_obj_class IN ('NRCellDU', 'NRCellCU') AND begin_time = (SELECT start_utc FROM default.sim_runs FINAL WHERE run_id = '${run}'))))"
+        }
+      },
+      {
+        "name": "Interference spike",
+        "datasource": {
+          "type": "grafana-clickhouse-datasource",
+          "uid": "clickhouse"
+        },
+        "enable": true,
+        "iconColor": "orange",
+        "target": {
+          "refId": "Anno",
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "clickhouse"
+          },
+          "editorType": "sql",
+          "format": 1,
+          "queryType": "table",
+          "rawSql": "SELECT start_time AS time, coalesce(end_time, planned_end) AS timeEnd,\n    concat(fault_id, ': ', type, ' (', source, ')', if(truncated = 1, ', truncated at the stop', ''), if(label_status != 'ok', concat(', labels ', label_status), ''),\n        ', gNB ', toString(gnb_id), ', ', toString(length(target_dns)), ' DNs') AS text,\n    [type, label_status] AS tags\nFROM default.fault_periods(run_id = '${run}', from = $__fromTime, to = $__toTime)\nWHERE type = 'interference_spike'\n  AND (('${scope}' = 'gnb' AND gnb_id = ${gnb}) OR hasAny(target_dns, (SELECT groupArray(meas_obj_ldn) FROM default.pm_1m WHERE run_id = '${run}' AND cell_id = '${cell}' AND meas_obj_class IN ('NRCellDU', 'NRCellCU') AND begin_time = (SELECT start_utc FROM default.sim_runs FINAL WHERE run_id = '${run}'))))"
+        }
+      },
+      {
+        "name": "Transport bottleneck",
+        "datasource": {
+          "type": "grafana-clickhouse-datasource",
+          "uid": "clickhouse"
+        },
+        "enable": true,
+        "iconColor": "blue",
+        "target": {
+          "refId": "Anno",
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "clickhouse"
+          },
+          "editorType": "sql",
+          "format": 1,
+          "queryType": "table",
+          "rawSql": "SELECT start_time AS time, coalesce(end_time, planned_end) AS timeEnd,\n    concat(fault_id, ': ', type, ' (', source, ')', if(truncated = 1, ', truncated at the stop', ''), if(label_status != 'ok', concat(', labels ', label_status), ''),\n        ', gNB ', toString(gnb_id), ', ', toString(length(target_dns)), ' DNs') AS text,\n    [type, label_status] AS tags\nFROM default.fault_periods(run_id = '${run}', from = $__fromTime, to = $__toTime)\nWHERE type = 'transport_bottleneck'\n  AND (('${scope}' = 'gnb' AND gnb_id = ${gnb}) OR hasAny(target_dns, (SELECT groupArray(meas_obj_ldn) FROM default.pm_1m WHERE run_id = '${run}' AND cell_id = '${cell}' AND meas_obj_class IN ('NRCellDU', 'NRCellCU') AND begin_time = (SELECT start_utc FROM default.sim_runs FINAL WHERE run_id = '${run}'))))"
+        }
+      },
+      {
+        "name": "Gradual degradation",
+        "datasource": {
+          "type": "grafana-clickhouse-datasource",
+          "uid": "clickhouse"
+        },
+        "enable": true,
+        "iconColor": "yellow",
+        "target": {
+          "refId": "Anno",
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "clickhouse"
+          },
+          "editorType": "sql",
+          "format": 1,
+          "queryType": "table",
+          "rawSql": "SELECT start_time AS time, coalesce(end_time, planned_end) AS timeEnd,\n    concat(fault_id, ': ', type, ' (', source, ')', if(truncated = 1, ', truncated at the stop', ''), if(label_status != 'ok', concat(', labels ', label_status), ''),\n        ', gNB ', toString(gnb_id), ', ', toString(length(target_dns)), ' DNs') AS text,\n    [type, label_status] AS tags\nFROM default.fault_periods(run_id = '${run}', from = $__fromTime, to = $__toTime)\nWHERE type = 'gradual_degradation'\n  AND (('${scope}' = 'gnb' AND gnb_id = ${gnb}) OR hasAny(target_dns, (SELECT groupArray(meas_obj_ldn) FROM default.pm_1m WHERE run_id = '${run}' AND cell_id = '${cell}' AND meas_obj_class IN ('NRCellDU', 'NRCellCU') AND begin_time = (SELECT start_utc FROM default.sim_runs FINAL WHERE run_id = '${run}'))))"
+        }
+      },
+      {
+        "name": "Scenario event (context)",
+        "datasource": {
+          "type": "grafana-clickhouse-datasource",
+          "uid": "clickhouse"
+        },
+        "enable": true,
+        "iconColor": "green",
+        "target": {
+          "refId": "Anno",
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "clickhouse"
+          },
+          "editorType": "sql",
+          "format": 1,
+          "queryType": "table",
+          "rawSql": "SELECT start_time AS time, coalesce(end_time, planned_end) AS timeEnd,\n    concat(fault_id, ': ', type, ' (', source, ')', if(truncated = 1, ', truncated at the stop', ''), if(label_status != 'ok', concat(', labels ', label_status), ''),\n        ', gNB ', toString(gnb_id), ', ', toString(length(target_dns)), ' DNs') AS text,\n    [type, label_status] AS tags\nFROM default.fault_periods(run_id = '${run}', from = $__fromTime, to = $__toTime)\nWHERE type = 'scenario_event'\n  AND (('${scope}' = 'gnb' AND gnb_id = ${gnb}) OR hasAny(target_dns, (SELECT groupArray(meas_obj_ldn) FROM default.pm_1m WHERE run_id = '${run}' AND cell_id = '${cell}' AND meas_obj_class IN ('NRCellDU', 'NRCellCU') AND begin_time = (SELECT start_utc FROM default.sim_runs FINAL WHERE run_id = '${run}'))))"
+        }
+      }
+    ]
+  },
+  "templating": {
+    "list": [
+      {
+        "name": "run",
+        "label": "Run",
+        "type": "query",
+        "datasource": {
+          "type": "grafana-clickhouse-datasource",
+          "uid": "clickhouse"
+        },
+        "definition": "SELECT run_id FROM default.sim_runs FINAL ORDER BY start_utc DESC, run_id",
+        "query": {
+          "editorType": "sql",
+          "format": 1,
+          "queryType": "table",
+          "rawSql": "SELECT run_id FROM default.sim_runs FINAL ORDER BY start_utc DESC, run_id"
+        },
+        "refresh": 1,
+        "sort": 0,
+        "hide": 0,
+        "multi": false,
+        "includeAll": false
+      },
+      {
+        "name": "gnb",
+        "label": "gNB",
+        "type": "query",
+        "datasource": {
+          "type": "grafana-clickhouse-datasource",
+          "uid": "clickhouse"
+        },
+        "definition": "SELECT DISTINCT gnb_id FROM default.pm_1m WHERE run_id = '${run}' AND meas_obj_class = 'PEE' AND begin_time = (SELECT start_utc FROM default.sim_runs FINAL WHERE run_id = '${run}') ORDER BY gnb_id",
+        "query": {
+          "editorType": "sql",
+          "format": 1,
+          "queryType": "table",
+          "rawSql": "SELECT DISTINCT gnb_id FROM default.pm_1m WHERE run_id = '${run}' AND meas_obj_class = 'PEE' AND begin_time = (SELECT start_utc FROM default.sim_runs FINAL WHERE run_id = '${run}') ORDER BY gnb_id"
+        },
+        "refresh": 1,
+        "sort": 0,
+        "hide": 0,
+        "multi": false,
+        "includeAll": false
+      },
+      {
+        "name": "cell",
+        "label": "Cell",
+        "type": "query",
+        "datasource": {
+          "type": "grafana-clickhouse-datasource",
+          "uid": "clickhouse"
+        },
+        "definition": "SELECT DISTINCT cell_id FROM default.pm_1m WHERE run_id = '${run}' AND meas_obj_class = 'NRCellDU' AND gnb_id = ${gnb} AND begin_time = (SELECT start_utc FROM default.sim_runs FINAL WHERE run_id = '${run}') ORDER BY cell_id",
+        "query": {
+          "editorType": "sql",
+          "format": 1,
+          "queryType": "table",
+          "rawSql": "SELECT DISTINCT cell_id FROM default.pm_1m WHERE run_id = '${run}' AND meas_obj_class = 'NRCellDU' AND gnb_id = ${gnb} AND begin_time = (SELECT start_utc FROM default.sim_runs FINAL WHERE run_id = '${run}') ORDER BY cell_id"
+        },
+        "refresh": 1,
+        "sort": 0,
+        "hide": 0,
+        "multi": false,
+        "includeAll": false
+      },
+      {
+        "name": "res",
+        "label": "Rollup",
+        "type": "custom",
+        "query": "15m,1h",
+        "options": [
+          {
+            "text": "15m",
+            "value": "15m",
+            "selected": true
+          },
+          {
+            "text": "1h",
+            "value": "1h",
+            "selected": false
+          }
+        ],
+        "current": {
+          "text": "15m",
+          "value": "15m"
+        }
+      },
+      {
+        "name": "scope",
+        "label": "Fault shading",
+        "type": "custom",
+        "query": "cell,gnb",
+        "options": [
+          {
+            "text": "faults on the cell",
+            "value": "cell",
+            "selected": true
+          },
+          {
+            "text": "all faults of the gNB",
+            "value": "gnb",
+            "selected": false
+          }
+        ],
+        "current": {
+          "text": "faults on the cell",
+          "value": "cell"
+        }
+      },
+      {
+        "name": "run_from_ms",
+        "label": "run start (ms)",
+        "type": "query",
+        "datasource": {
+          "type": "grafana-clickhouse-datasource",
+          "uid": "clickhouse"
+        },
+        "definition": "SELECT toUnixTimestamp64Milli(start_utc) FROM default.sim_runs FINAL WHERE run_id = '${run}'",
+        "query": {
+          "editorType": "sql",
+          "format": 1,
+          "queryType": "table",
+          "rawSql": "SELECT toUnixTimestamp64Milli(start_utc) FROM default.sim_runs FINAL WHERE run_id = '${run}'"
+        },
+        "refresh": 1,
+        "sort": 0,
+        "hide": 2,
+        "multi": false,
+        "includeAll": false
+      },
+      {
+        "name": "run_to_ms",
+        "label": "run end (ms)",
+        "type": "query",
+        "datasource": {
+          "type": "grafana-clickhouse-datasource",
+          "uid": "clickhouse"
+        },
+        "definition": "SELECT toUnixTimestamp64Milli(start_utc) + rops * 1000 * (SELECT granularity_sec FROM default.pm_1m WHERE run_id = '${run}' LIMIT 1) FROM default.sim_runs FINAL WHERE run_id = '${run}'",
+        "query": {
+          "editorType": "sql",
+          "format": 1,
+          "queryType": "table",
+          "rawSql": "SELECT toUnixTimestamp64Milli(start_utc) + rops * 1000 * (SELECT granularity_sec FROM default.pm_1m WHERE run_id = '${run}' LIMIT 1) FROM default.sim_runs FINAL WHERE run_id = '${run}'"
+        },
+        "refresh": 1,
+        "sort": 0,
+        "hide": 2,
+        "multi": false,
+        "includeAll": false
+      }
+    ]
+  },
+  "panels": [
+    {
+      "id": 100,
+      "type": "row",
+      "title": "Cell ${cell}",
+      "collapsed": false,
+      "gridPos": {
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 0
+      },
+      "panels": []
+    },
+    {
+      "id": 1,
+      "type": "timeseries",
+      "title": "DL PRB utilisation (dl_prb_util)",
+      "description": "RRU.PrbDl, weighted by PRBs available (outage minutes drop out). Shaded: faults.",
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 1
+      },
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "clickhouse"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "clickhouse"
+          },
+          "editorType": "sql",
+          "format": 0,
+          "queryType": "timeseries",
+          "rawSql": "SELECT bucket_start AS time, dl_prb_util AS \"DL PRB %\", ul_prb_util AS \"UL PRB %\"\nFROM default.kpi_${res}(run_id = '${run}', from = toStartOfInterval($__fromTime, toIntervalMinute(if('${res}' = '1h', 60, 15))), to = toStartOfInterval($__toTime - INTERVAL 1 SECOND, toIntervalMinute(if('${res}' = '1h', 60, 15))) + toIntervalMinute(if('${res}' = '1h', 60, 15)))\nWHERE cell_id = '${cell}'\nORDER BY time"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percent",
+          "custom": {
+            "lineWidth": 1,
+            "fillOpacity": 0,
+            "spanNulls": false
+          },
+          "decimals": 1,
+          "min": 0,
+          "max": 100
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "none"
+        }
+      }
+    },
+    {
+      "id": 2,
+      "type": "timeseries",
+      "title": "DL UE throughput (dl_ue_thp, 28.554 6.3.6.3.1)",
+      "description": "VS.ThpVolDl / VS.ThpTimeDl x 1000 over the bucket.",
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 1
+      },
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "clickhouse"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "clickhouse"
+          },
+          "editorType": "sql",
+          "format": 0,
+          "queryType": "timeseries",
+          "rawSql": "SELECT bucket_start AS time, dl_ue_thp AS \"DL UE thp\", ul_ue_thp AS \"UL UE thp\"\nFROM default.kpi_${res}(run_id = '${run}', from = toStartOfInterval($__fromTime, toIntervalMinute(if('${res}' = '1h', 60, 15))), to = toStartOfInterval($__toTime - INTERVAL 1 SECOND, toIntervalMinute(if('${res}' = '1h', 60, 15))) + toIntervalMinute(if('${res}' = '1h', 60, 15)))\nWHERE cell_id = '${cell}'\nORDER BY time"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "Kbits",
+          "custom": {
+            "lineWidth": 1,
+            "fillOpacity": 0,
+            "spanNulls": false
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "none"
+        }
+      }
+    },
+    {
+      "id": 3,
+      "type": "timeseries",
+      "title": "DL delay in gNB-DU (dl_delay_du, 28.554 6.3.1.3.1)",
+      "description": "DRB.RlcSduDelayDl + DRB.AirIfDelayDl, TB-weighted over the bucket, in ms (counter unit 0.1 ms / 10). NULL (gap) when the cell has no TBs: outage.",
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 9
+      },
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "clickhouse"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "clickhouse"
+          },
+          "editorType": "sql",
+          "format": 0,
+          "queryType": "timeseries",
+          "rawSql": "SELECT bucket_start AS time, dl_delay_du / 10 AS \"DL delay gNB-DU\"\nFROM default.kpi_${res}(run_id = '${run}', from = toStartOfInterval($__fromTime, toIntervalMinute(if('${res}' = '1h', 60, 15))), to = toStartOfInterval($__toTime - INTERVAL 1 SECOND, toIntervalMinute(if('${res}' = '1h', 60, 15))) + toIntervalMinute(if('${res}' = '1h', 60, 15)))\nWHERE cell_id = '${cell}'\nORDER BY time"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "ms",
+          "custom": {
+            "lineWidth": 1,
+            "fillOpacity": 10,
+            "spanNulls": false
+          },
+          "decimals": 2
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "none"
+        }
+      }
+    },
+    {
+      "id": 4,
+      "type": "timeseries",
+      "title": "High load ratio (high_load_ratio, 28.554 6.4.10)",
+      "description": "Samples of RRU.PrbTotDlDist >= PRBTH1 (80 %) / samples >= PRBTH2 (10 %). NULL (gap) when no sample is >= PRBTH2.",
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 9
+      },
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "clickhouse"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "clickhouse"
+          },
+          "editorType": "sql",
+          "format": 0,
+          "queryType": "timeseries",
+          "rawSql": "SELECT bucket_start AS time, high_load_ratio AS \"High load ratio\"\nFROM default.kpi_${res}(run_id = '${run}', from = toStartOfInterval($__fromTime, toIntervalMinute(if('${res}' = '1h', 60, 15))), to = toStartOfInterval($__toTime - INTERVAL 1 SECOND, toIntervalMinute(if('${res}' = '1h', 60, 15))) + toIntervalMinute(if('${res}' = '1h', 60, 15)))\nWHERE cell_id = '${cell}'\nORDER BY time"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit",
+          "custom": {
+            "lineWidth": 1,
+            "fillOpacity": 10,
+            "spanNulls": false
+          },
+          "min": 0,
+          "max": 1
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "none"
+        }
+      }
+    },
+    {
+      "id": 5,
+      "type": "timeseries",
+      "title": "Availability and success rates",
+      "description": "cell_availability (6.11.1), rrc_setup_sr, ho_success_rate (6.6.1), total_drb_accessibility (6.2.7).",
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 17
+      },
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "clickhouse"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "clickhouse"
+          },
+          "editorType": "sql",
+          "format": 0,
+          "queryType": "timeseries",
+          "rawSql": "SELECT bucket_start AS time, cell_availability AS \"Cell availability\", rrc_setup_sr AS \"RRC setup SR\", ho_success_rate AS \"HO SR\", total_drb_accessibility AS \"DRB accessibility\"\nFROM default.kpi_${res}(run_id = '${run}', from = toStartOfInterval($__fromTime, toIntervalMinute(if('${res}' = '1h', 60, 15))), to = toStartOfInterval($__toTime - INTERVAL 1 SECOND, toIntervalMinute(if('${res}' = '1h', 60, 15))) + toIntervalMinute(if('${res}' = '1h', 60, 15)))\nWHERE cell_id = '${cell}'\nORDER BY time"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percent",
+          "custom": {
+            "lineWidth": 1,
+            "fillOpacity": 0,
+            "spanNulls": false
+          },
+          "decimals": 1,
+          "max": 100
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "none"
+        }
+      }
+    },
+    {
+      "id": 6,
+      "type": "timeseries",
+      "title": "DL BLER",
+      "description": "dl_initial_bler and dl_residual_bler (operator KPIs from 28.552 5.1.1.7).",
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 17
+      },
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "clickhouse"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "clickhouse"
+          },
+          "editorType": "sql",
+          "format": 0,
+          "queryType": "timeseries",
+          "rawSql": "SELECT bucket_start AS time, dl_initial_bler AS \"DL initial BLER\", dl_residual_bler AS \"DL residual BLER\"\nFROM default.kpi_${res}(run_id = '${run}', from = toStartOfInterval($__fromTime, toIntervalMinute(if('${res}' = '1h', 60, 15))), to = toStartOfInterval($__toTime - INTERVAL 1 SECOND, toIntervalMinute(if('${res}' = '1h', 60, 15))) + toIntervalMinute(if('${res}' = '1h', 60, 15)))\nWHERE cell_id = '${cell}'\nORDER BY time"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percent",
+          "custom": {
+            "lineWidth": 1,
+            "fillOpacity": 0,
+            "spanNulls": false
+          },
+          "decimals": 2
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "none"
+        }
+      }
+    },
+    {
+      "id": 101,
+      "type": "row",
+      "title": "gNB ${gnb}",
+      "collapsed": false,
+      "gridPos": {
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 25
+      },
+      "panels": []
+    },
+    {
+      "id": 7,
+      "type": "timeseries",
+      "title": "Integrated DL delay in RAN (integrated_dl_delay, 28.554 6.3.1.2.1)",
+      "description": "CU-UP part (DRB.PdcpSduDelayDl, SDU-weighted) + DU part (gNB cells, TB-weighted), the gNB as the sub-network, in ms.",
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 26
+      },
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "clickhouse"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "clickhouse"
+          },
+          "editorType": "sql",
+          "format": 0,
+          "queryType": "timeseries",
+          "rawSql": "SELECT bucket_start AS time, integrated_dl_delay / 10 AS \"Integrated DL delay\"\nFROM default.kpi_gnb_${res}(run_id = '${run}', from = toStartOfInterval($__fromTime, toIntervalMinute(if('${res}' = '1h', 60, 15))), to = toStartOfInterval($__toTime - INTERVAL 1 SECOND, toIntervalMinute(if('${res}' = '1h', 60, 15))) + toIntervalMinute(if('${res}' = '1h', 60, 15)))\nWHERE gnb_id = ${gnb}\nORDER BY time"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "ms",
+          "custom": {
+            "lineWidth": 1,
+            "fillOpacity": 10,
+            "spanNulls": false
+          },
+          "decimals": 2
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "none"
+        }
+      }
+    },
+    {
+      "id": 8,
+      "type": "timeseries",
+      "title": "CU-UP PDCP delay (DRB.PdcpSduDelayDl)",
+      "description": "pm rollup, SDU-weighted, in ms. Rises under a transport bottleneck.",
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 26
+      },
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "clickhouse"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "clickhouse"
+          },
+          "editorType": "sql",
+          "format": 0,
+          "queryType": "timeseries",
+          "rawSql": "SELECT bucket_start AS time, counters['DRB.PdcpSduDelayDl'] / 10 AS \"PDCP SDU delay DL\"\nFROM default.pm_${res}(run_id = '${run}', from = toStartOfInterval($__fromTime, toIntervalMinute(if('${res}' = '1h', 60, 15))), to = toStartOfInterval($__toTime - INTERVAL 1 SECOND, toIntervalMinute(if('${res}' = '1h', 60, 15))) + toIntervalMinute(if('${res}' = '1h', 60, 15)))\nWHERE meas_obj_class = 'GNBCUUPFunction' AND gnb_id = ${gnb}\nORDER BY time"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "ms",
+          "custom": {
+            "lineWidth": 1,
+            "fillOpacity": 10,
+            "spanNulls": false
+          },
+          "decimals": 2
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "none"
+        }
+      }
+    },
+    {
+      "id": 9,
+      "type": "timeseries",
+      "title": "Data energy efficiency (data_energy_efficiency, 28.554 6.7.1)",
+      "description": "PDCP SDU volume DL + UL / PEE.Energy, bit/J.",
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 34
+      },
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "clickhouse"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "clickhouse"
+          },
+          "editorType": "sql",
+          "format": 0,
+          "queryType": "timeseries",
+          "rawSql": "SELECT bucket_start AS time, data_energy_efficiency AS \"EE (bit/J)\"\nFROM default.kpi_gnb_${res}(run_id = '${run}', from = toStartOfInterval($__fromTime, toIntervalMinute(if('${res}' = '1h', 60, 15))), to = toStartOfInterval($__toTime - INTERVAL 1 SECOND, toIntervalMinute(if('${res}' = '1h', 60, 15))) + toIntervalMinute(if('${res}' = '1h', 60, 15)))\nWHERE gnb_id = ${gnb}\nORDER BY time"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "custom": {
+            "lineWidth": 1,
+            "fillOpacity": 10,
+            "spanNulls": false
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "none"
+        }
+      }
+    },
+    {
+      "id": 10,
+      "type": "timeseries",
+      "title": "gNB power (PEE.AvgPower)",
+      "description": "Mean input power of the gNB over the bucket (W).",
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 34
+      },
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "clickhouse"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "clickhouse"
+          },
+          "editorType": "sql",
+          "format": 0,
+          "queryType": "timeseries",
+          "rawSql": "SELECT bucket_start AS time, counters['PEE.AvgPower'] AS \"Avg power\"\nFROM default.pm_${res}(run_id = '${run}', from = toStartOfInterval($__fromTime, toIntervalMinute(if('${res}' = '1h', 60, 15))), to = toStartOfInterval($__toTime - INTERVAL 1 SECOND, toIntervalMinute(if('${res}' = '1h', 60, 15))) + toIntervalMinute(if('${res}' = '1h', 60, 15)))\nWHERE meas_obj_class = 'PEE' AND gnb_id = ${gnb}\nORDER BY time"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "watt",
+          "custom": {
+            "lineWidth": 1,
+            "fillOpacity": 10,
+            "spanNulls": false
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "none"
+        }
+      }
+    },
+    {
+      "id": 102,
+      "type": "row",
+      "title": "Fault labels",
+      "collapsed": false,
+      "gridPos": {
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 42
+      },
+      "panels": []
+    },
+    {
+      "id": 11,
+      "type": "stat",
+      "title": "active_faults vs labels (whole run)",
+      "description": "Rows of fault_label_mismatch for the run: 0 = every record's active_faults matches the labels exactly (make verify-run checks the same).",
+      "gridPos": {
+        "h": 4,
+        "w": 6,
+        "x": 0,
+        "y": 43
+      },
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "clickhouse"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "clickhouse"
+          },
+          "editorType": "sql",
+          "format": 1,
+          "queryType": "table",
+          "rawSql": "SELECT count() AS mismatches FROM default.fault_label_mismatch(run_id = '${run}')"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "red",
+                "value": 1
+              }
+            ]
+          },
+          "unit": "none"
+        },
+        "overrides": []
+      },
+      "options": {
+        "colorMode": "background",
+        "graphMode": "none",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        }
+      }
+    },
+    {
+      "id": 12,
+      "type": "stat",
+      "title": "Labels not ok (in range)",
+      "description": "Faults and events in the time range whose label_status is not ok (open, no_start, bad_end).",
+      "gridPos": {
+        "h": 4,
+        "w": 6,
+        "x": 6,
+        "y": 43
+      },
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "clickhouse"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "clickhouse"
+          },
+          "editorType": "sql",
+          "format": 1,
+          "queryType": "table",
+          "rawSql": "SELECT countIf(label_status != 'ok') AS not_ok FROM default.fault_periods(run_id = '${run}', from = $__fromTime, to = $__toTime)"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "red",
+                "value": 1
+              }
+            ]
+          },
+          "unit": "none"
+        },
+        "overrides": []
+      },
+      "options": {
+        "colorMode": "background",
+        "graphMode": "none",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        }
+      }
+    },
+    {
+      "id": 13,
+      "type": "table",
+      "title": "Faults and scenario events in range (fault_periods)",
+      "description": "One row per fault / scenario event overlapping the time range, all gNBs. label_status other than ok is highlighted red and sorted first. cells: NRCellDU numbers of the targets.",
+      "gridPos": {
+        "h": 9,
+        "w": 24,
+        "x": 0,
+        "y": 47
+      },
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "clickhouse"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "clickhouse"
+          },
+          "editorType": "sql",
+          "format": 1,
+          "queryType": "table",
+          "rawSql": "SELECT fault_id, label_status, type, gnb_id AS gNB,\n    arrayStringConcat(arrayDistinct(arrayMap(d -> extract(d, 'NRCellDU=(\\\\d+)'),\n        arrayFilter(d -> d LIKE '%NRCellDU=%', target_dns))), ' ') AS cells,\n    start_time AS start, end_time AS end, planned_end, truncated, source,\n    start_labels AS starts, end_labels AS ends, parent_fault_id AS parent\nFROM default.fault_periods(run_id = '${run}', from = $__fromTime, to = $__toTime)\nORDER BY label_status = 'ok', start_time, fault_id"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "align": "auto",
+            "cellOptions": {
+              "type": "auto"
+            }
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "label_status"
+            },
+            "properties": [
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "color-background"
+                }
+              },
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "type": "value",
+                    "options": {
+                      "ok": {
+                        "color": "green",
+                        "index": 0
+                      }
+                    }
+                  },
+                  {
+                    "type": "regex",
+                    "options": {
+                      "pattern": "^(?!ok$).+$",
+                      "result": {
+                        "color": "red",
+                        "index": 1
+                      }
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "type"
+            },
+            "properties": [
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "color-text"
+                }
+              },
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "type": "value",
+                    "options": {
+                      "cell_outage": {
+                        "color": "red",
+                        "index": 0
+                      },
+                      "sleeping_cell": {
+                        "color": "purple",
+                        "index": 1
+                      },
+                      "interference_spike": {
+                        "color": "orange",
+                        "index": 2
+                      },
+                      "transport_bottleneck": {
+                        "color": "blue",
+                        "index": 3
+                      },
+                      "gradual_degradation": {
+                        "color": "yellow",
+                        "index": 4
+                      },
+                      "scenario_event": {
+                        "color": "green",
+                        "index": 5
+                      }
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "fault_id"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 260
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "label_status"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 110
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "cells"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 300
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "truncated"
+            },
+            "properties": [
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "type": "value",
+                    "options": {
+                      "0": {
+                        "text": "no",
+                        "index": 0
+                      },
+                      "1": {
+                        "text": "yes",
+                        "color": "orange",
+                        "index": 1
+                      }
+                    }
+                  }
+                ]
+              },
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "color-text"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm"
+      }
+    }
+  ]
+}

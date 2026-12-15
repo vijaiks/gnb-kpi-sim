@@ -103,3 +103,17 @@ SELECT fault_id, type, start_time, end_time, truncated, target_dns
 FROM default.fault_periods(run_id = 'r', from = '2026-01-05 00:00:00', to = '2026-01-06 00:00:00');
 SELECT problem, count() FROM default.fault_label_mismatch(run_id = 'r') GROUP BY problem;
 ```
+
+### Dashboards
+
+- **gNB PM overview** (`dashboards/grafana/pm-overview.json`): PRB profile per persona.
+- **Faults over KPIs** (`dashboards/grafana/faults-over-kpis.json`): pick Run → gNB → Cell (each
+  list filtered by the one before) and a rollup (15m / 1h). Panels query `kpi_*`, `kpi_gnb_*`
+  and `pm_*` with the dashboard's time range, widened to whole buckets. Faults from
+  `fault_periods` are shaded as region annotations, one colour per type (outage red, sleeping
+  purple, interference orange, transport blue, degradation yellow, scenario events green),
+  for the selected cell or the whole gNB ("Fault shading"). The fault table shows
+  `label_status` and lists anything not `ok` first, in red; two stats show the
+  `active_faults` vs labels mismatches of the run and the labels not ok in range. Grafana
+  cannot take a dashboard's default time range from a variable, so the **Run span** link sets
+  the range to the selected run (start to last ROP).
