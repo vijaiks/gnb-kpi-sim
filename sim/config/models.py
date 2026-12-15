@@ -113,6 +113,16 @@ class ModelConfig(Strict):
     bler_sinr_ref_db: float = 5.0
     bler_sinr_slope_db: float = Field(2.0, gt=0)
     harq_residual_exponent: float = Field(3, gt=0)
+    # Phase 3 counters (ASSUMPTIONS.md C13-C20)
+    ul_active_ue_ratio: float = Field(0.6, gt=0, le=1)
+    active_max_z: float = Field(2.0, ge=0)
+    prb_second_sd: float = Field(0.08, ge=0, lt=1)
+    queue_rho_max: float = Field(0.95, gt=0, lt=1)
+    rlc_delay_base_ms: float = Field(2.0, gt=0)
+    air_if_delay_slots: float = Field(2.0, gt=0)
+    harq_rtt_slots: float = Field(8.0, ge=0)
+    rach_preambles_per_attempt: float = Field(1.1, ge=1)
+    rach_group_b_share: float = Field(0.1, ge=0, le=1)
 
     @model_validator(mode="after")
     def _ranges(self) -> ModelConfig:
@@ -264,7 +274,8 @@ class _Aggregated(Strict):
     """How a measurement is rolled up from 1-minute to 15-minute / 1-hour (clickhouse 006).
 
     weighted_avg: sum(value * weight) / sum(weight) over the period, NULL when sum(weight) = 0;
-    `weight` names a sum-aggregated counter or vendor extension of the same managed object.
+    `weight` names a scalar counter or vendor extension of the same managed object (its per-ROP
+    values are the weights, whatever its own rollup rule).
     """
 
     aggregation: AggregationRule | None = None
@@ -426,9 +437,9 @@ class PmConfig(Strict):
             if e.weight is None:
                 continue
             w_cls, _, w = self.locate(e.weight)
-            if w_cls != cls_name or w.aggregation != "sum":
+            if w_cls != cls_name or w.aggregation in ("bin_sum", "ratio_of_sums", "weighted_avg"):
                 errors.append(
-                    f"weight {e.weight} of {e.name} must be a sum-aggregated counter of {cls_name}"
+                    f"weight {e.weight} of {e.name} must be a scalar counter of {cls_name}"
                 )
         for kpi in self.derived_kpis_clickhouse:
             if kpi.level != "cell":

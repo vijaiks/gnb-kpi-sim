@@ -18,6 +18,7 @@ import pytest
 
 from sim.config import load_scenario
 from sim.counters import RecordBuilder
+from sim.counters.nrcell import DU_DISTS
 from sim.engine import Engine
 from sim.topology import build_topology
 from sim.traffic import TrafficGenerator
@@ -99,10 +100,9 @@ def test_parser_keeps_every_record_and_value(ch, loaded) -> None:
         parameters={"ldn": rec["meas_obj_ldn"], "t": rec["begin_time"][:19].replace("T", " ")},
     ).result_rows[0]
     counters, dists, vendor = row
-    assert dists == {"CARR.WBCQIDist": rec["measurements"]["CARR.WBCQIDist"]}
-    assert counters == {
-        k: float(v) for k, v in rec["measurements"].items() if k != "CARR.WBCQIDist"
-    }
+    m = rec["measurements"]
+    assert dists == {k: m[k] for k in DU_DISTS}
+    assert counters == {k: float(v) for k, v in m.items() if k not in DU_DISTS}
     assert vendor == {k: float(v) for k, v in rec["vendor_ext"].items()}
 
 
@@ -159,9 +159,20 @@ def hand_rollup(records: list[dict]) -> dict:
         out["RRC.ConnMean"] = float(np.mean([x["RRC.ConnMean"] for x in m]))
         return out
     v = [r["vendor_ext"] for r in records]  # NRCellDU only
+
+    def weighted(name: str, weight: str) -> float:
+        return sum(x[name] * x[weight] for x in m) / sum(x[weight] for x in m)
+
     out["TB.TotNbrDl"] = sum(x["TB.TotNbrDl"] for x in m)
-    out["RRU.PrbTotDl"] = float(np.mean([x["RRU.PrbTotDl"] for x in m]))
-    out["RRU.PrbAvailDl"] = m[-1]["RRU.PrbAvailDl"]
+    out["TB.ErrTotNbrUl"] = sum(x["TB.ErrTotNbrUl"] for x in m)
+    out["RRU.PrbDl"] = weighted("RRU.PrbDl", "RRU.PrbAvailDl")
+    out["RRU.PrbAvailDl"] = float(np.mean([x["RRU.PrbAvailDl"] for x in m]))
+    out["DRB.RlcSduDelayDl"] = weighted("DRB.RlcSduDelayDl", "TB.TotNbrDl")
+    out["DRB.AirIfDelayDl"] = weighted("DRB.AirIfDelayDl", "TB.TotNbrDl")
+    out["DRB.MaxActiveUeDl"] = max(x["DRB.MaxActiveUeDl"] for x in m)
+    out["CellAvailNRCellDU"] = float(np.mean([x["CellAvailNRCellDU"] for x in m]))
+    for name in ("RRU.PrbTotDlDist", "CARR.PDSCHMCSDist"):
+        out[name] = [sum(col) for col in zip(*(x[name] for x in m), strict=True)]
     out["DRB.UEThpDl"] = (
         1000.0 * sum(x["VS.ThpVolDl"] for x in v) / sum(x["VS.ThpTimeDl"] for x in v)
     )
@@ -186,7 +197,7 @@ def test_pm_1h_matches_hand_computation_for_one_cell_one_hour(ch, loaded, cls_po
     rops, counters, dists = row[0]
     assert rops == 60
     for name, expected in hand_rollup(recs).items():
-        got = dists[name] if name == "CARR.WBCQIDist" else counters[name]
+        got = dists[name] if name in DU_DISTS else counters[name]
         assert got == pytest.approx(expected, rel=1e-9), name
 
 
@@ -228,4 +239,21 @@ def test_view_parameters_select_run_and_time_window(ch, loaded) -> None:
 def test_kpi_catalog_lists_available_and_pending(ch) -> None:
     rows = dict(ch.query(f"SELECT id, status FROM {DB}.kpi_catalog").result_rows)
     assert rows["rrc_setup_sr"] == "available" and rows["dl_ue_thp"] == "available"
-    assert rows["cell_availability"].startswith("pending")
+    assert rows["cell_availability"] == "available" and rows["ul_residual_bler"] == "available"
+    assert rows["total_drb_accessibility"].startswith("pending")
+
+
+def test_weighted_avg_is_null_when_the_weight_is_zero(ch, loaded) -> None:
+    """One cell-hour with PrbAvailDl = 0 and no TBs (an outage): the PRB% and delay rollups
+    have no weight and are NULL (not 0, not NaN); sums stay 0."""
+    recs = [copy.deepcopy(rop[2 * 3]) for rop in loaded]
+    for r in recs:
+        r["run_id"] = "it-null"
+        r["measurements"].update({"RRU.PrbAvailDl": 0, "RRU.PrbDl": 0, "TB.TotNbrDl": 0})
+    ingest(ch, recs)
+    got = ch.query(
+        f"SELECT counters['RRU.PrbDl'], counters['DRB.AirIfDelayDl'], counters['TB.TotNbrDl'], "
+        f"mapContains(counters, 'RRU.PrbDl') FROM {DB}.pm_1h(run_id = 'it-null', "
+        "from = '2026-01-05 08:00:00', to = '2026-01-05 09:00:00')"
+    ).result_rows
+    assert got == [(None, None, 0.0, 1)]

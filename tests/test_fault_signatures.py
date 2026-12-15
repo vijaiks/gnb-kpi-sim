@@ -1,0 +1,228 @@
+"""Fault signatures: each fault type moves its key counters in the expected direction compared
+with the same run without faults (same seed, same day). One table per fault type.
+
+Ops: "<" / ">" / "<=" / ">=" against the baseline (sum or mean over the fault window, from the
+PM records), "=" equal to the baseline, or a number: every value in the window equals it.
+"""
+
+import copy
+import json
+from collections import defaultdict
+
+import numpy as np
+import pytest
+
+from sim.config import parse_scenario
+from sim.counters import RecordBuilder
+from sim.pipeline import DayPipeline
+from sim.topology import build_topology
+
+from .conftest import REPO_ROOT
+
+RAW = json.loads((REPO_ROOT / "config/scenario-1.v2.json").read_text())
+DAY0 = "2026-01-05"  # Monday; run minute m = local 00:00 + m (PST, no DST change)
+
+FAULTS = [
+    {"fault_id": "f-out", "type": "cell_outage", "cell_id": "gnb1001-c010",
+     "start": f"{DAY0}T10:00:00", "duration_min": 120},
+    {"fault_id": "f-sleep", "type": "sleeping_cell", "cell_id": "gnb1002-c010",
+     "start": f"{DAY0}T19:00:00", "duration_min": 120},
+    {"fault_id": "f-intf", "type": "interference_spike", "cell_id": "gnb1002-c020",
+     "start": f"{DAY0}T19:00:00", "duration_min": 60, "sinr_drop_db": 8},
+    {"fault_id": "f-tn", "type": "transport_bottleneck", "gnb_id": 1001,
+     "start": f"{DAY0}T14:00:00", "duration_min": 60, "capacity_cap_pct": 30},
+]  # fmt: skip
+WINDOWS = {"f-out": (600, 720), "f-sleep": (1140, 1260), "f-intf": (1140, 1200), "f-tn": (840, 900)}
+
+# key counters per fault type: target cells, and (outage / sleeping) their neighbours
+SIGNATURES = {
+    "cell_outage": {
+        "target": {
+            "CellAvailNRCellDU": 0, "RRU.PrbDl": 0, "RRU.PrbAvailDl": 0, "RRU.PrbUsedDl": 0,
+            "TB.TotNbrDl": 0, "TB.TotNbrUl": 0, "DRB.MeanActiveUeDl": 0, "RRC.ConnMean": 0,
+            "RRC.ConnEstabAtt": 0, "VS.ThpVolDl": 0, "RRU.PrbTotDlDist": 0,
+            "CARR.PDSCHMCSDist": 0,
+        },
+        "neighbours": {
+            "RRU.PrbDl": ">",  # absorbed load
+            "DRB.MeanActiveUeDl": ">",
+            "VS.SinrAvgDb": ">",  # the outage cell no longer interferes
+            "CellAvailNRCellDU": 100,
+        },
+    },
+    "sleeping_cell": {
+        "target": {
+            "CellAvailNRCellDU": 100, "RRU.PrbDl": 5.0, "DRB.MeanActiveUeDl": 0,
+            "RRC.ConnEstabAtt": 0, "TB.TotNbrDl": 0, "VS.ThpVolDl": 0, "RRU.PrbAvailDl": 273,
+        },
+        "neighbours": {
+            "DRB.MeanActiveUeDl": "=",  # nothing spills
+            "VS.SinrAvgDb": ">=",  # idle-level interference only
+            "CellAvailNRCellDU": 100,
+        },
+    },
+    "interference_spike": {
+        "target": {
+            "VS.SinrAvgDb": "<", "CQI": "<", "PDSCH_MCS": "<", "DL_BLER": ">",
+            "DRB.UEThpDl": "<", "RRU.PrbDl": ">", "TB.ErrTotNbrDl": ">",
+            "DRB.MeanActiveUeDl": "=", "CellAvailNRCellDU": 100,
+        },
+    },
+    "transport_bottleneck": {
+        "target": {  # all 50 cells of the gNB
+            "DRB.UEThpDl": "<", "RRU.PrbDl": "<", "VS.ThpVolDl": "<", "TB.TotNbrDl": "<",
+            "DRB.MeanActiveUeDl": "=", "VS.SinrAvgDb": "=", "CellAvailNRCellDU": 100,
+        },
+    },
+}  # fmt: skip
+
+
+def scenario(faults, spillover=True):
+    raw = copy.deepcopy(RAW)
+    for f in raw["faults"]["random"].values():
+        for k in ("rate_per_cell_per_day", "rate_per_gnb_per_day"):
+            if k in f:
+                f[k] = 0
+    raw["faults"]["scheduled"] = copy.deepcopy(faults)
+    raw["faults"]["enabled"] = bool(faults)
+    if not spillover:
+        raw["events"] = [e for e in raw["events"] if e["type"] != "spillover"]
+    return parse_scenario(raw)
+
+
+def records_day0(scn) -> dict[str, dict[str, np.ndarray]]:
+    """cell_id -> counter -> (1440,) values (distributions: total count per minute); plus the
+    derived 'CQI' / 'PDSCH_MCS' (mean index) and 'DL_BLER' (ErrTot / Tot)."""
+    topo = build_topology(scn)
+    day = DayPipeline(scn, topo).day(0)
+    cols: dict[str, dict[str, list]] = defaultdict(lambda: defaultdict(list))
+    for rop in RecordBuilder(scn, topo, "sig").day(day.traffic, day.results):
+        for r in rop:
+            c = cols[r["cell_id"]]
+            for k, v in {**r["measurements"], **r.get("vendor_ext", {})}.items():
+                c[k].append(v)
+    out = {}
+    for cell, c in cols.items():
+        arr = {k: np.asarray(v, dtype=float) for k, v in c.items()}
+        for name, key in (("CARR.WBCQIDist", "CQI"), ("CARR.PDSCHMCSDist", "PDSCH_MCS")):
+            counts = arr[name]
+            arr[key + "_n"] = counts.sum(axis=1)
+            arr[key] = (counts * np.arange(counts.shape[1])).sum(axis=1)  # index sum
+            arr[name] = counts.sum(axis=1)
+        arr["RRU.PrbTotDlDist"] = arr["RRU.PrbTotDlDist"].sum(axis=1)
+        arr["CARR.PUSCHMCSDist"] = arr["CARR.PUSCHMCSDist"].sum(axis=1)
+        out[cell] = arr
+    return out
+
+
+@pytest.fixture(scope="module")
+def runs():
+    faulted = records_day0(scenario(FAULTS))
+    base = records_day0(scenario([]))
+    outage_instead = dict(
+        FAULTS[0], cell_id="gnb1002-c010", fault_id="f-o2", start=f"{DAY0}T19:00:00"
+    )
+    no_spill = records_day0(scenario([outage_instead], spillover=False))
+    return faulted, base, no_spill
+
+
+def window_value(arr: dict[str, np.ndarray], name: str, lo: int, hi: int) -> float:
+    if name in ("CQI", "PDSCH_MCS"):  # mean index over all reports / TBs in the window
+        return arr[name][lo:hi].sum() / max(arr[name + "_n"][lo:hi].sum(), 1)
+    if name == "DL_BLER":
+        return arr["TB.ErrTotNbrDl"][lo:hi].sum() / max(arr["TB.TotNbrDl"][lo:hi].sum(), 1)
+    return float(arr[name][lo:hi].sum())
+
+
+def check(op, name, cells, faulted, base, lo, hi) -> None:
+    if not isinstance(op, str):
+        for c in cells:
+            assert (faulted[c][name][lo:hi] == op).all(), (name, c, op)
+        return
+    f = sum(window_value(faulted[c], name, lo, hi) for c in cells)
+    b = sum(window_value(base[c], name, lo, hi) for c in cells)
+    ok = {"<": f < b, ">": f > b, "<=": f <= b, ">=": f >= b, "=": f == pytest.approx(b, rel=1e-9)}
+    assert ok[op], f"{name}: faulted {f} {op} baseline {b} fails on {cells[:3]}..."
+
+
+def fault_cells(fid: str) -> list[str]:
+    f = next(x for x in FAULTS if x["fault_id"] == fid)
+    if "cell_id" in f:
+        return [f["cell_id"]]
+    return [f"gnb{f['gnb_id']}-c{i:03d}" for i in range(1, 51)]
+
+
+def neighbours(cell_id: str) -> list[str]:
+    topo = build_topology(scenario([]))
+    return list(topo.by_id()[cell_id].neighbours)
+
+
+@pytest.mark.parametrize(
+    ("fid", "ftype"),
+    [
+        ("f-out", "cell_outage"),
+        ("f-sleep", "sleeping_cell"),
+        ("f-intf", "interference_spike"),
+        ("f-tn", "transport_bottleneck"),
+    ],
+)
+def test_fault_signature(runs, fid: str, ftype: str) -> None:
+    faulted, base, _ = runs
+    lo, hi = WINDOWS[fid]
+    table = SIGNATURES[ftype]
+    targets = fault_cells(fid)
+    for name, op in table["target"].items():
+        check(op, name, targets, faulted, base, lo, hi)
+    for name, op in table.get("neighbours", {}).items():
+        check(op, name, neighbours(targets[0]), faulted, base, lo, hi)
+    # before the first fault of the run the targets match the baseline exactly
+    first = min(w[0] for w in WINDOWS.values())
+    for c in targets:
+        for name in ("RRU.PrbDl", "DRB.MeanActiveUeDl", "TB.TotNbrDl", "VS.SinrAvgDb"):
+            assert np.array_equal(faulted[c][name][:first], base[c][name][:first])
+
+
+def test_sleeping_cell_keeps_idle_level_interference(runs) -> None:
+    """Same cell and window, no spillover: neighbours see more interference from a sleeping
+    cell (idle common channels) than from a cell in outage (switched off)."""
+    faulted, _, no_spill = runs
+    lo, hi = WINDOWS["f-sleep"]
+    nb = neighbours("gnb1002-c010")
+    sleeping = np.mean([faulted[c]["VS.SinrAvgDb"][lo:hi].mean() for c in nb])
+    outage = np.mean([no_spill[c]["VS.SinrAvgDb"][lo:hi].mean() for c in nb])
+    assert sleeping < outage
+
+
+def test_outage_shows_in_cell_availability_kpi_inputs(runs) -> None:
+    faulted, _, _ = runs
+    avail = faulted["gnb1001-c010"]["CellAvailNRCellDU"]
+    assert avail.sum() / len(avail) == pytest.approx(100 * (1440 - 120) / 1440)
+
+
+def test_gradual_degradation_is_a_slow_sinr_trend() -> None:
+    """Engine SINR of the target = baseline - min(1.5 dB/day x elapsed, 9 dB), then recovery."""
+    deg = [
+        {
+            "fault_id": "f-deg",
+            "type": "gradual_degradation",
+            "cell_id": "gnb1003-c005",
+            "start": f"{DAY0}T06:00:00",
+            "duration_min": 3 * 1440,
+            "sinr_drift_db_per_day": 1.5,
+        }
+    ]
+    a, b = scenario(deg), scenario([])
+    topo = build_topology(a)
+    pos = topo.by_id()["gnb1003-c005"].pos
+    pa, pb = DayPipeline(a, topo), DayPipeline(b, topo)
+    diff = np.concatenate([pa.day(d).results[pos].sinr_db - pb.day(d).results[pos].sinr_db
+                           for d in range(5)])  # fmt: skip
+    start, end = 360, 360 + 3 * 1440
+    expected = np.zeros(5 * 1440)
+    elapsed = np.arange(end - start) + 1
+    expected[start:end] = -np.minimum(1.5 * elapsed / 1440, 9.0)
+    np.testing.assert_allclose(diff, expected, atol=1e-9)
+    daily = [diff[d * 1440 : (d + 1) * 1440].mean() for d in range(5)]
+    assert daily[0] > daily[1] > daily[2]  # slow downward trend
+    assert daily[3] > daily[2]  # the fault ends at 06:00 on day 3
+    assert daily[4] == 0.0  # recovered after the fault

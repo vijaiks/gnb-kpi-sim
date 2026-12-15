@@ -22,16 +22,28 @@ DU_COUNTERS = (
     "RRU.PrbUsedUl",
     "RRU.PrbAvailDl",
     "RRU.PrbAvailUl",
-    "RRU.PrbTotDl",
-    "RRU.PrbTotUl",
+    "RRU.PrbDl",
+    "RRU.PrbUl",
     "DRB.UEThpDl",
     "DRB.UEThpUl",
     "DRB.MeanActiveUeDl",
     "TB.TotNbrDl",
     "TB.ErrTotNbrDl",
     "TB.ResidualErrNbrDl",
+    # Phase 3
+    "DRB.MaxActiveUeDl",
+    "DRB.MeanActiveUeUl",
+    "DRB.MaxActiveUeUl",
+    "DRB.RlcSduDelayDl",
+    "DRB.AirIfDelayDl",
+    "TB.TotNbrUl",
+    "TB.ErrTotNbrUl",
+    "TB.ResidualErrNbrUl",
+    "RACH.PreambleACell",
+    "RACH.PreambleBCell",
+    "CellAvailNRCellDU",
 )
-DU_DISTS = ("CARR.WBCQIDist",)
+DU_DISTS = ("CARR.WBCQIDist", "RRU.PrbTotDlDist", "CARR.PDSCHMCSDist", "CARR.PUSCHMCSDist")
 CU_COUNTERS = ("RRC.ConnMean", "RRC.ConnMax", "RRC.ConnEstabAtt", "RRC.ConnEstabSucc")
 DU_VENDOR = ("VS.SinrAvgDb", "VS.ThpVolDl", "VS.ThpTimeDl", "VS.ThpVolUl", "VS.ThpTimeUl")
 # Every measurement and vendor extension the simulator produces today. The config lists the full
@@ -44,8 +56,8 @@ EXPECTED_UNITS = {
     "RRU.PrbUsedUl": "PRBs (mean)",
     "RRU.PrbAvailDl": "PRBs",
     "RRU.PrbAvailUl": "PRBs",
-    "RRU.PrbTotDl": "%",
-    "RRU.PrbTotUl": "%",
+    "RRU.PrbDl": "%",
+    "RRU.PrbUl": "%",
     "DRB.UEThpDl": "kbit/s",
     "DRB.UEThpUl": "kbit/s",
     "DRB.MeanActiveUeDl": "UEs",
@@ -53,6 +65,20 @@ EXPECTED_UNITS = {
     "TB.ErrTotNbrDl": "TBs",
     "TB.ResidualErrNbrDl": "TBs",
     "CARR.WBCQIDist": "count per bin",
+    "DRB.MaxActiveUeDl": "UEs",
+    "DRB.MeanActiveUeUl": "UEs",
+    "DRB.MaxActiveUeUl": "UEs",
+    "DRB.RlcSduDelayDl": "0.1 ms",
+    "DRB.AirIfDelayDl": "0.1 ms",
+    "TB.TotNbrUl": "TBs",
+    "TB.ErrTotNbrUl": "TBs",
+    "TB.ResidualErrNbrUl": "TBs",
+    "RACH.PreambleACell": "preambles/s (mean)",
+    "RACH.PreambleBCell": "preambles/s (mean)",
+    "CellAvailNRCellDU": "%",
+    "RRU.PrbTotDlDist": "count per bin",
+    "CARR.PDSCHMCSDist": "count per bin",
+    "CARR.PUSCHMCSDist": "count per bin",
     "RRC.ConnMean": "connections",
     "RRC.ConnMax": "connections",
     "RRC.ConnEstabAtt": "attempts",
@@ -71,6 +97,9 @@ def check_names_against_config(scn: Scenario) -> None:
                 raise ValueError(
                     f"{name}: config unit '{unit}' != produced '{EXPECTED_UNITS[name]}'"
                 )
+    for name in DU_DISTS:
+        if scn.pm.measurement("NRCellDU", name).bin_count is None:
+            raise ValueError(f"{name}: no bin_count in the config")
     vendor = {(v.object, v.name) for v in scn.pm.vendor_ext}
     for name in DU_VENDOR:
         if ("NRCellDU", name) not in vendor:
@@ -133,15 +162,14 @@ class RecordBuilder:
     def _columns(self, carrier_name: str, r: CellMinutes) -> dict[str, dict[str, list]]:
         """Per-minute Python lists for each counter (rounded to the reporting precision)."""
         max_prb = self._scn.carriers[carrier_name].max_prb
-        n = len(r.util_dl)
-        avail = [max_prb] * n
+        avail = np.where(r.outage, 0, max_prb).tolist()  # no PRBs while out of service
         du = {
             "RRU.PrbUsedDl": np.round(r.util_dl * max_prb, 2).tolist(),
             "RRU.PrbUsedUl": np.round(r.util_ul * max_prb, 2).tolist(),
             "RRU.PrbAvailDl": avail,
             "RRU.PrbAvailUl": avail,
-            "RRU.PrbTotDl": np.round(r.util_dl * 100.0, 2).tolist(),
-            "RRU.PrbTotUl": np.round(r.util_ul * 100.0, 2).tolist(),
+            "RRU.PrbDl": np.round(r.util_dl * 100.0, 2).tolist(),
+            "RRU.PrbUl": np.round(r.util_ul * 100.0, 2).tolist(),
             "DRB.UEThpDl": np.round(r.ue_thp_dl_kbps, 1).tolist(),
             "DRB.UEThpUl": np.round(r.ue_thp_ul_kbps, 1).tolist(),
             "DRB.MeanActiveUeDl": np.round(r.active_ues, 2).tolist(),
@@ -149,6 +177,20 @@ class RecordBuilder:
             "TB.ErrTotNbrDl": r.tb_err_dl.tolist(),
             "TB.ResidualErrNbrDl": r.tb_resid_dl.tolist(),
             "CARR.WBCQIDist": r.cqi_counts.tolist(),
+            "DRB.MaxActiveUeDl": r.max_active_dl.tolist(),
+            "DRB.MeanActiveUeUl": np.round(r.active_ues_ul, 2).tolist(),
+            "DRB.MaxActiveUeUl": r.max_active_ul.tolist(),
+            "DRB.RlcSduDelayDl": np.round(r.rlc_delay, 1).tolist(),
+            "DRB.AirIfDelayDl": np.round(r.air_if_delay, 1).tolist(),
+            "TB.TotNbrUl": r.tb_tot_ul.tolist(),
+            "TB.ErrTotNbrUl": r.tb_err_ul.tolist(),
+            "TB.ResidualErrNbrUl": r.tb_resid_ul.tolist(),
+            "RACH.PreambleACell": r.rach_a.tolist(),
+            "RACH.PreambleBCell": r.rach_b.tolist(),
+            "CellAvailNRCellDU": r.cell_avail_pct.tolist(),
+            "RRU.PrbTotDlDist": r.prb_dist.tolist(),
+            "CARR.PDSCHMCSDist": r.pdsch_mcs.tolist(),
+            "CARR.PUSCHMCSDist": r.pusch_mcs.tolist(),
         }
         cu = {
             "RRC.ConnMean": np.round(r.conn_mean, 2).tolist(),

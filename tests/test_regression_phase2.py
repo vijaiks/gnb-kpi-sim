@@ -1,7 +1,8 @@
 """Regression: with faults and scenario events disabled, the Phase 2 counters are unchanged.
 
 The golden values in tests/data/phase2_checksums.json were produced by the same hash on main at
-the Phase 2 merge (6f2216c), with TB.ErrTotalNbrDl mapped to its Phase 3 name TB.ErrTotNbrDl.
+the Phase 2 merge (6f2216c), with renamed counters mapped to their Phase 3 names
+(TB.ErrTotalNbrDl -> TB.ErrTotNbrDl, RRU.PrbTotDl/Ul -> RRU.PrbDl/Ul); values are unchanged.
 New Phase 3 counters are excluded from the hash; they draw from their own RNG streams.
 """
 
@@ -19,8 +20,8 @@ from .conftest import REPO_ROOT
 GOLDEN = json.loads((REPO_ROOT / "tests/data/phase2_checksums.json").read_text())
 PHASE2_NAMES = frozenset(
     {
-        "RRU.PrbUsedDl", "RRU.PrbUsedUl", "RRU.PrbAvailDl", "RRU.PrbAvailUl", "RRU.PrbTotDl",
-        "RRU.PrbTotUl", "DRB.UEThpDl", "DRB.UEThpUl", "DRB.MeanActiveUeDl", "TB.TotNbrDl",
+        "RRU.PrbUsedDl", "RRU.PrbUsedUl", "RRU.PrbAvailDl", "RRU.PrbAvailUl", "RRU.PrbDl",
+        "RRU.PrbUl", "DRB.UEThpDl", "DRB.UEThpUl", "DRB.MeanActiveUeDl", "TB.TotNbrDl",
         "TB.ErrTotNbrDl", "TB.ResidualErrNbrDl", "CARR.WBCQIDist", "RRC.ConnMean",
         "RRC.ConnMax", "RRC.ConnEstabAtt", "RRC.ConnEstabSucc", "VS.SinrAvgDb", "VS.ThpVolDl",
         "VS.ThpTimeDl", "VS.ThpVolUl", "VS.ThpTimeUl",

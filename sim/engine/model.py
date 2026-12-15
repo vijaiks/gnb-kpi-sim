@@ -27,6 +27,7 @@ class CellRadio:
     dl_fraction: float
     ul_fraction: float
     se_table: np.ndarray
+    mcs_thresholds: np.ndarray  # SINR thresholds of MCS 1..N-1 (TS 38.214 5.1.3.1 table)
 
     @classmethod
     def from_config(
@@ -44,7 +45,21 @@ class CellRadio:
             dl_fraction=dl,
             ul_fraction=ul,
             se_table=radio.SE_TABLES[carrier.max_mod_dl],
+            mcs_thresholds=radio.mcs_thresholds(carrier.max_mod_dl, m),
         )
+
+
+@dataclass(frozen=True)
+class CellFaults:
+    """Per-minute fault effects on one cell (sim/faults/apply.py)."""
+
+    outage: np.ndarray  # bool: no service
+    sinr_drop_db: np.ndarray  # >= 0
+    capacity_cap: np.ndarray  # (0, 1], 1 = no transport cap
+
+    @classmethod
+    def none(cls, n: int) -> CellFaults:
+        return cls(np.zeros(n, dtype=bool), np.zeros(n), np.ones(n))
 
 
 @dataclass(frozen=True)
@@ -69,6 +84,23 @@ class CellMinutes:
     tb_err_dl: np.ndarray  # int
     tb_resid_dl: np.ndarray  # int
     cqi_counts: np.ndarray  # (T, 16) int
+    # Phase 3
+    outage: np.ndarray  # bool
+    cell_avail_pct: np.ndarray  # CellAvailNRCellDU
+    active_ues_ul: np.ndarray
+    max_active_dl: np.ndarray  # int
+    max_active_ul: np.ndarray  # int
+    tb_tot_ul: np.ndarray  # int
+    tb_err_ul: np.ndarray  # int
+    tb_resid_ul: np.ndarray  # int
+    pdsch_mcs: np.ndarray  # (T, n_mcs) int, sums to tb_tot_dl
+    pusch_mcs: np.ndarray  # (T, n_mcs) int, sums to tb_tot_ul
+    prb_dist: np.ndarray  # (T, 10) int, 60 one-second samples per available minute
+    prb_sample_mean: np.ndarray  # mean of the samples (= util_dl exactly), NaN in outage
+    rlc_delay: np.ndarray  # DRB.RlcSduDelayDl, 0.1 ms
+    air_if_delay: np.ndarray  # DRB.AirIfDelayDl, 0.1 ms
+    rach_a: np.ndarray  # int, preambles/s (mean over the ROP)
+    rach_b: np.ndarray  # int
 
 
 # --- pure building blocks ------------------------------------------------------------------------
@@ -143,6 +175,42 @@ def initial_bler(sinr_db: np.ndarray, m: ModelConfig) -> np.ndarray:
     return m.bler_target + m.bler_low_sinr_extra / (1.0 + np.exp(-x))
 
 
+PRB_DIST_BINS = 10
+SAMPLES_PER_ROP = 60
+
+
+def prb_second_samples(
+    util: np.ndarray, sd: float, rng: np.random.Generator
+) -> tuple[np.ndarray, np.ndarray]:
+    """60 one-second DL PRB utilisation samples per minute whose mean is exactly `util`.
+
+    y ~ N(0, sd), centred per minute, then scaled by alpha <= 1 so util + alpha * y stays in
+    [0, 1] (scaling keeps the mean). Returns (samples (T, 60), sample means (T,)).
+    """
+    y = rng.normal(0.0, sd, (len(util), SAMPLES_PER_ROP))
+    y -= y.mean(axis=1, keepdims=True)
+    lo, hi = y.min(axis=1), y.max(axis=1)
+    with np.errstate(divide="ignore", invalid="ignore"):
+        a_lo = np.where(lo < 0, util / -lo, np.inf)
+        a_hi = np.where(hi > 0, (1.0 - util) / hi, np.inf)
+    alpha = np.minimum(1.0, np.minimum(a_lo, a_hi))
+    x = util[:, None] + alpha[:, None] * y
+    return x, x.mean(axis=1)
+
+
+def prb_histogram(samples: np.ndarray) -> np.ndarray:
+    """Counts per 10% bin: [0,10), ..., [80,90), [90,100] (100% falls in the last bin)."""
+    idx = np.minimum((samples * PRB_DIST_BINS).astype(np.int64), PRB_DIST_BINS - 1)
+    rows = np.arange(len(samples))[:, None] * PRB_DIST_BINS
+    flat = np.bincount((rows + idx).ravel(), minlength=len(samples) * PRB_DIST_BINS)
+    return flat.reshape(len(samples), PRB_DIST_BINS)
+
+
+def queue_delay(base: float, rho: np.ndarray, rho_max: float) -> np.ndarray:
+    """M/M/1-like sojourn: base / (1 - rho), rho limited to rho_max (ASSUMPTIONS.md C17)."""
+    return base / (1.0 - np.minimum(rho, rho_max))
+
+
 def conn_max(conn_mean: np.ndarray, z: float) -> np.ndarray:
     """Peak RRC connections in the period: mean + z*sqrt(mean), rounded up."""
     return np.ceil(conn_mean + z * np.sqrt(conn_mean)).astype(np.int64)
@@ -161,14 +229,29 @@ def simulate_cell(
     u_nbr: np.ndarray,
     rng: np.random.Generator,
     conn_ratio: np.ndarray | float,
+    rng_p3: np.random.Generator,
+    faults: CellFaults | None = None,
 ) -> CellMinutes:
-    """Engine for one cell. Random draws happen in a fixed order from the cell's own stream."""
+    """Engine for one cell. Random draws happen in a fixed order from the cell's own streams:
+    the Phase 2 counters from `rng` (unchanged), the Phase 3 counters from `rng_p3`.
+
+    Faults: SINR - sinr_drop_db; transport cap: served load <= cap x capacity (PRB use follows
+    the served load, UE throughput uses the capped capacity); outage: every radio counter 0.
+    """
+    n = len(active_ues)
+    fx = faults if faults is not None else CellFaults.none(n)
+    out = fx.outage
     sinr = r.sinr_mean_db - interference_loss_db(u_nbr, coupling, m.inr_full_load)
+    sinr = sinr - fx.sinr_drop_db
 
     cap_dl, probs_dl = link_capacity_mbps(sinr, r, m, uplink=False)
-    cap_ul, _ = link_capacity_mbps(sinr - m.ul_sinr_offset_db, r, m, uplink=True)
-    util_dl = prb_utilisation(offered_dl, cap_dl, r.idle_prb_floor)
-    util_ul = prb_utilisation(offered_ul, cap_ul, r.idle_prb_floor)
+    sinr_ul = sinr - m.ul_sinr_offset_db
+    cap_ul, _ = link_capacity_mbps(sinr_ul, r, m, uplink=True)
+    eff_dl, eff_ul = cap_dl * fx.capacity_cap, cap_ul * fx.capacity_cap
+    util_dl = prb_utilisation(np.minimum(offered_dl, eff_dl), cap_dl, r.idle_prb_floor)
+    util_ul = prb_utilisation(np.minimum(offered_ul, eff_ul), cap_ul, r.idle_prb_floor)
+    util_dl = np.where(out, 0.0, util_dl)
+    util_ul = np.where(out, 0.0, util_ul)
 
     conn_mean = active_ues * conn_ratio
 
@@ -186,10 +269,31 @@ def simulate_cell(
     resid = rng.binomial(err, bler**m.harq_residual_exponent)
     cqi = rng.multinomial(reports, probs_dl)
 
-    thp_dl = ue_throughput_kbps(cap_dl, offered_dl, active_ues)
-    thp_ul = ue_throughput_kbps(cap_ul, offered_ul, active_ues)
+    thp_dl = np.where(out, 0.0, ue_throughput_kbps(eff_dl, offered_dl, active_ues))
+    thp_ul = np.where(out, 0.0, ue_throughput_kbps(eff_ul, offered_ul, active_ues))
     vol_dl = served_volume_kbit(util_dl, cap_dl, r.idle_prb_floor)
     vol_ul = served_volume_kbit(util_ul, cap_ul, r.idle_prb_floor)
+
+    # --- Phase 3 counters: own stream, fixed order: UL errors, UL residuals, PDSCH MCS,
+    # PUSCH MCS, PRB samples.
+    active_ul = active_ues * m.ul_active_ue_ratio
+    ul_slots_per_min = radio.slots_per_second(r.scs_khz) * 60.0 * r.ul_fraction
+    tb_tot_ul = np.rint(
+        util_ul * ul_slots_per_min * np.minimum(active_ul, m.max_ue_per_slot)
+    ).astype(np.int64)
+    bler_ul = initial_bler(sinr_ul, m)
+    err_ul = rng_p3.binomial(tb_tot_ul, bler_ul)
+    resid_ul = rng_p3.binomial(err_ul, bler_ul**m.harq_residual_exponent)
+    pdsch = rng_p3.multinomial(tb_tot, radio.interval_probs(sinr, r.sinr_std_db, r.mcs_thresholds))
+    pusch = rng_p3.multinomial(
+        tb_tot_ul, radio.interval_probs(sinr_ul, r.sinr_std_db, r.mcs_thresholds)
+    )
+    samples, sample_mean = prb_second_samples(util_dl, m.prb_second_sd, rng_p3)
+    prb_dist = np.where(out[:, None], 0, prb_histogram(samples))
+    slot_ms = 15.0 / r.scs_khz
+    rlc = np.where(out, 0.0, 10.0 * queue_delay(m.rlc_delay_base_ms, util_dl, m.queue_rho_max))
+    air = np.where(out, 0.0, 10.0 * slot_ms * (m.air_if_delay_slots + bler * m.harq_rtt_slots))
+    preambles_per_s = att * m.rach_preambles_per_attempt / 60.0
 
     return CellMinutes(
         active_ues=active_ues,
@@ -210,4 +314,20 @@ def simulate_cell(
         tb_err_dl=err,
         tb_resid_dl=resid,
         cqi_counts=cqi,
+        outage=out,
+        cell_avail_pct=np.where(out, 0.0, 100.0),
+        active_ues_ul=active_ul,
+        max_active_dl=conn_max(active_ues, m.active_max_z),
+        max_active_ul=conn_max(active_ul, m.active_max_z),
+        tb_tot_ul=tb_tot_ul,
+        tb_err_ul=err_ul,
+        tb_resid_ul=resid_ul,
+        pdsch_mcs=pdsch,
+        pusch_mcs=pusch,
+        prb_dist=prb_dist,
+        prb_sample_mean=np.where(out, np.nan, sample_mean),
+        rlc_delay=rlc,
+        air_if_delay=air,
+        rach_a=np.rint(preambles_per_s * (1.0 - m.rach_group_b_share)).astype(np.int64),
+        rach_b=np.rint(preambles_per_s * m.rach_group_b_share).astype(np.int64),
     )

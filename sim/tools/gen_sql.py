@@ -5,7 +5,8 @@
 
 - 006_rollups.sql: pm_15m and pm_1h, one row per managed object and period, built from
   pm_1m FINAL with the per-counter `aggregation` rule of the config (sum / avg / max / min /
-  last / bin_sum / ratio_of_sums). Ratios are never averaged.
+  last / bin_sum / ratio_of_sums / weighted_avg). Ratios are never averaged; ratio_of_sums and
+  weighted_avg are NULL when their denominator sums to 0 in the period.
 - 007_kpi_views.sql: kpi_15m and kpi_1h, one row per cell and period, one column per KPI of
   pm.derived_kpis_clickhouse whose counters are all produced:
   scale * product over factors of sum(num counters) / sum(den counters). Plus kpi_catalog,
@@ -89,15 +90,23 @@ def _rollup_expr(scn: Scenario, name: str) -> str:
     if rule == "ratio_of_sums":
         assert e.ratio is not None
         num, den = _col(scn, e.ratio.num, SRC), _col(scn, e.ratio.den, SRC)
-        return f"if(sum({den}) > 0, {e.ratio.scale!r} * sum({num}) / sum({den}), nan)"
+        return f"if(sum({den}) > 0, {e.ratio.scale!r} * sum({num}) / sum({den}), NULL)"
+    if rule == "weighted_avg":
+        assert e.weight is not None
+        w = _col(scn, e.weight, SRC)
+        return f"if(sum({w}) > 0, sum({c} * {w}) / sum({w}), NULL)"
     raise ValueError(f"{name}: rule {rule!r} is not a scalar rollup")
+
+
+# Rollup values are NULL when undefined (ratio_of_sums / weighted_avg with a zero denominator).
+VALUE = "Nullable(Float64)"
 
 
 def _map(pairs: list[tuple[str, str]], value_type: str) -> str:
     if not pairs:
         return f"CAST(map(), 'Map(String, {value_type})')"
     body = ",\n            ".join(f"{_q(k)}, {v}" for k, v in pairs)
-    return f"map(\n            {body})"
+    return f"CAST(map(\n            {body}), 'Map(String, {value_type})')"
 
 
 def _class_select(scn: Scenario, cls: str, minutes: int) -> str:
@@ -127,9 +136,9 @@ def _class_select(scn: Scenario, cls: str, minutes: int) -> str:
         any(src_persona) AS persona,
         max(src_suspect) AS suspect,
         count() AS rops,
-        {_map(counters, "Float64")} AS counters,
+        {_map(counters, VALUE)} AS counters,
         {_map(dists, "Array(UInt64)")} AS dists,
-        {_map(vendor, "Float64")} AS vendor_ext
+        {_map(vendor, VALUE)} AS vendor_ext
     FROM (
         SELECT begin_time, run_id, meas_obj_class, meas_obj_ldn, {src}
         FROM default.pm_1m FINAL
@@ -166,8 +175,8 @@ def _kpi_available(scn: Scenario, kpi) -> tuple[bool, str]:
     missing = sorted(n for n in names if not _produced(scn, n))
     if missing:
         return False, "pending: counters not produced yet: " + ", ".join(missing)
-    if kpi.level != "cell" or any(f.per_rop for f in kpi.factors):
-        raise NotImplementedError(f"{kpi.id}: gNB-level and per-ROP KPI SQL is not generated yet")
+    if kpi.level != "cell":
+        raise NotImplementedError(f"{kpi.id}: gNB-level KPI SQL is not generated yet")
     return True, "available"
 
 
@@ -179,8 +188,16 @@ def _sum_if(scn: Scenario, names: list[str]) -> str:
     return " + ".join(terms)
 
 
+def _den(scn: Scenario, f) -> str:
+    """sum(den), or the number of ROPs of the numerator's managed object (per_rop)."""
+    if f.per_rop:
+        cls, _, _ = scn.pm.locate(f.num[0])
+        return f"countIf(meas_obj_class = {_q(cls)})"
+    return _sum_if(scn, f.den)
+
+
 def _kpi_expr(scn: Scenario, kpi) -> str:
-    factors = [f"({_sum_if(scn, f.num)}) / nullIf({_sum_if(scn, f.den)}, 0)" for f in kpi.factors]
+    factors = [f"({_sum_if(scn, f.num)}) / nullIf({_den(scn, f)}, 0)" for f in kpi.factors]
     return f"{kpi.scale!r} * " + " * ".join(factors)
 
 

@@ -73,5 +73,5 @@ class DayPipeline:
             crowd=tuple(crowd),
             spills=tuple(spills),
             spill_events=spill_events,
-            results=self.engine.day(t),
+            results=self.engine.day(t, eff),
         )

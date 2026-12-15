@@ -16,6 +16,11 @@ Data from runs made before 0.1.0 is not supported: regenerate it from the seed a
   - `CellUnavailableTime` (not a TS 28.552 measurement) is replaced by `CellAvailNRCellDU`
     (5.1.4.1.4, % of the ROP). Cell availability over a period = sum / ROP count.
   - `DRB.PdcpSduVolumeDL/UL` move from GNBCUUPFunction to NRCellCU (5.1.2.1.1.1 / 5.1.2.1.2.1).
+  - `RRU.PrbTotDl/Ul` are now `RRU.PrbDl/Ul` (5.1.1.2.1/2; earlier releases used the "Tot"
+    names). `RRU.PrbTotDlDist` (5.1.1.2.3) keeps its name.
+- **Rollups (Phase 3).** `pm_15m` / `pm_1h` values are `Nullable(Float64)`: `ratio_of_sums` and
+  the new `weighted_avg` rule give NULL (was NaN) when the denominator is 0. `RRU.PrbDl/Ul` roll
+  up weighted by PRBs available, so outage minutes drop out.
 - **Config `schema_version` is now 2.3 (Phase 3).**
   - `faults` and `events` are typed and validated. Scheduled fault times without an offset are
     local time in `run.timezone`; times in a DST gap or overlap are rejected.

@@ -57,9 +57,9 @@ def test_counter_relationships(first_hour) -> None:
         for rec in rop:
             m = rec["measurements"]
             if rec["meas_obj_class"] == "NRCellDU":
-                assert 0 <= m["RRU.PrbTotDl"] <= 100 and 0 <= m["RRU.PrbTotUl"] <= 100
+                assert 0 <= m["RRU.PrbDl"] <= 100 and 0 <= m["RRU.PrbUl"] <= 100
                 expected = 100 * m["RRU.PrbUsedDl"] / m["RRU.PrbAvailDl"]
-                assert m["RRU.PrbTotDl"] == pytest.approx(expected, abs=0.01)
+                assert m["RRU.PrbDl"] == pytest.approx(expected, abs=0.01)
                 assert m["TB.ResidualErrNbrDl"] <= m["TB.ErrTotNbrDl"] <= m["TB.TotNbrDl"]
                 assert min(m["CARR.WBCQIDist"]) >= 0
                 assert m["DRB.MeanActiveUeDl"] >= 0
@@ -90,9 +90,9 @@ def test_names_and_units_checked_against_config() -> None:
     raw = json.loads(CONFIG.read_text())
     bad = copy.deepcopy(raw)
     bad["pm"]["phase_v1_ran"]["NRCellDU"] = [
-        m for m in bad["pm"]["phase_v1_ran"]["NRCellDU"] if m["name"] != "RRU.PrbTotDl"
+        m for m in bad["pm"]["phase_v1_ran"]["NRCellDU"] if m["name"] != "RRU.PrbDl"
     ]
-    with pytest.raises(KeyError, match="RRU.PrbTotDl"):
+    with pytest.raises(KeyError, match="RRU.PrbDl"):
         check_names_against_config(parse_scenario(bad))
     bad = copy.deepcopy(raw)
     bad["pm"]["phase_v1_ran"]["NRCellDU"][0]["unit"] = "PRBs (max)"
@@ -117,3 +117,68 @@ def test_every_produced_value_has_a_rollup_rule() -> None:
     scn = load_scenario(CONFIG)
     for name in DU_COUNTERS + DU_DISTS + CU_COUNTERS + DU_VENDOR:
         assert scn.pm.locate(name)[2].aggregation is not None, name
+
+
+# --- Phase 3 DU counters ---------------------------------------------------------------------
+
+
+@pytest.fixture(scope="module")
+def busy_hour():
+    """10:00-11:00 local on a weekday (business busy hour), all cells, no faults."""
+    from sim.pipeline import DayPipeline
+
+    raw = json.loads(CONFIG.read_text())
+    raw["faults"]["enabled"] = False
+    scn = parse_scenario(raw)
+    topo = build_topology(scn)
+    d = DayPipeline(scn, topo).day(0)
+    rops = list(RecordBuilder(scn, topo, "p3").day(d.traffic, d.results))[600:660]
+    return scn, [r for rop in rops for r in rop if r["meas_obj_class"] == "NRCellDU"]
+
+
+def test_phase3_du_counter_invariants(busy_hour) -> None:
+    scn, recs = busy_hour
+    bins = {n: scn.pm.measurement("NRCellDU", n).bin_count for n in DU_DISTS}
+    for rec in recs:
+        m = rec["measurements"]
+        assert {k: len(m[k]) for k in DU_DISTS} == bins
+        assert m["TB.ResidualErrNbrUl"] <= m["TB.ErrTotNbrUl"] <= m["TB.TotNbrUl"]
+        assert sum(m["CARR.PDSCHMCSDist"]) == m["TB.TotNbrDl"]
+        assert sum(m["CARR.PUSCHMCSDist"]) == m["TB.TotNbrUl"]
+        assert m["DRB.MaxActiveUeDl"] >= m["DRB.MeanActiveUeDl"]
+        assert m["DRB.MaxActiveUeUl"] >= m["DRB.MeanActiveUeUl"]
+        assert m["DRB.RlcSduDelayDl"] >= 0 and m["DRB.AirIfDelayDl"] >= 0
+        assert min(m["RACH.PreambleACell"], m["RACH.PreambleBCell"]) >= 0
+        assert m["CellAvailNRCellDU"] == 100
+        # 60 one-second samples; their mean is RRU.PrbDl (exact before binning, ASSUMPTIONS
+        # C15), so the bin-midpoint mean is within half a bin (5 points) of it
+        dist = m["RRU.PrbTotDlDist"]
+        assert sum(dist) == 60
+        midpoint_mean = sum(c * (10 * k + 5) for k, c in enumerate(dist)) / 60
+        assert abs(midpoint_mean - m["RRU.PrbDl"]) <= 5.0 + 1e-9
+
+
+def test_delay_and_mcs_follow_load_and_sinr(busy_hour) -> None:
+    _, recs = busy_hour
+    prb = [r["measurements"]["RRU.PrbDl"] for r in recs]
+    rlc = [r["measurements"]["DRB.RlcSduDelayDl"] for r in recs]
+    assert max(rlc) <= 10 * 2.0 / (1 - 0.95) + 0.05  # rho limited to queue_rho_max
+    hi = [d for p, d in zip(prb, rlc, strict=True) if p > 60]
+    lo = [d for p, d in zip(prb, rlc, strict=True) if p < 30]
+    assert hi and lo and min(hi) > max(lo)  # queueing delay grows with load
+
+    def mean_mcs(r):
+        d = r["measurements"]["CARR.PDSCHMCSDist"]
+        return sum(k * c for k, c in enumerate(d)) / max(sum(d), 1)
+
+    by_sinr = sorted((r["vendor_ext"]["VS.SinrAvgDb"], mean_mcs(r)) for r in recs)
+    low, high = by_sinr[: len(by_sinr) // 4], by_sinr[-len(by_sinr) // 4 :]
+    assert sum(x for _, x in high) / len(high) > sum(x for _, x in low) / len(low) + 5
+
+
+def test_engine_mcs_table_matches_config() -> None:
+    from sim.config.models import MCS_TABLES
+    from sim.engine.radio import MCS_TABLES_QM_R
+
+    for mod, (_, n) in MCS_TABLES.items():
+        assert len(MCS_TABLES_QM_R[mod]) == n

@@ -70,7 +70,7 @@
     {
       "id": 1,
       "type": "table",
-      "title": "24-hour profile: mean RRU.PrbTotDl (%) by local hour x persona",
+      "title": "24-hour profile: mean RRU.PrbDl (%) by local hour x persona (weighted by PRBs available)",
       "description": "Average DL PRB utilisation per local hour of day over the selected time range. Expect business ~10:00 (and 14:00), residential ~20:00, transport_hub 08:00 and 17:00.",
       "gridPos": { "h": 8, "w": 24, "x": 0, "y": 0 },
       "datasource": { "type": "grafana-clickhouse-datasource", "uid": "clickhouse" },
@@ -81,7 +81,7 @@
           "editorType": "sql",
           "format": 1,
           "queryType": "table",
-          "rawSql": "SELECT toHour(toTimeZone(begin_time, '${tz}')) AS hour, persona, round(avg(counters['RRU.PrbTotDl']), 1) AS prb\nFROM default.pm_1m\nWHERE run_id = '${run_id}' AND meas_obj_class = 'NRCellDU' AND $__timeFilter(begin_time)\nGROUP BY hour, persona\nORDER BY persona, hour"
+          "rawSql": "SELECT toHour(toTimeZone(begin_time, '${tz}')) AS hour, persona, round(sum(counters['RRU.PrbDl'] * counters['RRU.PrbAvailDl']) / nullIf(sum(counters['RRU.PrbAvailDl']), 0), 1) AS prb\nFROM default.pm_1m\nWHERE run_id = '${run_id}' AND meas_obj_class = 'NRCellDU' AND $__timeFilter(begin_time)\nGROUP BY hour, persona\nORDER BY persona, hour"
         }
       ],
       "transformations": [
@@ -119,7 +119,7 @@
     {
       "id": 2,
       "type": "heatmap",
-      "title": "RRU.PrbTotDl (%) heatmap: local time x persona (15-minute means)",
+      "title": "RRU.PrbDl (%) heatmap: local time x persona (15-minute means, weighted by PRBs available)",
       "gridPos": { "h": 9, "w": 24, "x": 0, "y": 8 },
       "interval": "15m",
       "datasource": { "type": "grafana-clickhouse-datasource", "uid": "clickhouse" },
@@ -130,7 +130,7 @@
           "editorType": "sql",
           "format": 0,
           "queryType": "timeseries",
-          "rawSql": "SELECT $__timeInterval(begin_time) AS time,\n  avgIf(counters['RRU.PrbTotDl'], persona = 'rural') AS rural,\n  avgIf(counters['RRU.PrbTotDl'], persona = 'stadium') AS stadium,\n  avgIf(counters['RRU.PrbTotDl'], persona = 'transport_hub') AS transport_hub,\n  avgIf(counters['RRU.PrbTotDl'], persona = 'residential') AS residential,\n  avgIf(counters['RRU.PrbTotDl'], persona = 'business') AS business\nFROM default.pm_1m\nWHERE run_id = '${run_id}' AND meas_obj_class = 'NRCellDU' AND $__timeFilter(begin_time)\nGROUP BY time\nORDER BY time"
+          "rawSql": "SELECT $__timeInterval(begin_time) AS time,\n  sumIf(counters['RRU.PrbDl'] * counters['RRU.PrbAvailDl'], persona = 'rural') / nullIf(sumIf(counters['RRU.PrbAvailDl'], persona = 'rural'), 0) AS rural,\n  sumIf(counters['RRU.PrbDl'] * counters['RRU.PrbAvailDl'], persona = 'stadium') / nullIf(sumIf(counters['RRU.PrbAvailDl'], persona = 'stadium'), 0) AS stadium,\n  sumIf(counters['RRU.PrbDl'] * counters['RRU.PrbAvailDl'], persona = 'transport_hub') / nullIf(sumIf(counters['RRU.PrbAvailDl'], persona = 'transport_hub'), 0) AS transport_hub,\n  sumIf(counters['RRU.PrbDl'] * counters['RRU.PrbAvailDl'], persona = 'residential') / nullIf(sumIf(counters['RRU.PrbAvailDl'], persona = 'residential'), 0) AS residential,\n  sumIf(counters['RRU.PrbDl'] * counters['RRU.PrbAvailDl'], persona = 'business') / nullIf(sumIf(counters['RRU.PrbAvailDl'], persona = 'business'), 0) AS business\nFROM default.pm_1m\nWHERE run_id = '${run_id}' AND meas_obj_class = 'NRCellDU' AND $__timeFilter(begin_time)\nGROUP BY time\nORDER BY time"
         }
       ],
       "fieldConfig": { "defaults": { "unit": "percent" }, "overrides": [] },
@@ -160,7 +160,7 @@
           "editorType": "sql",
           "format": 0,
           "queryType": "timeseries",
-          "rawSql": "SELECT begin_time AS time, counters['RRU.PrbTotDl'] AS `PRB DL %`, counters['RRU.PrbTotUl'] AS `PRB UL %`\nFROM default.pm_1m\nWHERE run_id = '${run_id}' AND meas_obj_class = 'NRCellDU' AND cell_id = '${cell}' AND $__timeFilter(begin_time)\nORDER BY time"
+          "rawSql": "SELECT begin_time AS time, counters['RRU.PrbDl'] AS `PRB DL %`, counters['RRU.PrbUl'] AS `PRB UL %`\nFROM default.pm_1m\nWHERE run_id = '${run_id}' AND meas_obj_class = 'NRCellDU' AND cell_id = '${cell}' AND $__timeFilter(begin_time)\nORDER BY time"
         }
       ],
       "fieldConfig": {

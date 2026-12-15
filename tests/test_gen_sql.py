@@ -45,3 +45,21 @@ def test_kpis_are_ratios_of_sums_and_pending_ones_are_listed() -> None:
     assert status["rrc_setup_sr"] == "available"
     assert status["total_drb_accessibility"].startswith("pending: counters not produced")
     assert "AS total_drb_accessibility" not in sql
+
+
+def test_weighted_avg_and_per_rop_sql() -> None:
+    scn = load_scenario(CONFIG)
+    out = render(scn, "c")
+    roll, kpi = out[ROLLUPS_FILE], out[KPI_FILE]
+    w = "src_counters['RRU.PrbAvailDl']"
+    assert (
+        f"'RRU.PrbDl', if(sum({w}) > 0, sum(src_counters['RRU.PrbDl'] * {w}) / sum({w}), NULL)"
+    ) in roll
+    w = "src_counters['TB.TotNbrDl']"
+    assert f"sum(src_counters['DRB.AirIfDelayDl'] * {w}) / sum({w}), NULL)" in roll
+    assert "nan" not in roll  # undefined rollups are NULL, never NaN
+    assert roll.count("'Map(String, Nullable(Float64))') AS counters") == 4
+    assert (
+        "1.0 * (sumIf(counters['CellAvailNRCellDU'], meas_obj_class = 'NRCellDU')) / "
+        "nullIf(countIf(meas_obj_class = 'NRCellDU'), 0) AS cell_availability"
+    ) in kpi

@@ -19,6 +19,7 @@ class Purpose(IntEnum):
     CELL_STATIC = 2  # fixed per-cell offsets (sim/topology/variation.py)
     RRC_RATIO = 3  # noise on RRC-connected per active UE (sim/traffic/generate.py)
     FAULTS = 4  # random fault draws, one stream per target and run day (sim/faults/schedule.py)
+    ENGINE_P3 = 5  # Phase 3 counters (UL TBs, MCS, PRB samples), separate from ENGINE draws
 
 
 def cell_stream(seed: int, gnb_id: int, index: int, purpose: Purpose) -> np.random.Generator:

@@ -54,7 +54,16 @@
       "bler_low_sinr_extra": 0.2,
       "bler_sinr_ref_db": 5.0,
       "bler_sinr_slope_db": 2.0,
-      "harq_residual_exponent": 3
+      "harq_residual_exponent": 3,
+      "ul_active_ue_ratio": 0.6,
+      "active_max_z": 2.0,
+      "prb_second_sd": 0.08,
+      "queue_rho_max": 0.95,
+      "rlc_delay_base_ms": 2.0,
+      "air_if_delay_slots": 2.0,
+      "harq_rtt_slots": 8.0,
+      "rach_preambles_per_attempt": 1.1,
+      "rach_group_b_share": 0.1
     }
   },
   "output": {
@@ -575,16 +584,20 @@
           "aggregation": "avg"
         },
         {
-          "name": "RRU.PrbTotDl",
+          "name": "RRU.PrbDl",
           "clause": "5.1.1.2.1",
           "unit": "%",
-          "aggregation": "avg"
+          "aggregation": "weighted_avg",
+          "weight": "RRU.PrbAvailDl",
+          "note": "TS 28.552 V18.6.0 name (5.1.1.2.1/2); earlier releases: RRU.PrbTotDl/Ul. Rolled up weighted by PRBs available, so outage minutes (PrbAvail = 0) drop out"
         },
         {
-          "name": "RRU.PrbTotUl",
+          "name": "RRU.PrbUl",
           "clause": "5.1.1.2.2",
           "unit": "%",
-          "aggregation": "avg"
+          "aggregation": "weighted_avg",
+          "weight": "RRU.PrbAvailUl",
+          "note": "TS 28.552 V18.6.0 name (5.1.1.2.1/2); earlier releases: RRU.PrbTotDl/Ul. Rolled up weighted by PRBs available, so outage minutes (PrbAvail = 0) drop out"
         },
         {
           "name": "RRU.PrbTotDlDist",

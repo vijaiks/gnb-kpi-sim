@@ -122,3 +122,44 @@ def capacity_mbps(
     """Cell capacity when all PRBs are used: PRBs x REs/s x bit/s/Hz x layers x time share."""
     res_per_s = max_prb * SUBCARRIERS_PER_PRB * SYMBOLS_PER_SLOT * slots_per_second(scs_khz)
     return res_per_s * se * rank_ * direction_fraction * (1.0 - overhead) / 1e6
+
+
+# TS 38.214 PDSCH MCS tables: (modulation order Qm, target code rate R x 1024) per MCS index.
+# Spectral efficiency = Qm x R / 1024. The table follows the highest modulation of the SE model
+# (carriers.*.max_mod_dl, see sim.config.models.MCS_TABLES).
+MCS_TABLES_QM_R: dict[str, tuple[tuple[int, float], ...]] = {
+    # Table 5.1.3.1-1 (up to 64QAM), MCS 0..28
+    "64QAM": (
+        (2, 120), (2, 157), (2, 193), (2, 251), (2, 308), (2, 379), (2, 449), (2, 526),
+        (2, 602), (2, 679), (4, 340), (4, 378), (4, 434), (4, 490), (4, 553), (4, 616),
+        (4, 658), (6, 438), (6, 466), (6, 517), (6, 567), (6, 616), (6, 666), (6, 719),
+        (6, 772), (6, 822), (6, 873), (6, 910), (6, 948),
+    ),
+    # Table 5.1.3.1-2 (up to 256QAM), MCS 0..27
+    "256QAM": (
+        (2, 120), (2, 193), (2, 308), (2, 449), (2, 602), (4, 378), (4, 434), (4, 490),
+        (4, 553), (4, 616), (4, 658), (6, 466), (6, 517), (6, 567), (6, 616), (6, 666),
+        (6, 719), (6, 772), (6, 822), (6, 873), (8, 682.5), (8, 711), (8, 754), (8, 797),
+        (8, 841), (8, 885), (8, 916.5), (8, 948),
+    ),
+}  # fmt: skip
+
+
+def mcs_spectral_efficiency(max_mod: str) -> np.ndarray:
+    return np.array([qm * r / 1024.0 for qm, r in MCS_TABLES_QM_R[max_mod]])
+
+
+def mcs_thresholds(max_mod: str, m: ModelConfig) -> np.ndarray:
+    """SINR (dB) at which MCS 1..N-1 become usable: the MCS spectral efficiency mapped onto the
+    CQI SE -> SINR thresholds of the same modulation (linear interpolation; ASSUMPTIONS.md C14)."""
+    se_cqi = SE_TABLES[max_mod][1:]  # CQI 1..15
+    return np.interp(mcs_spectral_efficiency(max_mod)[1:], se_cqi, cqi_thresholds(m))
+
+
+def interval_probs(sinr_mean_db: np.ndarray, sinr_std_db: float, thresholds: np.ndarray):
+    """P(bin = k), k = 0..len(thresholds), per-report SINR ~ N(mean, std). Shape (T, n_bins)."""
+    cdf = norm_cdf((thresholds[None, :] - sinr_mean_db[:, None]) / sinr_std_db)
+    cdf = np.maximum.accumulate(cdf, axis=1)
+    edges = np.concatenate([np.zeros((len(sinr_mean_db), 1)), cdf, np.ones((len(cdf), 1))], 1)
+    probs = np.clip(np.diff(edges, axis=1), 0.0, None)
+    return probs / probs.sum(axis=1, keepdims=True)

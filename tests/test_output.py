@@ -71,8 +71,10 @@ def test_record_to_row(day_rops) -> None:
     row = dict(zip(COLUMNS, du, strict=True))
     assert row["begin_time"] == datetime(2026, 1, 5, 8, tzinfo=UTC)
     assert row["meas_obj_class"] == "NRCellDU" and row["cell_id"] == "gnb1001-c001"
-    assert set(row["dists"]) == {"CARR.WBCQIDist"} and len(row["dists"]["CARR.WBCQIDist"]) == 16
-    assert "CARR.WBCQIDist" not in row["counters"]
+    dists = {"CARR.WBCQIDist": 16, "RRU.PrbTotDlDist": 10, "CARR.PDSCHMCSDist": 28}
+    dists["CARR.PUSCHMCSDist"] = 28
+    assert {k: len(v) for k, v in row["dists"].items()} == dists
+    assert not set(dists) & set(row["counters"])
     assert all(isinstance(v, float) for v in row["counters"].values())
     assert row["suspect"] == 0 and row["active_faults"] == []
     assert dict(zip(COLUMNS, cu, strict=True))["vendor_ext"] == {}
