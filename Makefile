@@ -68,10 +68,10 @@ SIM_ARGS := $(SIM_RELEASE) deploy/helm/sim \
 .PHONY: help install lock lint format test versions check-context template up-dev migrate verify-dev \
 	grafana-port-forward down docker-build kind-load ch-port-forward backfill-local pm-check \
 	backfill-dev dashboards gen-sql register-schemas schema-check sim-up sim-ctl pipeline-check drop-run replay-errors verify-run \
-	test-integration
+	test-integration e2e golden-check golden-update
 
 help: ## List targets
-	@grep -hE '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-22s %s\n", $$1, $$2}'
+	@grep -hE '^[a-z0-9-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-22s %s\n", $$1, $$2}'
 
 install: ## Create .venv (Python from .python-version) and install exactly what uv.lock pins
 	$(UV) sync --locked
@@ -204,3 +204,12 @@ drop-run: check-context ## Delete RUN_ID (pm_1m, sim_runs, ran_events); waits fo
 
 test-integration: check-context ## Run tests/integration against the kind-dev ClickHouse (throwaway db gnb_it)
 	deploy/scripts/test-integration.sh $(EXPECTED_CONTEXT) $(CH_NS)
+
+e2e: ## From zero: new kind cluster kind-e2e, up-dev, migrate, schemas, 7-day run, verify-run, down (STOP_DEV=1, KEEP=1, E2E_DAYS)
+	deploy/scripts/e2e.sh
+
+golden-check: ## 1-day Parquet run (no cluster), schema-validated; canonical checksum vs tests/golden/scn1-1d.json
+	$(UV) run --locked python -m sim.tools.golden check
+
+golden-update: ## Rewrite tests/golden/scn1-1d.json (intended model change or numpy minor version; same PR)
+	$(UV) run --locked python -m sim.tools.golden update

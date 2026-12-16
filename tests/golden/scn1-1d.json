@@ -1,0 +1,15 @@
+{
+  "description": "1-day Parquet run of scenario 1 (python -m sim.tools.golden): canonical checksums of the PM records and labels. Regenerate with make golden-update after an intended model change or a numpy minor-version change, in the same PR.",
+  "config": "config/scenario-1.v2.json",
+  "run_id": "golden-1d",
+  "days": 1,
+  "pm": {
+    "rows": 440640,
+    "sha256": "64ef9c0c38b136c372ac572a76d81d10f635181a3a29e952b3099e9434c1ecb8"
+  },
+  "events": {
+    "rows": 4,
+    "sha256": "514c7fe3544c24e7c2e5feba917df9fa6628d46258695c131518f25b4e383702"
+  },
+  "numpy": "2.4.6"
+}

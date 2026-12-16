@@ -6,7 +6,8 @@
 
 Modes (sim/pacing.py): backfill = no pacing ("speed max"); accelerated = one ROP every
 60/speed s (speed may be "max"); realtime = one ROP per minute of wall clock, starting at the
-current UTC minute. Output: kafka (default), clickhouse (direct, for tests) or none.
+current UTC minute. Output: kafka (default), clickhouse (direct, for tests), parquet (files in
+--out DIR, no cluster; sim/output/parquet.py) or none.
 
 Connection settings come from the environment, never the command line:
   KAFKA_BOOTSTRAP_SERVERS (default: output.kafka.bootstrap_servers of the config)
@@ -47,6 +48,7 @@ from sim.output import (
 )
 from sim.output.kafka import KINDS as KAFKA_KINDS
 from sim.output.kafka import DeliveryError, KafkaWriter, LocalSchema
+from sim.output.parquet import ParquetWriter
 from sim.output.redis_latest import LatestCache, redis_client
 from sim.output.topology import topology_records
 from sim.pacing import Mode, Pacer, parse_speed, speed_label
@@ -254,10 +256,16 @@ def schema_paths(base: str | Path = ".") -> dict[str, Path]:
     return {k: Path(base) / v for k, v in SCHEMAS.items()}
 
 
-def make_writer(kind: str, scn: Scenario, schemas: dict[str, Path]) -> Writer:
+def make_writer(
+    kind: str, scn: Scenario, schemas: dict[str, Path], out: str | None = None
+) -> Writer:
     env = os.environ
     if kind == "none":
         return NullWriter()
+    if kind == "parquet":
+        if not out:
+            raise ValueError("--output parquet needs --out DIR")
+        return ParquetWriter(out)
     if kind == "kafka":
         root = schemas["pm"].parent  # schemas/ with registry.json
         url = env.get("SCHEMA_REGISTRY_URL", "").strip()
@@ -301,7 +309,8 @@ def parse_args(argv: list[str] | None) -> argparse.Namespace:
     p.add_argument("--run-id", required=True, help="run identifier (also the pm_1m partition)")
     p.add_argument("--seed", type=int, help="override run.seed")
     p.add_argument("--validate", choices=["all", "sample", "off"], default="sample")
-    p.add_argument("--output", choices=["kafka", "clickhouse", "none"], default="kafka")
+    p.add_argument("--output", choices=["kafka", "clickhouse", "parquet", "none"], default="kafka")
+    p.add_argument("--out", help="--output parquet: directory for pm/events.parquet, run.json")
     p.add_argument("--latest-cache", action="store_true", help="paced modes: Redis pm:latest:*")
     p.add_argument("--schemas", default=".", help="directory containing schemas/")
     p.add_argument("--batch-minutes", type=int, default=60, help="ROPs per write when unpaced")
@@ -310,6 +319,8 @@ def parse_args(argv: list[str] | None) -> argparse.Namespace:
         p.error("--days must be >= 1")
     if args.days is None and args.mode == "backfill":
         p.error("--days is required in backfill mode")
+    if args.output == "parquet" and not args.out:
+        p.error("--output parquet needs --out DIR")
     if args.batch_minutes < 1:
         p.error("--batch-minutes must be >= 1")
     try:
@@ -332,7 +343,7 @@ def main(argv: list[str] | None = None) -> int:
         schemas = schema_paths(args.schemas)
         validator = RecordValidator(schemas["pm"], mode=args.validate)
         event_validator = RecordValidator(schemas["event"], mode="all")
-        writer = make_writer(args.output, scn, schemas)
+        writer = make_writer(args.output, scn, schemas, args.out)
         cache = make_cache(scn) if args.latest_cache else None
         req = RunRequest(args.run_id, args.mode, args.speed, args.days, args.seed)
         try:

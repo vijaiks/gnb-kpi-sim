@@ -1,0 +1,9 @@
+# Throwaway cluster for make e2e (deploy/scripts/e2e.sh): same node layout as the dev cluster
+# (one control plane, two workers), no host port mappings so it can coexist with dev.
+# The node image is pinned in deploy/versions.env (KIND_NODE_IMAGE).
+kind: Cluster
+apiVersion: kind.x-k8s.io/v1alpha4
+nodes:
+  - role: control-plane
+  - role: worker
+  - role: worker
