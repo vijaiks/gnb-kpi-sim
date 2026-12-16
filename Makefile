@@ -137,9 +137,15 @@ down: check-context ## Remove all releases, the Strimzi CRDs and the sim, obs an
 	-$(HELM) uninstall $(CH_RELEASE) --namespace $(CH_NS) --wait
 	-$(HELM) uninstall $(APICURIO_RELEASE) --namespace $(CH_NS) --wait
 	-$(HELM) uninstall $(REDIS_RELEASE) --namespace $(CH_NS) --wait
+	@# KafkaTopics carry the topic operator's finalizer: delete them while the operator still runs.
+	-$(KUBECTL) -n $(CH_NS) delete kafkatopics.kafka.strimzi.io --all --wait --timeout=120s
 	-$(HELM) uninstall $(KAFKA_RELEASE) --namespace $(CH_NS) --wait
 	-$(KUBECTL) -n $(CH_NS) wait --for=delete pod -l strimzi.io/cluster=ran-kafka --timeout=180s
 	-$(HELM) uninstall $(STRIMZI_RELEASE) --namespace $(CH_NS) --wait
+	@# Left-over Strimzi resources can no longer be finalized (the operator is gone) and would
+	@# block the CRD delete forever: drop their finalizers.
+	{ $(KUBECTL) -n $(CH_NS) get kafkatopics.kafka.strimzi.io,kafkausers.kafka.strimzi.io -o name 2>/dev/null || true; } | \
+		xargs -r -I{} $(KUBECTL) -n $(CH_NS) patch {} --type=merge -p '{"metadata":{"finalizers":null}}'
 	$(KUBECTL) get crd -o name | { grep '\.strimzi\.io$$' || true; } | xargs -r $(KUBECTL) delete --wait
 	$(KUBECTL) delete namespace $(SIM_NS) $(OBS_NS) $(CH_NS) --ignore-not-found --wait
 

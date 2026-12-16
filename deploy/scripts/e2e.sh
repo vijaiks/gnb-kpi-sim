@@ -105,8 +105,12 @@ ch() { # query the e2e ClickHouse
 
 finish() {
   local rc=$?
+  set +e # cleanup must run to the end: no step of it may abort the rest
   end_step
-  [ -n "$sampler_pid" ] && kill "$sampler_pid" 2>/dev/null && wait "$sampler_pid" 2>/dev/null
+  if [ -n "$sampler_pid" ]; then
+    kill "$sampler_pid" 2>/dev/null
+    wait "$sampler_pid" 2>/dev/null # status 143 (killed): expected, not a failure
+  fi
   if [ "$created" = 1 ]; then
     if [ "$rc" != 0 ] && [ "$KEEP" = 1 ]; then
       log "KEEP=1: leaving cluster $CLUSTER for debugging (context $CTX); remove it with:"
@@ -123,7 +127,12 @@ finish() {
   if [ ${#dev_stopped[@]} -gt 0 ]; then
     log "STOP_DEV=1: starting the dev cluster's nodes again"
     docker start "${dev_stopped[@]}" >/dev/null || rc=1
+    # Right after a restart the API server answers before it authorizes (Forbidden): retry.
+    for _ in $(seq 60); do kubectl --context "kind-$DEV" get nodes >/dev/null 2>&1 && break; sleep 5; done
     kubectl --context "kind-$DEV" wait --for=condition=Ready nodes --all --timeout=300s || rc=1
+    echo "waiting for the dev cluster's pods to be ready again"
+    kubectl --context "kind-$DEV" wait --for=condition=Ready pods --all -A \
+      --field-selector=status.phase!=Succeeded --timeout=600s >/dev/null || rc=1
   fi
   if [ -n "$orig_ctx" ] && kubectl config get-contexts "$orig_ctx" >/dev/null 2>&1; then
     kubectl config use-context "$orig_ctx" >/dev/null
@@ -143,6 +152,7 @@ finish() {
   exit "$rc"
 }
 trap finish EXIT
+trap 'exit 143' INT TERM  # a signal still runs the cleanup in finish
 
 # ---------------------------------------------------------------- preconditions
 step "preconditions"

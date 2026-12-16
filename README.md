@@ -61,6 +61,11 @@ make verify-run RUN_ID=x                   # also: every fault has start + end l
 make drop-run RUN_ID=x TIMEOUT=120         # waits for the run end + lag 0 on all ClickHouse groups, else refuses
 uv run python dashboards/gen_faults_over_kpis.py   # regenerate the Faults over KPIs dashboard JSON
 
+# End-to-end and golden checks
+make e2e STOP_DEV=1     # fresh kind cluster kind-e2e -> 7-day run -> verify-run -> down (17-22 min)
+make golden-check       # no cluster: 1-day Parquet run vs tests/golden/scn1-1d.json (about 4 min)
+uv run python -m sim.run --config config/scenario-1.v2.json --days 1 --run-id x --output parquet --out out/
+
 # Simulator image (no registry: loaded straight into the kind cluster "dev")
 make docker-build  # gnb-kpi-sim:dev
 make kind-load     # kind load docker-image gnb-kpi-sim:dev --name dev
@@ -105,6 +110,38 @@ numpy below 2.5 (`numpy>=2.4.6,<2.5`), and `uv.lock` resolves one version for ev
 Moving to numpy 2.5 is a deliberate change: in the same PR, regenerate the goldens
 (`tests/data/phase2_checksums.json`) and add a CHANGELOG note that runs made before it are not
 reproducible on the new version.
+
+### End-to-end check (`make e2e`)
+
+`make e2e` proves the platform from zero in one command: it creates a throwaway kind cluster
+(`kind-e2e`, `deploy/kind/e2e.yaml`, node image pinned in `deploy/versions.env`), runs
+`make up-dev`, `migrate`, `register-schemas` and `sim-up`, a 7-day accelerated run, waits until
+ClickHouse has ingested everything, checks the row count against the config
+(306 × 10,080 = 3,084,480) and `make verify-run` (including the label checks), then
+`make down` and deletes the cluster. It prints the time of each step and the total, and exits
+non-zero on any failure (`KEEP=1` keeps a failed cluster for debugging).
+
+It never touches the dev cluster silently: while `kind-dev` runs, e2e refuses unless
+`STOP_DEV=1`, which stops dev's node containers for the run and starts them again at the end
+(their data is kept). It also refuses with less than 10 GiB free (`E2E_MIN_FREE_GIB`).
+
+Resources measured over four `make e2e` runs (kind v0.33.0, 3 nodes, 12 CPUs, Docker Desktop on WSL2):
+
+| | Peak |
+|---|---|
+| RAM, the three kind node containers | 7.0–7.7 GiB (plan for 8 GiB free) |
+| Disk, node `/var` (container images, PVs, logs) | 12.4–13.4 GiB (plan for 15 GiB) |
+| of which ClickHouse `pm_1m` (7 days, compressed) | 0.54 GiB |
+| of which Kafka log directory | 2.0 GiB |
+| Total time | 17–22 min: `make up-dev` (image pulls) about 12 min, the 7-day run 2–3 min |
+
+The light CI job `golden` needs no cluster: a 1-day run to Parquet (`--output parquet --out DIR`:
+`pm.parquet` with the `pm_1m` columns, `events.parquet`, `run.json`), every record validated
+against the JSON schema, the files read back with the expected Arrow schemas and row count, and a
+checksum of the canonical records (sorted by `meas_obj_ldn`, `begin_time`; sorted-key JSON;
+floats as `.17g`; the label wall-clock field `published_at` left out) compared with
+`tests/golden/scn1-1d.json`. After an intended model change, or a numpy minor-version change,
+run `make golden-update` and commit the golden in the same PR.
 
 ### Dead-letter table and replay
 
