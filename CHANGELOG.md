@@ -45,7 +45,7 @@ Data from runs made before 0.1.0 is not supported: regenerate it from the seed a
 - **Lower night floor for rural, residential and business (config).** Local hours 01–05 of
   `diurnal_profile` are scaled by 0.5 (rural), 0.4 (residential) and 0.2 (business); transport
   hub, stadium and all other hours are unchanged. Healthy quiet cells now have silent streaks of
-  5 minutes or more (per 1,000 cell-days: rural about 86, residential about 10, business about 2),
+  5 minutes or more (per 1,000 cell-days over 90 days: rural 84, residential 9.9, business 6.0),
   which the old floor never produced. Night load, PRB and energy fall. Calibrated with the new
   `python -m sim.tools.calibrate_night_floor`; ASSUMPTIONS T3a and "Calibration: night floor".
 - **numpy is kept below 2.5 (`numpy>=2.4.6,<2.5`).** `uv.lock` resolved numpy 2.4.6 on

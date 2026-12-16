@@ -264,11 +264,26 @@ values in the config now. λ = mean active UEs 02:00–05:00; "at night" = strea
 | transport_hub | 1.0 | .05 .04 .04 .08 .25 | 5.94 | 0 | 0 | 0 | 0 |
 | stadium | 1.0 | .04 .03 .03 .03 .04 | 38.3 | 0 | 0 | 0 | 0 |
 
-Business 2.0 per 1,000 cell-days is one streak in 490 cell-days; a 90-day run (3,150 business
-cell-days) should show about 6–7. Busy-hour calibration (above) is unaffected: hours 06–00 are
-unchanged. Night PRB, volume and energy fall with the floors. Through C3 the RRC connected/active
-ratio at night rises a little (the shape term 1 − profile/max goes from about 0.88 to 0.94 for
-rural).
+Result of the full 90-day run `p4-90d` (seed 42, faults and events on; healthy = 0 active UEs,
+0 RRC attempts, 100% availability and no active fault or event on the cell):
+
+| persona | silent cell-min | streaks ≥ 5 min | per 1,000 cell-days | starting 02:00–05:00 | longest |
+|---|---|---|---|---|---|
+| rural | 2.01% | 227 | 84.1 | 205 | 11 min |
+| residential | 0.43% | 49 | 9.9 | 47 | 8 min |
+| business | 0.35% | 19 | 6.0 | 16 | 7 min |
+| transport_hub | 0.00% (8 min) | 0 | 0 | 0 | 1 min |
+| stadium | 0 | 0 | 0 | 0 | 0 |
+
+Business streaks happen only on weekend and holiday nights (`weekend_factor` 0.35 lowers λ to
+about 0.6); on weekdays there are none. The 14-day sweep had only 4 weekend days and found one
+business streak, too few to estimate business: its 2.0 is a noisy estimate, the 90-day run gives
+6.0 (19 streaks). No healthy silence lasts a whole 15-minute bucket, so NULL 15-minute KPIs still
+come from faults only.
+
+Busy-hour calibration (above) is unaffected: hours 06–00 are unchanged. Night PRB, volume and
+energy fall with the floors. Side effect: through C3 the night RRC connected/active ratio rises a
+little, because the shape term 1 − profile/max grows (rural from about 0.88 to 0.94).
 
 ## Not modelled
 
