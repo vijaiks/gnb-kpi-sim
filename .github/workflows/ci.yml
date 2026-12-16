@@ -54,6 +54,20 @@ jobs:
           -t gnb-kpi-sim:ci .
       - run: docker run --rm gnb-kpi-sim:ci
 
+  golden:
+    # 1-day run to Parquet without a cluster: every record schema-validated, files read back
+    # with the expected schemas and row count, canonical checksum vs tests/golden/scn1-1d.json.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - name: Load pinned versions
+        run: grep -E '^[A-Z_]+=' deploy/versions.env >> "$GITHUB_ENV"
+      - uses: astral-sh/setup-uv@v7
+        with:
+          version: ${{ env.UV_VERSION }}
+      - run: uv sync --locked
+      - run: make golden-check
+
   integration:
     # Record parser, dedup, rollup and KPI views against a real ClickHouse (pinned image).
     runs-on: ubuntu-latest

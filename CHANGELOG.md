@@ -72,6 +72,14 @@ Data from runs made before 0.1.0 is not supported: regenerate it from the seed a
 
 ### Added
 
+- **`make e2e`:** from zero on a throwaway kind cluster (`kind-e2e`) to a verified 7-day run
+  (3,084,480 rows, `verify-run` including labels) and back (`make down`, cluster deleted); refuses
+  while the dev cluster runs unless `STOP_DEV=1`; prints step times, total time, peak RAM and disk.
+- **CI job `golden` and `--output parquet`:** a 1-day Parquet run, schema-validated, read back
+  and compared by canonical checksum with `tests/golden/scn1-1d.json` (`make golden-check`,
+  `make golden-update`).
+- **`make down` no longer hangs on Kafka topics:** they are deleted while the topic operator
+  still runs, and any left-over Strimzi finalizers are cleared before the CRDs are deleted.
 - **Phase 3: faults, scenario events and the remaining NR cell counters.**
   - Fault injector (random and scheduled faults) and scenario events (stadium match, outage
     spillover); fault effects on traffic and on the radio engine.

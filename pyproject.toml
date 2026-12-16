@@ -19,6 +19,7 @@ dependencies = [
     "confluent-kafka>=2.16.2",
     "redis>=8.2.0",
     "uvicorn>=0.56.0",
+    "pyarrow>=26.0.1",
 ]
 
 # Dev-only tools (PEP 735). `uv sync` installs this group by default; exact versions live in uv.lock.

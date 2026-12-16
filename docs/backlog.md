@@ -45,6 +45,15 @@ is expected to be picked up.
   gNBs) exist side by side. Replace both with one call that returns a single result with cells
   and gNBs (as `SimDay` does), and update the tests that use `Engine.day` directly.
 
+## Developer tooling (phase to be decided)
+
+- **Preload images into kind from the local Docker cache.** `make e2e` spends about 12 of its
+  17–22 minutes in `make up-dev`, mostly pulling the same pinned images (Strimzi, Kafka,
+  Apicurio, Redis, ClickHouse, Grafana) into a fresh cluster. Pull them once on the host
+  (`docker pull`, tags from `deploy/versions.env`) and `kind load docker-image` them right after
+  `kind create cluster`; the image list must come from `versions.env` and the rendered charts so
+  it cannot drift. Measure the e2e time before and after.
+
 ## Before the public release
 
 - **Split slow tests.** Mark the tests that simulate full days `@pytest.mark.slow`. The default
