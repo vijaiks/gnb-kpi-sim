@@ -18,27 +18,45 @@ CREATE OR REPLACE VIEW default.pm_15m AS
         any(src_persona) AS persona,
         max(src_suspect) AS suspect,
         count() AS rops,
-        map(
+        CAST(map(
             'RRU.PrbUsedDl', avg(src_counters['RRU.PrbUsedDl']),
             'RRU.PrbUsedUl', avg(src_counters['RRU.PrbUsedUl']),
-            'RRU.PrbAvailDl', toFloat64(argMax(src_counters['RRU.PrbAvailDl'], begin_time)),
-            'RRU.PrbAvailUl', toFloat64(argMax(src_counters['RRU.PrbAvailUl'], begin_time)),
-            'RRU.PrbTotDl', avg(src_counters['RRU.PrbTotDl']),
-            'RRU.PrbTotUl', avg(src_counters['RRU.PrbTotUl']),
-            'DRB.UEThpDl', if(sum(src_vendor_ext['VS.ThpTimeDl']) > 0, 1000.0 * sum(src_vendor_ext['VS.ThpVolDl']) / sum(src_vendor_ext['VS.ThpTimeDl']), nan),
-            'DRB.UEThpUl', if(sum(src_vendor_ext['VS.ThpTimeUl']) > 0, 1000.0 * sum(src_vendor_ext['VS.ThpVolUl']) / sum(src_vendor_ext['VS.ThpTimeUl']), nan),
+            'RRU.PrbAvailDl', avg(src_counters['RRU.PrbAvailDl']),
+            'RRU.PrbAvailUl', avg(src_counters['RRU.PrbAvailUl']),
+            'RRU.PrbDl', if(sum(src_counters['RRU.PrbAvailDl']) > 0, sum(src_counters['RRU.PrbDl'] * src_counters['RRU.PrbAvailDl']) / sum(src_counters['RRU.PrbAvailDl']), NULL),
+            'RRU.PrbUl', if(sum(src_counters['RRU.PrbAvailUl']) > 0, sum(src_counters['RRU.PrbUl'] * src_counters['RRU.PrbAvailUl']) / sum(src_counters['RRU.PrbAvailUl']), NULL),
+            'DRB.UEThpDl', if(sum(src_vendor_ext['VS.ThpTimeDl']) > 0, 1000.0 * sum(src_vendor_ext['VS.ThpVolDl']) / sum(src_vendor_ext['VS.ThpTimeDl']), NULL),
+            'DRB.UEThpUl', if(sum(src_vendor_ext['VS.ThpTimeUl']) > 0, 1000.0 * sum(src_vendor_ext['VS.ThpVolUl']) / sum(src_vendor_ext['VS.ThpTimeUl']), NULL),
             'DRB.MeanActiveUeDl', avg(src_counters['DRB.MeanActiveUeDl']),
+            'DRB.MaxActiveUeDl', toFloat64(max(src_counters['DRB.MaxActiveUeDl'])),
+            'DRB.MeanActiveUeUl', avg(src_counters['DRB.MeanActiveUeUl']),
+            'DRB.MaxActiveUeUl', toFloat64(max(src_counters['DRB.MaxActiveUeUl'])),
+            'DRB.RlcSduDelayDl', if(sum(src_counters['TB.TotNbrDl']) > 0, sum(src_counters['DRB.RlcSduDelayDl'] * src_counters['TB.TotNbrDl']) / sum(src_counters['TB.TotNbrDl']), NULL),
+            'DRB.AirIfDelayDl', if(sum(src_counters['TB.TotNbrDl']) > 0, sum(src_counters['DRB.AirIfDelayDl'] * src_counters['TB.TotNbrDl']) / sum(src_counters['TB.TotNbrDl']), NULL),
             'TB.TotNbrDl', toFloat64(sum(src_counters['TB.TotNbrDl'])),
-            'TB.ErrTotalNbrDl', toFloat64(sum(src_counters['TB.ErrTotalNbrDl'])),
-            'TB.ResidualErrNbrDl', toFloat64(sum(src_counters['TB.ResidualErrNbrDl']))) AS counters,
-        map(
-            'CARR.WBCQIDist', sumForEach(src_dists['CARR.WBCQIDist'])) AS dists,
-        map(
+            'TB.ErrTotNbrDl', toFloat64(sum(src_counters['TB.ErrTotNbrDl'])),
+            'TB.ResidualErrNbrDl', toFloat64(sum(src_counters['TB.ResidualErrNbrDl'])),
+            'TB.TotNbrUl', toFloat64(sum(src_counters['TB.TotNbrUl'])),
+            'TB.ErrTotNbrUl', toFloat64(sum(src_counters['TB.ErrTotNbrUl'])),
+            'TB.ResidualErrNbrUl', toFloat64(sum(src_counters['TB.ResidualErrNbrUl'])),
+            'RACH.PreambleDedCell', avg(src_counters['RACH.PreambleDedCell']),
+            'RACH.PreambleACell', avg(src_counters['RACH.PreambleACell']),
+            'RACH.PreambleBCell', avg(src_counters['RACH.PreambleBCell']),
+            'CellAvailNRCellDU', avg(src_counters['CellAvailNRCellDU'])), 'Map(String, Nullable(Float64))') AS counters,
+        CAST(map(
+            'RRU.PrbTotDlDist', sumForEach(src_dists['RRU.PrbTotDlDist']),
+            'CARR.WBCQIDist', sumForEach(src_dists['CARR.WBCQIDist']),
+            'CARR.PDSCHMCSDist', sumForEach(src_dists['CARR.PDSCHMCSDist']),
+            'CARR.PUSCHMCSDist', sumForEach(src_dists['CARR.PUSCHMCSDist'])), 'Map(String, Array(UInt64))') AS dists,
+        CAST(map(
             'VS.SinrAvgDb', avg(src_vendor_ext['VS.SinrAvgDb']),
             'VS.ThpVolDl', toFloat64(sum(src_vendor_ext['VS.ThpVolDl'])),
             'VS.ThpTimeDl', toFloat64(sum(src_vendor_ext['VS.ThpTimeDl'])),
             'VS.ThpVolUl', toFloat64(sum(src_vendor_ext['VS.ThpVolUl'])),
-            'VS.ThpTimeUl', toFloat64(sum(src_vendor_ext['VS.ThpTimeUl']))) AS vendor_ext
+            'VS.ThpTimeUl', toFloat64(sum(src_vendor_ext['VS.ThpTimeUl'])),
+            'VS.RACH.PreambleACellCnt', toFloat64(sum(src_vendor_ext['VS.RACH.PreambleACellCnt'])),
+            'VS.RACH.PreambleBCellCnt', toFloat64(sum(src_vendor_ext['VS.RACH.PreambleBCellCnt'])),
+            'VS.RACH.PreambleDedCellCnt', toFloat64(sum(src_vendor_ext['VS.RACH.PreambleDedCellCnt']))), 'Map(String, Nullable(Float64))') AS vendor_ext
     FROM (
         SELECT begin_time, run_id, meas_obj_class, meas_obj_ldn, seed AS src_seed, gnb_id AS src_gnb_id, cell_id AS src_cell_id, persona AS src_persona, suspect AS src_suspect, counters AS src_counters, dists AS src_dists, vendor_ext AS src_vendor_ext
         FROM default.pm_1m FINAL
@@ -57,17 +75,80 @@ CREATE OR REPLACE VIEW default.pm_15m AS
         any(src_persona) AS persona,
         max(src_suspect) AS suspect,
         count() AS rops,
-        map(
+        CAST(map(
             'RRC.ConnMean', avg(src_counters['RRC.ConnMean']),
             'RRC.ConnMax', toFloat64(max(src_counters['RRC.ConnMax'])),
             'RRC.ConnEstabAtt', toFloat64(sum(src_counters['RRC.ConnEstabAtt'])),
-            'RRC.ConnEstabSucc', toFloat64(sum(src_counters['RRC.ConnEstabSucc']))) AS counters,
+            'RRC.ConnEstabSucc', toFloat64(sum(src_counters['RRC.ConnEstabSucc'])),
+            'UECNTX.ConnEstabAtt', toFloat64(sum(src_counters['UECNTX.ConnEstabAtt'])),
+            'UECNTX.ConnEstabSucc', toFloat64(sum(src_counters['UECNTX.ConnEstabSucc'])),
+            'DRB.EstabAtt', toFloat64(sum(src_counters['DRB.EstabAtt'])),
+            'DRB.EstabSucc', toFloat64(sum(src_counters['DRB.EstabSucc'])),
+            'DRB.RelActNbr', toFloat64(sum(src_counters['DRB.RelActNbr'])),
+            'DRB.SessionTime', toFloat64(sum(src_counters['DRB.SessionTime'])),
+            'RRC.ReEstabAtt', toFloat64(sum(src_counters['RRC.ReEstabAtt'])),
+            'RRC.ReEstabSuccWithUeContext', toFloat64(sum(src_counters['RRC.ReEstabSuccWithUeContext'])),
+            'RRC.ReEstabSuccWithoutUeContext', toFloat64(sum(src_counters['RRC.ReEstabSuccWithoutUeContext'])),
+            'MM.HoExeIntraReq', toFloat64(sum(src_counters['MM.HoExeIntraReq'])),
+            'MM.HoExeIntraSucc', toFloat64(sum(src_counters['MM.HoExeIntraSucc'])),
+            'MM.HoExeInterReq', toFloat64(sum(src_counters['MM.HoExeInterReq'])),
+            'MM.HoExeInterSucc', toFloat64(sum(src_counters['MM.HoExeInterSucc'])),
+            'DRB.PdcpSduVolumeDL', toFloat64(sum(src_counters['DRB.PdcpSduVolumeDL'])),
+            'DRB.PdcpSduVolumeUL', toFloat64(sum(src_counters['DRB.PdcpSduVolumeUL']))), 'Map(String, Nullable(Float64))') AS counters,
         CAST(map(), 'Map(String, Array(UInt64))') AS dists,
-        CAST(map(), 'Map(String, Float64)') AS vendor_ext
+        CAST(map(), 'Map(String, Nullable(Float64))') AS vendor_ext
     FROM (
         SELECT begin_time, run_id, meas_obj_class, meas_obj_ldn, seed AS src_seed, gnb_id AS src_gnb_id, cell_id AS src_cell_id, persona AS src_persona, suspect AS src_suspect, counters AS src_counters, dists AS src_dists, vendor_ext AS src_vendor_ext
         FROM default.pm_1m FINAL
         WHERE meas_obj_class = 'NRCellCU' AND run_id = {run_id:String} AND begin_time >= {from:DateTime64(0, 'UTC')} AND begin_time < {to:DateTime64(0, 'UTC')})
+    GROUP BY bucket_start, run_id, meas_obj_class, meas_obj_ldn
+    UNION ALL
+    SELECT
+        toStartOfInterval(begin_time, INTERVAL 15 MINUTE) AS bucket_start,
+        toUInt32(900) AS granularity_sec,
+        run_id,
+        meas_obj_class,
+        meas_obj_ldn,
+        any(src_seed) AS seed,
+        any(src_gnb_id) AS gnb_id,
+        any(src_cell_id) AS cell_id,
+        any(src_persona) AS persona,
+        max(src_suspect) AS suspect,
+        count() AS rops,
+        CAST(map(
+            'DRB.PdcpSduDelayDl', if(sum(src_vendor_ext['VS.PdcpSduNbrDl']) > 0, sum(src_counters['DRB.PdcpSduDelayDl'] * src_vendor_ext['VS.PdcpSduNbrDl']) / sum(src_vendor_ext['VS.PdcpSduNbrDl']), NULL)), 'Map(String, Nullable(Float64))') AS counters,
+        CAST(map(), 'Map(String, Array(UInt64))') AS dists,
+        CAST(map(
+            'VS.PdcpSduNbrDl', toFloat64(sum(src_vendor_ext['VS.PdcpSduNbrDl']))), 'Map(String, Nullable(Float64))') AS vendor_ext
+    FROM (
+        SELECT begin_time, run_id, meas_obj_class, meas_obj_ldn, seed AS src_seed, gnb_id AS src_gnb_id, cell_id AS src_cell_id, persona AS src_persona, suspect AS src_suspect, counters AS src_counters, dists AS src_dists, vendor_ext AS src_vendor_ext
+        FROM default.pm_1m FINAL
+        WHERE meas_obj_class = 'GNBCUUPFunction' AND run_id = {run_id:String} AND begin_time >= {from:DateTime64(0, 'UTC')} AND begin_time < {to:DateTime64(0, 'UTC')})
+    GROUP BY bucket_start, run_id, meas_obj_class, meas_obj_ldn
+    UNION ALL
+    SELECT
+        toStartOfInterval(begin_time, INTERVAL 15 MINUTE) AS bucket_start,
+        toUInt32(900) AS granularity_sec,
+        run_id,
+        meas_obj_class,
+        meas_obj_ldn,
+        any(src_seed) AS seed,
+        any(src_gnb_id) AS gnb_id,
+        any(src_cell_id) AS cell_id,
+        any(src_persona) AS persona,
+        max(src_suspect) AS suspect,
+        count() AS rops,
+        CAST(map(
+            'PEE.AvgPower', avg(src_counters['PEE.AvgPower']),
+            'PEE.MinPower', toFloat64(min(src_counters['PEE.MinPower'])),
+            'PEE.MaxPower', toFloat64(max(src_counters['PEE.MaxPower'])),
+            'PEE.Energy', toFloat64(sum(src_counters['PEE.Energy']))), 'Map(String, Nullable(Float64))') AS counters,
+        CAST(map(), 'Map(String, Array(UInt64))') AS dists,
+        CAST(map(), 'Map(String, Nullable(Float64))') AS vendor_ext
+    FROM (
+        SELECT begin_time, run_id, meas_obj_class, meas_obj_ldn, seed AS src_seed, gnb_id AS src_gnb_id, cell_id AS src_cell_id, persona AS src_persona, suspect AS src_suspect, counters AS src_counters, dists AS src_dists, vendor_ext AS src_vendor_ext
+        FROM default.pm_1m FINAL
+        WHERE meas_obj_class = 'PEE' AND run_id = {run_id:String} AND begin_time >= {from:DateTime64(0, 'UTC')} AND begin_time < {to:DateTime64(0, 'UTC')})
     GROUP BY bucket_start, run_id, meas_obj_class, meas_obj_ldn;
 
 CREATE OR REPLACE VIEW default.pm_1h AS
@@ -83,27 +164,45 @@ CREATE OR REPLACE VIEW default.pm_1h AS
         any(src_persona) AS persona,
         max(src_suspect) AS suspect,
         count() AS rops,
-        map(
+        CAST(map(
             'RRU.PrbUsedDl', avg(src_counters['RRU.PrbUsedDl']),
             'RRU.PrbUsedUl', avg(src_counters['RRU.PrbUsedUl']),
-            'RRU.PrbAvailDl', toFloat64(argMax(src_counters['RRU.PrbAvailDl'], begin_time)),
-            'RRU.PrbAvailUl', toFloat64(argMax(src_counters['RRU.PrbAvailUl'], begin_time)),
-            'RRU.PrbTotDl', avg(src_counters['RRU.PrbTotDl']),
-            'RRU.PrbTotUl', avg(src_counters['RRU.PrbTotUl']),
-            'DRB.UEThpDl', if(sum(src_vendor_ext['VS.ThpTimeDl']) > 0, 1000.0 * sum(src_vendor_ext['VS.ThpVolDl']) / sum(src_vendor_ext['VS.ThpTimeDl']), nan),
-            'DRB.UEThpUl', if(sum(src_vendor_ext['VS.ThpTimeUl']) > 0, 1000.0 * sum(src_vendor_ext['VS.ThpVolUl']) / sum(src_vendor_ext['VS.ThpTimeUl']), nan),
+            'RRU.PrbAvailDl', avg(src_counters['RRU.PrbAvailDl']),
+            'RRU.PrbAvailUl', avg(src_counters['RRU.PrbAvailUl']),
+            'RRU.PrbDl', if(sum(src_counters['RRU.PrbAvailDl']) > 0, sum(src_counters['RRU.PrbDl'] * src_counters['RRU.PrbAvailDl']) / sum(src_counters['RRU.PrbAvailDl']), NULL),
+            'RRU.PrbUl', if(sum(src_counters['RRU.PrbAvailUl']) > 0, sum(src_counters['RRU.PrbUl'] * src_counters['RRU.PrbAvailUl']) / sum(src_counters['RRU.PrbAvailUl']), NULL),
+            'DRB.UEThpDl', if(sum(src_vendor_ext['VS.ThpTimeDl']) > 0, 1000.0 * sum(src_vendor_ext['VS.ThpVolDl']) / sum(src_vendor_ext['VS.ThpTimeDl']), NULL),
+            'DRB.UEThpUl', if(sum(src_vendor_ext['VS.ThpTimeUl']) > 0, 1000.0 * sum(src_vendor_ext['VS.ThpVolUl']) / sum(src_vendor_ext['VS.ThpTimeUl']), NULL),
             'DRB.MeanActiveUeDl', avg(src_counters['DRB.MeanActiveUeDl']),
+            'DRB.MaxActiveUeDl', toFloat64(max(src_counters['DRB.MaxActiveUeDl'])),
+            'DRB.MeanActiveUeUl', avg(src_counters['DRB.MeanActiveUeUl']),
+            'DRB.MaxActiveUeUl', toFloat64(max(src_counters['DRB.MaxActiveUeUl'])),
+            'DRB.RlcSduDelayDl', if(sum(src_counters['TB.TotNbrDl']) > 0, sum(src_counters['DRB.RlcSduDelayDl'] * src_counters['TB.TotNbrDl']) / sum(src_counters['TB.TotNbrDl']), NULL),
+            'DRB.AirIfDelayDl', if(sum(src_counters['TB.TotNbrDl']) > 0, sum(src_counters['DRB.AirIfDelayDl'] * src_counters['TB.TotNbrDl']) / sum(src_counters['TB.TotNbrDl']), NULL),
             'TB.TotNbrDl', toFloat64(sum(src_counters['TB.TotNbrDl'])),
-            'TB.ErrTotalNbrDl', toFloat64(sum(src_counters['TB.ErrTotalNbrDl'])),
-            'TB.ResidualErrNbrDl', toFloat64(sum(src_counters['TB.ResidualErrNbrDl']))) AS counters,
-        map(
-            'CARR.WBCQIDist', sumForEach(src_dists['CARR.WBCQIDist'])) AS dists,
-        map(
+            'TB.ErrTotNbrDl', toFloat64(sum(src_counters['TB.ErrTotNbrDl'])),
+            'TB.ResidualErrNbrDl', toFloat64(sum(src_counters['TB.ResidualErrNbrDl'])),
+            'TB.TotNbrUl', toFloat64(sum(src_counters['TB.TotNbrUl'])),
+            'TB.ErrTotNbrUl', toFloat64(sum(src_counters['TB.ErrTotNbrUl'])),
+            'TB.ResidualErrNbrUl', toFloat64(sum(src_counters['TB.ResidualErrNbrUl'])),
+            'RACH.PreambleDedCell', avg(src_counters['RACH.PreambleDedCell']),
+            'RACH.PreambleACell', avg(src_counters['RACH.PreambleACell']),
+            'RACH.PreambleBCell', avg(src_counters['RACH.PreambleBCell']),
+            'CellAvailNRCellDU', avg(src_counters['CellAvailNRCellDU'])), 'Map(String, Nullable(Float64))') AS counters,
+        CAST(map(
+            'RRU.PrbTotDlDist', sumForEach(src_dists['RRU.PrbTotDlDist']),
+            'CARR.WBCQIDist', sumForEach(src_dists['CARR.WBCQIDist']),
+            'CARR.PDSCHMCSDist', sumForEach(src_dists['CARR.PDSCHMCSDist']),
+            'CARR.PUSCHMCSDist', sumForEach(src_dists['CARR.PUSCHMCSDist'])), 'Map(String, Array(UInt64))') AS dists,
+        CAST(map(
             'VS.SinrAvgDb', avg(src_vendor_ext['VS.SinrAvgDb']),
             'VS.ThpVolDl', toFloat64(sum(src_vendor_ext['VS.ThpVolDl'])),
             'VS.ThpTimeDl', toFloat64(sum(src_vendor_ext['VS.ThpTimeDl'])),
             'VS.ThpVolUl', toFloat64(sum(src_vendor_ext['VS.ThpVolUl'])),
-            'VS.ThpTimeUl', toFloat64(sum(src_vendor_ext['VS.ThpTimeUl']))) AS vendor_ext
+            'VS.ThpTimeUl', toFloat64(sum(src_vendor_ext['VS.ThpTimeUl'])),
+            'VS.RACH.PreambleACellCnt', toFloat64(sum(src_vendor_ext['VS.RACH.PreambleACellCnt'])),
+            'VS.RACH.PreambleBCellCnt', toFloat64(sum(src_vendor_ext['VS.RACH.PreambleBCellCnt'])),
+            'VS.RACH.PreambleDedCellCnt', toFloat64(sum(src_vendor_ext['VS.RACH.PreambleDedCellCnt']))), 'Map(String, Nullable(Float64))') AS vendor_ext
     FROM (
         SELECT begin_time, run_id, meas_obj_class, meas_obj_ldn, seed AS src_seed, gnb_id AS src_gnb_id, cell_id AS src_cell_id, persona AS src_persona, suspect AS src_suspect, counters AS src_counters, dists AS src_dists, vendor_ext AS src_vendor_ext
         FROM default.pm_1m FINAL
@@ -122,15 +221,78 @@ CREATE OR REPLACE VIEW default.pm_1h AS
         any(src_persona) AS persona,
         max(src_suspect) AS suspect,
         count() AS rops,
-        map(
+        CAST(map(
             'RRC.ConnMean', avg(src_counters['RRC.ConnMean']),
             'RRC.ConnMax', toFloat64(max(src_counters['RRC.ConnMax'])),
             'RRC.ConnEstabAtt', toFloat64(sum(src_counters['RRC.ConnEstabAtt'])),
-            'RRC.ConnEstabSucc', toFloat64(sum(src_counters['RRC.ConnEstabSucc']))) AS counters,
+            'RRC.ConnEstabSucc', toFloat64(sum(src_counters['RRC.ConnEstabSucc'])),
+            'UECNTX.ConnEstabAtt', toFloat64(sum(src_counters['UECNTX.ConnEstabAtt'])),
+            'UECNTX.ConnEstabSucc', toFloat64(sum(src_counters['UECNTX.ConnEstabSucc'])),
+            'DRB.EstabAtt', toFloat64(sum(src_counters['DRB.EstabAtt'])),
+            'DRB.EstabSucc', toFloat64(sum(src_counters['DRB.EstabSucc'])),
+            'DRB.RelActNbr', toFloat64(sum(src_counters['DRB.RelActNbr'])),
+            'DRB.SessionTime', toFloat64(sum(src_counters['DRB.SessionTime'])),
+            'RRC.ReEstabAtt', toFloat64(sum(src_counters['RRC.ReEstabAtt'])),
+            'RRC.ReEstabSuccWithUeContext', toFloat64(sum(src_counters['RRC.ReEstabSuccWithUeContext'])),
+            'RRC.ReEstabSuccWithoutUeContext', toFloat64(sum(src_counters['RRC.ReEstabSuccWithoutUeContext'])),
+            'MM.HoExeIntraReq', toFloat64(sum(src_counters['MM.HoExeIntraReq'])),
+            'MM.HoExeIntraSucc', toFloat64(sum(src_counters['MM.HoExeIntraSucc'])),
+            'MM.HoExeInterReq', toFloat64(sum(src_counters['MM.HoExeInterReq'])),
+            'MM.HoExeInterSucc', toFloat64(sum(src_counters['MM.HoExeInterSucc'])),
+            'DRB.PdcpSduVolumeDL', toFloat64(sum(src_counters['DRB.PdcpSduVolumeDL'])),
+            'DRB.PdcpSduVolumeUL', toFloat64(sum(src_counters['DRB.PdcpSduVolumeUL']))), 'Map(String, Nullable(Float64))') AS counters,
         CAST(map(), 'Map(String, Array(UInt64))') AS dists,
-        CAST(map(), 'Map(String, Float64)') AS vendor_ext
+        CAST(map(), 'Map(String, Nullable(Float64))') AS vendor_ext
     FROM (
         SELECT begin_time, run_id, meas_obj_class, meas_obj_ldn, seed AS src_seed, gnb_id AS src_gnb_id, cell_id AS src_cell_id, persona AS src_persona, suspect AS src_suspect, counters AS src_counters, dists AS src_dists, vendor_ext AS src_vendor_ext
         FROM default.pm_1m FINAL
         WHERE meas_obj_class = 'NRCellCU' AND run_id = {run_id:String} AND begin_time >= {from:DateTime64(0, 'UTC')} AND begin_time < {to:DateTime64(0, 'UTC')})
+    GROUP BY bucket_start, run_id, meas_obj_class, meas_obj_ldn
+    UNION ALL
+    SELECT
+        toStartOfInterval(begin_time, INTERVAL 60 MINUTE) AS bucket_start,
+        toUInt32(3600) AS granularity_sec,
+        run_id,
+        meas_obj_class,
+        meas_obj_ldn,
+        any(src_seed) AS seed,
+        any(src_gnb_id) AS gnb_id,
+        any(src_cell_id) AS cell_id,
+        any(src_persona) AS persona,
+        max(src_suspect) AS suspect,
+        count() AS rops,
+        CAST(map(
+            'DRB.PdcpSduDelayDl', if(sum(src_vendor_ext['VS.PdcpSduNbrDl']) > 0, sum(src_counters['DRB.PdcpSduDelayDl'] * src_vendor_ext['VS.PdcpSduNbrDl']) / sum(src_vendor_ext['VS.PdcpSduNbrDl']), NULL)), 'Map(String, Nullable(Float64))') AS counters,
+        CAST(map(), 'Map(String, Array(UInt64))') AS dists,
+        CAST(map(
+            'VS.PdcpSduNbrDl', toFloat64(sum(src_vendor_ext['VS.PdcpSduNbrDl']))), 'Map(String, Nullable(Float64))') AS vendor_ext
+    FROM (
+        SELECT begin_time, run_id, meas_obj_class, meas_obj_ldn, seed AS src_seed, gnb_id AS src_gnb_id, cell_id AS src_cell_id, persona AS src_persona, suspect AS src_suspect, counters AS src_counters, dists AS src_dists, vendor_ext AS src_vendor_ext
+        FROM default.pm_1m FINAL
+        WHERE meas_obj_class = 'GNBCUUPFunction' AND run_id = {run_id:String} AND begin_time >= {from:DateTime64(0, 'UTC')} AND begin_time < {to:DateTime64(0, 'UTC')})
+    GROUP BY bucket_start, run_id, meas_obj_class, meas_obj_ldn
+    UNION ALL
+    SELECT
+        toStartOfInterval(begin_time, INTERVAL 60 MINUTE) AS bucket_start,
+        toUInt32(3600) AS granularity_sec,
+        run_id,
+        meas_obj_class,
+        meas_obj_ldn,
+        any(src_seed) AS seed,
+        any(src_gnb_id) AS gnb_id,
+        any(src_cell_id) AS cell_id,
+        any(src_persona) AS persona,
+        max(src_suspect) AS suspect,
+        count() AS rops,
+        CAST(map(
+            'PEE.AvgPower', avg(src_counters['PEE.AvgPower']),
+            'PEE.MinPower', toFloat64(min(src_counters['PEE.MinPower'])),
+            'PEE.MaxPower', toFloat64(max(src_counters['PEE.MaxPower'])),
+            'PEE.Energy', toFloat64(sum(src_counters['PEE.Energy']))), 'Map(String, Nullable(Float64))') AS counters,
+        CAST(map(), 'Map(String, Array(UInt64))') AS dists,
+        CAST(map(), 'Map(String, Nullable(Float64))') AS vendor_ext
+    FROM (
+        SELECT begin_time, run_id, meas_obj_class, meas_obj_ldn, seed AS src_seed, gnb_id AS src_gnb_id, cell_id AS src_cell_id, persona AS src_persona, suspect AS src_suspect, counters AS src_counters, dists AS src_dists, vendor_ext AS src_vendor_ext
+        FROM default.pm_1m FINAL
+        WHERE meas_obj_class = 'PEE' AND run_id = {run_id:String} AND begin_time >= {from:DateTime64(0, 'UTC')} AND begin_time < {to:DateTime64(0, 'UTC')})
     GROUP BY bucket_start, run_id, meas_obj_class, meas_obj_ldn;

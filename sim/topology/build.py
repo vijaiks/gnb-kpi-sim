@@ -40,7 +40,7 @@ class Cell:
 @dataclass(frozen=True)
 class Topology:
     cells: tuple[Cell, ...]
-    gnb_objects: tuple[ManagedObject, ...]  # GNBCUUPFunction + PEE (no records in Phase 1)
+    gnb_objects: tuple[ManagedObject, ...]  # GNBCUUPFunction + PEE per gNB (records since Phase 3)
 
     @property
     def cell_objects(self) -> tuple[ManagedObject, ...]:

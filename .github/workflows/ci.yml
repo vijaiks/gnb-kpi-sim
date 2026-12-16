@@ -26,6 +26,7 @@ jobs:
   test:
     runs-on: ubuntu-latest
     strategy:
+      fail-fast: false  # a failure on one Python must not hide the result on the other
       matrix:
         python-version: ["3.11", "3.12"]
     steps:
@@ -75,3 +76,51 @@ jobs:
       - run: uv run --locked pytest -q -m clickhouse tests/integration
         env:
           CH_IT_HOST: localhost
+
+  schema-compat:
+    # Record schemas vs the base under BACKWARD (schemas/registry.json), in a throwaway Apicurio.
+    # Includes a negative test: a breaking change (meas_obj_ldn dropped) must fail the check.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0  # the base commit's schemas
+      - name: Load pinned versions
+        run: grep -E '^[A-Z_]+=' deploy/versions.env >> "$GITHUB_ENV"
+      - uses: astral-sh/setup-uv@v7
+        with:
+          version: ${{ env.UV_VERSION }}
+      - run: uv sync --locked
+      - name: Start Apicurio Registry (in-memory, discarded with the runner)
+        run: |
+          docker run -d --name apicurio -p 8080:8080 "$APICURIO_IMAGE:$APICURIO_IMAGE_TAG"
+          for _ in $(seq 120); do
+            curl -fs http://localhost:8080/apis/registry/v3/system/info >/dev/null && break
+            sleep 1
+          done
+      - name: Compatibility check tests (compatible passes, breaking fails)
+        run: uv run --locked pytest -q -m apicurio tests/integration
+        env:
+          APICURIO_IT_URL: http://localhost:8080
+      - name: Negative test - a breaking schema change must fail this job's check
+        run: |
+          bad="$(mktemp -d)"
+          cp schemas/*.json "$bad/"
+          python3 - "$bad/pm-record.schema.json" <<'PY'
+          import json, sys
+          p = sys.argv[1]
+          s = json.load(open(p))
+          s["required"].remove("meas_obj_ldn")
+          del s["properties"]["meas_obj_ldn"]
+          json.dump(s, open(p, "w"), indent=2)
+          PY
+          rc=0
+          deploy/scripts/schema-compat.sh http://localhost:8080 HEAD "$bad" || rc=$?
+          if [ "$rc" -ne 1 ]; then
+            echo "::error::breaking change not detected (exit $rc, expected 1)"
+            exit 1
+          fi
+      - name: Schemas of this change vs the base
+        run: |
+          base="${{ github.event.pull_request.base.sha || github.event.before }}"
+          deploy/scripts/schema-compat.sh http://localhost:8080 "$base"

@@ -17,3 +17,35 @@ is expected to be picked up.
     (`deduplicate_merge_projection_mode`);
   - the extra storage;
   - the effect on merge cost.
+
+- **Materialized columns (or Map subcolumns) for the counters the KPI views use.** The maps
+  `counters`, `dists` and `vendor_ext` are read whole. With the Phase 3 records the 1-day
+  150-cell `kpi_15m` query reads about 300 MiB for the same ~0.6–0.7M rows (Phase 2: 95 MiB);
+  `high_load_ratio` alone adds the `dists` map. Generate (from the config, like 006/007) one
+  MATERIALIZED column per KPI input on `pm_1m` and point the views at it, or use Map
+  subcolumns / a bucketed Map serialization if the ClickHouse version can read one key without
+  the rest. Measure bytes read before and after on the 90-day run.
+
+## Simulator model (phase to be decided)
+
+- **Active UEs from served load (Little's law).** Today active UEs come from the traffic model
+  only, so they do not rise when a transport bottleneck or interference slows the cell down.
+  With users who each bring a fixed amount of data, active UEs = arrival rate × time in system,
+  so they should grow as UE throughput falls. Affects `DRB.MeanActiveUe*`, `RRC.ConnMean` and
+  everything derived from them; recalibrate PRB targets afterwards.
+- **Build records as columns (NumPy / Arrow) instead of dicts.** About 70% of the time per
+  simulated day (≈3.5 s of 5 s) goes into creating one dict per record. Column batches would
+  feed Kafka and ClickHouse writers directly and cut the 90-day run time.
+
+- **DL PDCP packet drops at the CU-UP.** Under a transport bottleneck the PDCP delay is clipped
+  at rho = 0.95 (flat 20 ms, ASSUMPTIONS.md U1); a real CU-UP also discards packets there. Add
+  the DL PDCP drop measurement of TS 28.552 (exact name and clause to verify in the spec before
+  use) on GNBCUUPFunction, driven by the queue load above the limit.
+- **One engine entry point.** `Engine.day` (cells only) and `Engine.day_with_gnbs` (cells and
+  gNBs) exist side by side. Replace both with one call that returns a single result with cells
+  and gNBs (as `SimDay` does), and update the tests that use `Engine.day` directly.
+
+## Before the public release
+
+- **Split slow tests.** Mark the tests that simulate full days `@pytest.mark.slow`. The default
+  suite should run in about 2 minutes or less; run the slow tests before merge and nightly in CI.

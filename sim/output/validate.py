@@ -15,7 +15,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Literal
 
-from jsonschema import Draft202012Validator
+from jsonschema.validators import validator_for
 
 Mode = Literal["all", "sample", "off"]
 
@@ -30,13 +30,20 @@ class ValidationStats:
     failures: int = 0
 
 
+def schema_validator(schema: dict[str, Any]) -> Any:
+    """Validator for the draft named in the schema's $schema (draft-07 for the record schemas:
+    the newest draft Apicurio 3.x can run compatibility checks on), with format checks."""
+    cls = validator_for(schema)
+    cls.check_schema(schema)
+    return cls(schema, format_checker=cls.FORMAT_CHECKER)
+
+
 class RecordValidator:
     def __init__(self, schema_path: str | Path, mode: Mode = "sample", sample_every: int = 1000):
         if mode not in ("all", "sample", "off"):
             raise ValueError(f"unknown validation mode: {mode}")
         schema = json.loads(Path(schema_path).read_text(encoding="utf-8"))
-        Draft202012Validator.check_schema(schema)
-        self._v = Draft202012Validator(schema, format_checker=Draft202012Validator.FORMAT_CHECKER)
+        self._v = schema_validator(schema)
         self.mode: Mode = mode
         self._every = sample_every
         self._seen = 0
@@ -57,5 +64,8 @@ class RecordValidator:
                 self.stats.failures += 1
                 e = errors[0]
                 where = "/".join(str(p) for p in e.path) or "<record>"
-                ident = f"{rec.get('meas_obj_ldn')} @ {rec.get('begin_time')}"
+                if "fault_id" in rec:  # a ran.event.v1 label
+                    ident = f"label {rec['fault_id']} ({rec.get('phase')})"
+                else:
+                    ident = f"{rec.get('meas_obj_ldn')} @ {rec.get('begin_time')}"
                 raise SchemaValidationError(f"record {ident}: {where}: {e.message}")

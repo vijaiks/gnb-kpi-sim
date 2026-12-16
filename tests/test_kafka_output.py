@@ -5,26 +5,40 @@ import threading
 from datetime import UTC, datetime
 
 import pytest
-from jsonschema import Draft202012Validator
 
 from sim.config import config_hash, load_scenario, read_config
 from sim.output import NullWriter, RecordValidator
+from sim.output.base import runtime_versions
 from sim.output.kafka import DeliveryError, KafkaWriter
 from sim.output.redis_latest import LatestCache
 from sim.output.topology import topology_records
+from sim.output.validate import schema_validator
 from sim.pacing import Pacer
 from sim.run import RunRequest, run_simulation, schema_paths
+from sim.tools.schema_registry import Manifest, Resolved, sha256
 from sim.topology import build_topology
 
 from .conftest import REPO_ROOT
 
 CONFIG = REPO_ROOT / "config/scenario-1.v2.json"
 SCHEMAS = schema_paths(REPO_ROOT)
+MANIFEST = Manifest.load(REPO_ROOT / "schemas/registry.json")
+GLOBAL_IDS = {"pm": 101, "topology": 102, "run": 103, "event": 2**40 + 7}  # > 4 bytes too
+RESOLVED = {
+    k: Resolved(
+        MANIFEST.group,
+        a.artifact,
+        a.version,
+        GLOBAL_IDS[k],
+        sha256((REPO_ROOT / "schemas" / a.file).read_text(encoding="utf-8")),
+    )
+    for k, a in MANIFEST.artifacts.items()
+}
 
 
-def validator_for(kind: str) -> Draft202012Validator:
+def validator_for(kind: str):
     schema = json.loads(SCHEMAS[kind].read_text())
-    return Draft202012Validator(schema, format_checker=Draft202012Validator.FORMAT_CHECKER)
+    return schema_validator(schema)
 
 
 class FakeProducer:
@@ -67,7 +81,7 @@ def scn():
 
 
 def kafka_writer(scn, producer):
-    return KafkaWriter("unused:9092", scn.output.kafka.topics, SCHEMAS, producer=producer)
+    return KafkaWriter("unused:9092", scn.output.kafka.topics, RESOLVED, producer=producer)
 
 
 def run(scn, writer, *, rops_days=1, **kw):
@@ -91,7 +105,7 @@ def one_day(scn):
 def test_pm_records_keyed_by_ldn_and_exactly_the_schema_record(one_day, scn) -> None:
     p, summary = one_day
     pm = p.topic("ran.pm.v1")
-    assert len(pm) == summary.rows == 150 * 2 * 1440
+    assert len(pm) == summary.rows == 306 * 1440
     v = validator_for("pm")
     for m in pm[:600] + pm[-300:]:
         rec = json.loads(m["value"])
@@ -99,6 +113,10 @@ def test_pm_records_keyed_by_ldn_and_exactly_the_schema_record(one_day, scn) -> 
         v.validate(rec)
         assert m["headers"]["apicurio.value.artifactId"] == b"ran.pm.v1-value"
         assert len(m["headers"]["schema.sha256"]) == 64
+        assert m["headers"]["apicurio.value.version"] == b"2"
+        # Apicurio 3.x DefaultHeadersHandler: globalId as an 8-byte big-endian long
+        assert m["headers"]["apicurio.value.globalId"] == (101).to_bytes(8, "big")
+        assert m["headers"]["apicurio.value.groupId"] == b"gnb-kpi-sim"
 
 
 def test_record_count_per_rop_equals_object_count(one_day) -> None:
@@ -108,7 +126,7 @@ def test_record_count_per_rop_equals_object_count(one_day) -> None:
         t = json.loads(m["value"])["begin_time"]
         per_rop[t] = per_rop.get(t, 0) + 1
     assert len(per_rop) == 1440
-    assert set(per_rop.values()) == {300}  # 150 cells x (NRCellDU + NRCellCU)
+    assert set(per_rop.values()) == {306}  # 150 x (NRCellDU + NRCellCU) + 3 x (CU-UP + PEE)
 
 
 def test_topology_published_first_and_valid(one_day, scn) -> None:
@@ -134,6 +152,9 @@ def test_run_events_started_then_completed(one_day) -> None:
     for e in events:
         v.validate(e)
     assert [e["event"] for e in events] == ["run_started", "run_completed"]
+    assert events[0]["runtime"] == runtime_versions()
+    assert events[0]["runtime"]["numpy"].startswith("2.4.")  # pyproject: numpy>=2.4.6,<2.5
+    assert "runtime" not in events[1]
     done = events[-1]
     assert done["rows"] == summary.rows and done["rops"] == 1440 and done["speed"] == "max"
     assert done["config_hash"] == summary.config_hash
@@ -205,9 +226,9 @@ def test_paced_run_flushes_every_rop_updates_cache_and_stops(scn) -> None:
         pacer=pacer,
         on_progress=progress,
     )
-    assert s.status == "stopped" and s.rops == 5 and s.rows == 5 * 300
+    assert s.status == "stopped" and s.rops == 5 and s.rows == 5 * 306
     assert [r.status for r in w.runs] == ["running", "stopped"]
-    assert cache.writes == 5 * 300 and len(cache._r.store) == 300  # latest per DN
+    assert cache.writes == 5 * 306 and len(cache._r.store) == 306  # latest per DN
     key = "pm:latest:ManagedElement=gnb1001,GNBDUFunction=1,NRCellDU=1"
     value, ttl = cache._r.store[key]
     assert ttl == 120 and json.loads(value)["meas_obj_ldn"] in key
@@ -244,6 +265,7 @@ def test_speed_change_emits_speed_changed_event_and_final_speed(scn) -> None:
         ("run_stopped", "2880"),
     ]
     assert events[1]["rops"] == 3 and events[1]["status"] == "running"
+    assert ["runtime" in e for e in events] == [True, False, False]
 
 
 def test_realtime_starts_at_current_minute(scn) -> None:
@@ -262,3 +284,40 @@ def test_topology_records_cover_all_objects(scn) -> None:
     recs = topology_records(scn, topo, "r", "a" * 64, "2026-01-05T08:00:00.000+00:00")
     assert {r["meas_obj_class"] for r in recs} == {"NRCellDU", "NRCellCU", "GNBCUUPFunction", "PEE"}
     assert len({r["dn"] for r in recs}) == len(recs) == 306
+
+
+def test_without_registry_url_records_carry_only_the_local_hash(scn, monkeypatch, caplog) -> None:
+    from sim.run import make_writer
+
+    monkeypatch.delenv("SCHEMA_REGISTRY_URL", raising=False)
+    with caplog.at_level("WARNING", logger="sim"):
+        w = make_writer("kafka", scn, SCHEMAS)
+    try:
+        warnings = [r for r in caplog.records if "SCHEMA_REGISTRY_URL is not set" in r.message]
+        assert len(warnings) == 1
+        for kind, headers in w._headers.items():
+            assert [k for k, _ in headers] == ["schema.sha256"], kind
+            assert dict(headers)["schema.sha256"] == RESOLVED[kind].sha256.encode()
+    finally:
+        w.close()
+
+
+def test_with_registry_url_the_ids_are_resolved_strictly(scn, monkeypatch) -> None:
+    import sim.run as run_mod
+    from sim.tools.schema_registry import RegistryError
+
+    monkeypatch.setenv("SCHEMA_REGISTRY_URL", "http://registry.invalid:8080")
+    calls = []
+    monkeypatch.setattr(run_mod, "resolve", lambda reg, m, root: calls.append(root) or RESOLVED)
+    w = run_mod.make_writer("kafka", scn, SCHEMAS)
+    try:
+        assert calls and dict(w._headers["pm"])["apicurio.value.version"] == b"2"
+    finally:
+        w.close()
+
+    def unreachable(reg, m, root):
+        raise RegistryError("registry unreachable")
+
+    monkeypatch.setattr(run_mod, "resolve", unreachable)
+    with pytest.raises(RegistryError):  # strict: no silent fallback when a URL is given
+        run_mod.make_writer("kafka", scn, SCHEMAS)

@@ -11,7 +11,7 @@ requires-python = ">=3.11"
 dependencies = [
     "fastapi",
     "pydantic>=2",
-    "numpy",
+    "numpy>=2.4.6,<2.5",
     "pandas",
     "clickhouse-connect",
     "jsonschema",
@@ -46,5 +46,8 @@ select = ["E", "F", "I", "UP", "B"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = "-ra"
-markers = ["clickhouse: needs a ClickHouse server (CH_IT_HOST); see tests/integration"]
+markers = [
+    "clickhouse: needs a ClickHouse server (CH_IT_HOST); see tests/integration",
+    "apicurio: needs a throwaway Apicurio Registry 3.x (APICURIO_IT_URL); see tests/integration",
+]
 filterwarnings = ["ignore:Using `httpx` with `starlette.testclient` is deprecated"]

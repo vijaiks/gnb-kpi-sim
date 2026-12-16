@@ -1,5 +1,5 @@
 {
-  "schema_version": "2.2",
+  "schema_version": "2.3",
   "scenario_id": "scenario-1",
   "description": "3 gNBs x 50 NR cells (150 cells), 1-minute ROP, statistical engine, 3GPP TS 28.552 counters per managed object, 24-hour persona-based traffic with weekly pattern, events and labelled faults.",
   "run": {
@@ -54,7 +54,41 @@
       "bler_low_sinr_extra": 0.2,
       "bler_sinr_ref_db": 5.0,
       "bler_sinr_slope_db": 2.0,
-      "harq_residual_exponent": 3
+      "harq_residual_exponent": 3,
+      "ul_active_ue_ratio": 0.6,
+      "active_max_z": 2.0,
+      "prb_second_sd": 0.08,
+      "queue_rho_max": 0.95,
+      "rlc_delay_base_ms": 2.0,
+      "air_if_delay_slots": 2.0,
+      "harq_rtt_slots": 8.0,
+      "rach_preambles_per_attempt": 1.1,
+      "rach_group_b_share": 0.1,
+      "uecntx_per_rrc_setup": 0.9,
+      "uecntx_fail": 0.002,
+      "drbs_per_context": 1.2,
+      "drb_fail_base": 0.002,
+      "drb_drop_per_session_s": 0.0001,
+      "drb_drop_low_sinr_extra_per_s": 0.001,
+      "rlf_per_conn_hour": 0.02,
+      "rlf_low_sinr_extra_per_conn_hour": 0.5,
+      "reestab_success": 0.9,
+      "reestab_with_context_share": 0.85,
+      "reestab_outage_share": 0.6,
+      "ho_rate_per_conn_hour": {
+        "low": 0.5,
+        "medium": 2.0,
+        "high": 6.0
+      },
+      "ho_inter_gnb_share": 0.1,
+      "ho_fail_base": 0.005,
+      "ho_fail_load_start_util": 0.8,
+      "ho_fail_load_max": 0.1,
+      "ho_fail_low_sinr_extra": 0.1,
+      "ho_cfra_share": 0.8,
+      "pdcp_delay_base_ms": 1.0,
+      "pdcp_sdu_kbit": 11.2,
+      "gnb_baseband_w": 800
     }
   },
   "output": {
@@ -445,6 +479,7 @@
     {
       "event_id": "stadium-match",
       "type": "crowd",
+      "kind": "stadium_match",
       "target": {
         "group_id": "dt-stadium"
       },
@@ -509,7 +544,8 @@
           1440,
           4320
         ],
-        "sinr_drift_db_per_day": 1.5
+        "sinr_drift_db_per_day": 1.5,
+        "sinr_drift_max_db": 9.0
       }
     },
     "scheduled": [
@@ -550,50 +586,56 @@
       "NRCellDU": [
         {
           "name": "RRU.PrbUsedDl",
-          "clause": "5.1.1.2",
+          "clause": "5.1.1.2.5",
           "unit": "PRBs (mean)",
           "aggregation": "avg"
         },
         {
           "name": "RRU.PrbUsedUl",
-          "clause": "5.1.1.2",
+          "clause": "5.1.1.2.7",
           "unit": "PRBs (mean)",
           "aggregation": "avg"
         },
         {
           "name": "RRU.PrbAvailDl",
-          "clause": "5.1.1.2",
+          "clause": "5.1.1.2.6",
           "unit": "PRBs",
-          "aggregation": "last"
+          "aggregation": "avg"
         },
         {
           "name": "RRU.PrbAvailUl",
-          "clause": "5.1.1.2",
+          "clause": "5.1.1.2.8",
           "unit": "PRBs",
-          "aggregation": "last"
-        },
-        {
-          "name": "RRU.PrbTotDl",
-          "clause": "5.1.1.2",
-          "unit": "%",
           "aggregation": "avg"
         },
         {
-          "name": "RRU.PrbTotUl",
-          "clause": "5.1.1.2",
+          "name": "RRU.PrbDl",
+          "clause": "5.1.1.2.1",
           "unit": "%",
-          "aggregation": "avg"
+          "aggregation": "weighted_avg",
+          "weight": "RRU.PrbAvailDl",
+          "note": "TS 28.552 V18.6.0 name (5.1.1.2.1/2); earlier releases: RRU.PrbTotDl/Ul. Rolled up weighted by PRBs available, so outage minutes (PrbAvail = 0) drop out"
+        },
+        {
+          "name": "RRU.PrbUl",
+          "clause": "5.1.1.2.2",
+          "unit": "%",
+          "aggregation": "weighted_avg",
+          "weight": "RRU.PrbAvailUl",
+          "note": "TS 28.552 V18.6.0 name (5.1.1.2.1/2); earlier releases: RRU.PrbTotDl/Ul. Rolled up weighted by PRBs available, so outage minutes (PrbAvail = 0) drop out"
         },
         {
           "name": "RRU.PrbTotDlDist",
-          "clause": "5.1.1.2",
+          "clause": "5.1.1.2.3",
           "unit": "count per bin",
-          "bins": "10 bins of PRB usage %",
-          "verify_name": true
+          "bins": "10 bins of total DL PRB usage: [0,10), [10,20), ..., [90,100] %; one sample per second",
+          "verify_name": true,
+          "aggregation": "bin_sum",
+          "bin_count": 10
         },
         {
           "name": "DRB.UEThpDl",
-          "clause": "5.1.1.3",
+          "clause": "5.1.1.3.1",
           "unit": "kbit/s",
           "subcounters": [
             "QOS"
@@ -607,7 +649,7 @@
         },
         {
           "name": "DRB.UEThpUl",
-          "clause": "5.1.1.3",
+          "clause": "5.1.1.3.3",
           "unit": "kbit/s",
           "subcounters": [
             "QOS"
@@ -621,130 +663,158 @@
         },
         {
           "name": "DRB.MeanActiveUeDl",
-          "clause": "5.1.1.23",
+          "clause": "5.1.1.23.1",
           "unit": "UEs",
           "verify_name": true,
           "aggregation": "avg"
         },
         {
           "name": "DRB.MaxActiveUeDl",
-          "clause": "5.1.1.23",
+          "clause": "5.1.1.23.2",
           "unit": "UEs",
-          "verify_name": true
+          "verify_name": true,
+          "aggregation": "max"
         },
         {
           "name": "DRB.MeanActiveUeUl",
-          "clause": "5.1.1.23",
+          "clause": "5.1.1.23.3",
           "unit": "UEs",
-          "verify_name": true
+          "verify_name": true,
+          "aggregation": "avg"
         },
         {
           "name": "DRB.MaxActiveUeUl",
-          "clause": "5.1.1.23",
+          "clause": "5.1.1.23.4",
           "unit": "UEs",
-          "verify_name": true
+          "verify_name": true,
+          "aggregation": "max"
         },
         {
           "name": "DRB.RlcSduDelayDl",
-          "clause": "5.1.1.1",
-          "unit": "0.1 ms"
+          "clause": "5.1.3.3.3",
+          "unit": "0.1 ms",
+          "aggregation": "weighted_avg",
+          "weight": "TB.TotNbrDl"
         },
         {
           "name": "DRB.AirIfDelayDl",
-          "clause": "5.1.1.1",
+          "clause": "5.1.1.1.1",
           "unit": "0.1 ms",
-          "verify_name": true
+          "verify_name": true,
+          "aggregation": "weighted_avg",
+          "weight": "TB.TotNbrDl"
         },
         {
           "name": "TB.TotNbrDl",
-          "clause": "5.1.1.7",
+          "clause": "5.1.1.7.3",
           "unit": "TBs",
-          "aggregation": "sum"
+          "aggregation": "sum",
+          "note": "TS 28.552 defines .X sub-counters (X = MCS index); the simulator reports only the total over X under the base name"
         },
         {
-          "name": "TB.ErrTotalNbrDl",
-          "clause": "5.1.1.7",
+          "name": "TB.ErrTotNbrDl",
+          "clause": "5.1.1.7.4",
           "unit": "TBs",
-          "aggregation": "sum"
+          "aggregation": "sum",
+          "note": "TS 28.552 defines .X sub-counters (X = MCS index); the simulator reports only the total over X under the base name"
         },
         {
           "name": "TB.ResidualErrNbrDl",
-          "clause": "5.1.1.7",
+          "clause": "5.1.1.7.5",
           "unit": "TBs",
           "aggregation": "sum"
         },
         {
           "name": "TB.TotNbrUl",
-          "clause": "5.1.1.7",
-          "unit": "TBs"
+          "clause": "5.1.1.7.8",
+          "unit": "TBs",
+          "aggregation": "sum",
+          "note": "TS 28.552 defines .X sub-counters (X = MCS index); the simulator reports only the total over X under the base name"
         },
         {
-          "name": "TB.ErrTotalNbrUl",
-          "clause": "5.1.1.7",
-          "unit": "TBs"
+          "name": "TB.ErrTotNbrUl",
+          "clause": "5.1.1.7.9",
+          "unit": "TBs",
+          "aggregation": "sum",
+          "note": "TS 28.552 defines .X sub-counters (X = MCS index); the simulator reports only the total over X under the base name"
         },
         {
           "name": "TB.ResidualErrNbrUl",
-          "clause": "5.1.1.7",
-          "unit": "TBs"
+          "clause": "5.1.1.7.10",
+          "unit": "TBs",
+          "aggregation": "sum"
         },
         {
           "name": "CARR.WBCQIDist",
-          "clause": "5.1.1.11",
+          "clause": "5.1.1.11.1",
           "unit": "count per bin",
           "bins": "CQI 0..15",
-          "aggregation": "bin_sum"
+          "aggregation": "bin_sum",
+          "bin_count": 16
         },
         {
           "name": "CARR.PDSCHMCSDist",
-          "clause": "5.1.1.12",
+          "clause": "5.1.1.12.1",
           "unit": "count per bin",
-          "bins": "MCS 0..27 (256QAM table)"
+          "bins": "PDSCH MCS index 0..27 of TS 38.214 Table 5.1.3.1-2 (256QAM); rank and table bins not split",
+          "aggregation": "bin_sum",
+          "bin_count": 28,
+          "mcs_table": "TS 38.214 Table 5.1.3.1-2"
         },
         {
           "name": "CARR.PUSCHMCSDist",
-          "clause": "5.1.1.12",
+          "clause": "5.1.1.12.2",
           "unit": "count per bin",
-          "bins": "MCS 0..27"
+          "bins": "PUSCH MCS index 0..27 of TS 38.214 Table 5.1.3.1-2 (256QAM); rank and table bins not split",
+          "aggregation": "bin_sum",
+          "bin_count": 28,
+          "mcs_table": "TS 38.214 Table 5.1.3.1-2"
         },
         {
           "name": "RACH.PreambleDedCell",
-          "clause": "5.1.1.20",
-          "unit": "preambles"
+          "clause": "5.1.1.20.1",
+          "unit": "preambles/s (mean)",
+          "aggregation": "avg",
+          "note": "DER: arithmetic mean over the ROP of the per-second preamble count (integer)"
         },
         {
           "name": "RACH.PreambleACell",
-          "clause": "5.1.1.20",
-          "unit": "preambles"
+          "clause": "5.1.1.20.1",
+          "unit": "preambles/s (mean)",
+          "aggregation": "avg",
+          "note": "DER: arithmetic mean over the ROP of the per-second preamble count (integer)"
         },
         {
           "name": "RACH.PreambleBCell",
-          "clause": "5.1.1.20",
-          "unit": "preambles"
+          "clause": "5.1.1.20.1",
+          "unit": "preambles/s (mean)",
+          "aggregation": "avg",
+          "note": "DER: arithmetic mean over the ROP of the per-second preamble count (integer)"
         },
         {
-          "name": "CellUnavailableTime",
-          "clause": "5.1.4.1",
-          "unit": "s",
-          "verify_name": true
+          "name": "CellAvailNRCellDU",
+          "clause": "5.1.4.1.4",
+          "unit": "%",
+          "aggregation": "avg",
+          "note": "percentage of the ROP the NRCellDU is available; cell availability over a period = sum / ROP count"
         }
       ],
       "NRCellCU": [
         {
           "name": "RRC.ConnMean",
-          "clause": "5.1.1.4",
+          "clause": "5.1.1.4.1",
           "unit": "connections",
           "aggregation": "avg"
         },
         {
           "name": "RRC.ConnMax",
-          "clause": "5.1.1.4",
+          "clause": "5.1.1.4.2",
           "unit": "connections",
           "aggregation": "max"
         },
         {
           "name": "RRC.ConnEstabAtt",
-          "clause": "5.1.1.15",
+          "clause": "5.1.1.15.1",
           "unit": "attempts",
           "subcounters": [
             "Cause"
@@ -753,7 +823,7 @@
         },
         {
           "name": "RRC.ConnEstabSucc",
-          "clause": "5.1.1.15",
+          "clause": "5.1.1.15.2",
           "unit": "successes",
           "subcounters": [
             "Cause"
@@ -762,125 +832,146 @@
         },
         {
           "name": "UECNTX.ConnEstabAtt",
-          "clause": "5.1.1.16",
+          "clause": "5.1.1.16.1",
           "unit": "attempts",
-          "verify_name": true
+          "verify_name": true,
+          "aggregation": "sum"
         },
         {
           "name": "UECNTX.ConnEstabSucc",
-          "clause": "5.1.1.16",
+          "clause": "5.1.1.16.2",
           "unit": "successes",
-          "verify_name": true
+          "verify_name": true,
+          "aggregation": "sum"
         },
         {
           "name": "DRB.EstabAtt",
-          "clause": "5.1.1.10",
+          "clause": "5.1.1.10.1",
           "unit": "DRBs",
           "subcounters": [
             "5QI"
-          ]
+          ],
+          "aggregation": "sum"
         },
         {
           "name": "DRB.EstabSucc",
-          "clause": "5.1.1.10",
+          "clause": "5.1.1.10.2",
           "unit": "DRBs",
           "subcounters": [
             "5QI"
-          ]
+          ],
+          "aggregation": "sum"
         },
         {
           "name": "DRB.RelActNbr",
-          "clause": "5.1.1.10",
+          "clause": "5.1.1.10.3",
           "unit": "DRBs",
           "subcounters": [
             "5QI"
-          ]
+          ],
+          "aggregation": "sum"
         },
         {
           "name": "DRB.SessionTime",
-          "clause": "5.1.1.10",
+          "clause": "5.1.1.10.4",
           "unit": "s",
           "subcounters": [
             "5QI"
-          ]
+          ],
+          "aggregation": "sum"
         },
         {
           "name": "RRC.ReEstabAtt",
-          "clause": "5.1.1.17",
+          "clause": "5.1.1.17.1",
           "unit": "attempts",
-          "verify_name": true
+          "verify_name": true,
+          "aggregation": "sum"
         },
         {
           "name": "RRC.ReEstabSuccWithUeContext",
-          "clause": "5.1.1.17",
+          "clause": "5.1.1.17.2",
           "unit": "successes",
-          "verify_name": true
+          "verify_name": true,
+          "aggregation": "sum"
         },
         {
           "name": "RRC.ReEstabSuccWithoutUeContext",
-          "clause": "5.1.1.17",
+          "clause": "5.1.1.17.3",
           "unit": "successes",
-          "verify_name": true
+          "verify_name": true,
+          "aggregation": "sum"
         },
         {
           "name": "MM.HoExeIntraReq",
-          "clause": "5.1.1.6",
-          "unit": "handovers"
+          "clause": "5.1.1.6.2.1",
+          "unit": "handovers",
+          "aggregation": "sum"
         },
         {
           "name": "MM.HoExeIntraSucc",
-          "clause": "5.1.1.6",
-          "unit": "handovers"
+          "clause": "5.1.1.6.2.2",
+          "unit": "handovers",
+          "aggregation": "sum"
         },
         {
           "name": "MM.HoExeInterReq",
-          "clause": "5.1.1.6",
-          "unit": "handovers"
+          "clause": "5.1.1.6.1.7",
+          "unit": "handovers",
+          "aggregation": "sum"
         },
         {
           "name": "MM.HoExeInterSucc",
-          "clause": "5.1.1.6",
-          "unit": "handovers"
+          "clause": "5.1.1.6.1.8",
+          "unit": "handovers",
+          "aggregation": "sum"
+        },
+        {
+          "name": "DRB.PdcpSduVolumeDL",
+          "clause": "5.1.2.1.1.1",
+          "unit": "Mbit",
+          "aggregation": "sum"
+        },
+        {
+          "name": "DRB.PdcpSduVolumeUL",
+          "clause": "5.1.2.1.2.1",
+          "unit": "Mbit",
+          "aggregation": "sum"
         }
       ],
       "GNBCUUPFunction": [
         {
-          "name": "DRB.PdcpSduVolumeDL",
-          "clause": "5.1.3.6",
-          "unit": "Mbit"
-        },
-        {
-          "name": "DRB.PdcpSduVolumeUL",
-          "clause": "5.1.3.6",
-          "unit": "Mbit"
-        },
-        {
           "name": "DRB.PdcpSduDelayDl",
-          "clause": "5.1.3.3",
+          "clause": "5.1.3.3.1",
           "unit": "0.1 ms",
-          "verify_name": true
+          "verify_name": true,
+          "aggregation": "weighted_avg",
+          "weight": "VS.PdcpSduNbrDl"
         }
       ],
       "PEE": [
         {
           "name": "PEE.AvgPower",
-          "clause": "5.1.1.19",
-          "unit": "W"
+          "clause": "5.1.1.19.2.1",
+          "unit": "W",
+          "aggregation": "avg"
         },
         {
           "name": "PEE.MinPower",
-          "clause": "5.1.1.19",
-          "unit": "W"
+          "clause": "5.1.1.19.2.2",
+          "unit": "W",
+          "aggregation": "min"
         },
         {
           "name": "PEE.MaxPower",
-          "clause": "5.1.1.19",
-          "unit": "W"
+          "clause": "5.1.1.19.2.3",
+          "unit": "W",
+          "aggregation": "max"
         },
         {
           "name": "PEE.Energy",
-          "clause": "5.1.1.19",
-          "unit": "kWh"
+          "clause": "5.1.1.19.3",
+          "unit": "kWh",
+          "aggregation": "sum"
         }
       ]
     },
@@ -957,24 +1048,60 @@
       },
       {
         "id": "dl_delay_du",
-        "kpi": "DL delay in gNB-DU (NRCellDU)",
+        "kpi": "DL delay in gNB-DU for a NRCellDU (DLDelay_gNBDU_Cell)",
         "clause": "28.554 6.3.1.3.1",
-        "formula": "DRB.RlcSduDelayDl (+ DRB.AirIfDelayDl for air interface)",
-        "unit": "0.1 ms"
+        "formula": "DLDelay_gNBDU_Cell = DRB.RlcSduDelayDl + DRB.AirIfDelayDl; over a rollup period: sum((DRB.RlcSduDelayDl + DRB.AirIfDelayDl) * TB.TotNbrDl) / sum(TB.TotNbrDl)",
+        "unit": "0.1 ms",
+        "scale": 1,
+        "terms": [
+          {
+            "values": [
+              "DRB.RlcSduDelayDl",
+              "DRB.AirIfDelayDl"
+            ],
+            "weight": "TB.TotNbrDl"
+          }
+        ],
+        "note": "TS 28.554 V20.3.0 6.3.1.3.1 gives the per-ROP sum of the two delay means. Over 15 min / 1 h each minute is weighted by its DL TBs (the same weight as the pm_15m / pm_1h rollup of both counters, so the KPI equals the sum of the two rolled-up delays); minutes without TBs (outage, no traffic) drop out, NULL when the period has none. Not 6.3.1.1 DLLat_gNBDU (DRB.RlcSduLatencyDl, not produced). Deviation: an unrounded decimal (the spec type is integer, 0.1 ms)."
       },
       {
         "id": "integrated_dl_delay",
-        "kpi": "Integrated DL delay in RAN (approximation)",
-        "clause": "28.554 6.3.1.2",
-        "formula": "DRB.PdcpSduDelayDl + DRB.RlcSduDelayDl + DRB.AirIfDelayDl",
-        "unit": "0.1 ms"
+        "kpi": "Integrated DL delay in RAN, gNB as the sub-network (DLDelay_NR_SNw)",
+        "clause": "28.554 6.3.1.2.1",
+        "formula": "DLDelay_NR_SNw = DLDelay_gNBCUUP_SNw + DLDelay_gNBDU_SNw = sum(DRB.PdcpSduDelayDl * VS.PdcpSduNbrDl) / sum(VS.PdcpSduNbrDl) + sum((DRB.RlcSduDelayDl + DRB.AirIfDelayDl) * TB.TotNbrDl) / sum(TB.TotNbrDl), over the gNB's GNBCUUPFunction / NRCellDU records and the period",
+        "unit": "0.1 ms",
+        "scale": 1,
+        "level": "gnb",
+        "terms": [
+          {
+            "values": [
+              "DRB.PdcpSduDelayDl"
+            ],
+            "weight": "VS.PdcpSduNbrDl"
+          },
+          {
+            "values": [
+              "DRB.RlcSduDelayDl",
+              "DRB.AirIfDelayDl"
+            ],
+            "weight": "TB.TotNbrDl"
+          }
+        ],
+        "note": "TS 28.554 V20.3.0 6.3.1.2.1 (sum of 6.3.1.4.2 and 6.3.1.3.2). Sub-network = the cells and the CU-UP of one gNB. Weights W: CU-UP part, the number of DL PDCP SDUs (6.3.1.4.2 option 'number of DL user data packets in gNB-CU-UP'); DU part, the DL TBs of each cell and minute (6.3.1.3.2 'any other types of weight defined by the consumer of KPI'). Deviations: DRB.PdcpF1Delay is not produced and taken as 0 (as the spec does for a non-split gNB, 6.3.1.4.1 e); an unrounded decimal (the spec type is integer, 0.1 ms). NULL when the gNB had no SDUs or no TBs in the period."
       },
       {
         "id": "high_load_ratio",
-        "kpi": "High load ratio (PRB distribution)",
+        "kpi": "High load ratio based on PRB usage distribution (PrbHighLoadRatio)",
         "clause": "28.554 6.4.10",
-        "formula": "share of RRU.PrbTotDlDist samples above the high-load bin",
-        "unit": "%"
+        "formula": "PrbHighLoadRatio = samples of RRU.PrbTotDlDist >= PRBTH1 / samples of RRU.PrbTotDlDist >= PRBTH2, summed over the period (PRBTH1 = 80 %, PRBTH2 = 10 %)",
+        "unit": "ratio (0-1)",
+        "scale": 1,
+        "bin_share": {
+          "dist": "RRU.PrbTotDlDist",
+          "num_min_pct": 80,
+          "den_min_pct": 10
+        },
+        "note": "TS 28.554 V20.3.0 6.4.10: Real, 0-1, RATIO. PRBTH1 (high load) and PRBTH2 (effective-sample filter) are operator specific; set here to 80 % and 10 %, both bin edges of the 10 % bins of RRU.PrbTotDlDist. Outage minutes have no samples and drop out; NULL when no sample in the period is >= PRBTH2 (an all-outage or near-idle period)."
       },
       {
         "id": "drb_retainability",
@@ -1018,9 +1145,10 @@
         "id": "data_energy_efficiency",
         "kpi": "NG-RAN data energy efficiency",
         "clause": "28.554 6.7.1",
-        "formula": "(DRB.PdcpSduVolumeDL + DRB.PdcpSduVolumeUL) / PEE.Energy",
-        "unit": "Mbit/kWh",
-        "scale": 1,
+        "formula": "EE_MN,DV = sum over the gNB's NRCellCU of (DRB.PdcpSduVolumeDL + DRB.PdcpSduVolumeUL) / PEE.Energy (non-split gNB form)",
+        "unit": "bit/J",
+        "scale": 0.2777777777777778,
+        "note": "TS 28.554 V20.3.0 6.7.1: unit bit/J. Volumes are in Mbit (TS 28.552) and PEE.Energy in kWh, so scale = 1e6 bit/Mbit / 3.6e6 J/kWh = 1/3.6. Deviations: reported as an unrounded decimal (the spec type is integer); uses the non-split-gNB form because the F1-U/Xn-U/X2-U volume counters of the split form are not produced.",
         "factors": [
           {
             "num": [
@@ -1031,14 +1159,24 @@
               "PEE.Energy"
             ]
           }
-        ]
+        ],
+        "level": "gnb"
       },
       {
         "id": "cell_availability",
         "kpi": "Cell availability",
         "clause": "28.554 6.11.1",
-        "formula": "(1 - CellUnavailableTime / granularity) * 100",
-        "unit": "%"
+        "formula": "sum(CellAvailNRCellDU) / ROP count",
+        "unit": "%",
+        "scale": 1,
+        "factors": [
+          {
+            "num": [
+              "CellAvailNRCellDU"
+            ],
+            "per_rop": true
+          }
+        ]
       },
       {
         "id": "dl_residual_bler",
@@ -1059,16 +1197,34 @@
         ]
       },
       {
-        "id": "dl_initial_bler",
-        "kpi": "DL initial BLER (operator KPI)",
+        "id": "ul_residual_bler",
+        "kpi": "UL residual BLER (operator KPI)",
         "clause": "from 28.552 5.1.1.7",
-        "formula": "TB.ErrTotalNbrDl / TB.TotNbrDl * 100",
+        "formula": "TB.ResidualErrNbrUl / TB.TotNbrUl * 100",
         "unit": "%",
         "scale": 100,
         "factors": [
           {
             "num": [
-              "TB.ErrTotalNbrDl"
+              "TB.ResidualErrNbrUl"
+            ],
+            "den": [
+              "TB.TotNbrUl"
+            ]
+          }
+        ]
+      },
+      {
+        "id": "dl_initial_bler",
+        "kpi": "DL initial BLER (operator KPI)",
+        "clause": "from 28.552 5.1.1.7",
+        "formula": "TB.ErrTotNbrDl / TB.TotNbrDl * 100",
+        "unit": "%",
+        "scale": 100,
+        "factors": [
+          {
+            "num": [
+              "TB.ErrTotNbrDl"
             ],
             "den": [
               "TB.TotNbrDl"
@@ -1171,6 +1327,34 @@
         "object": "NRCellDU",
         "unit": "ms",
         "note": "TS 28.552 5.1.1.3.1/5.1.1.3.3 term ThpTimeUl (active transfer time of data bursts); not a reported 3GPP measurement, exposed so DRB.UEThpUl can be rolled up exactly",
+        "aggregation": "sum"
+      },
+      {
+        "name": "VS.RACH.PreambleACellCnt",
+        "object": "NRCellDU",
+        "unit": "preambles",
+        "note": "contention-based group A RACH preambles received in the ROP; RACH.PreambleACell = rint(count / 60) (the spec's integer per-second mean, 0 at low rates); exposed so the rate can be rolled up without rounding loss",
+        "aggregation": "sum"
+      },
+      {
+        "name": "VS.RACH.PreambleBCellCnt",
+        "object": "NRCellDU",
+        "unit": "preambles",
+        "note": "contention-based group B RACH preambles received in the ROP; RACH.PreambleBCell = rint(count / 60) (the spec's integer per-second mean, 0 at low rates); exposed so the rate can be rolled up without rounding loss",
+        "aggregation": "sum"
+      },
+      {
+        "name": "VS.RACH.PreambleDedCellCnt",
+        "object": "NRCellDU",
+        "unit": "preambles",
+        "note": "dedicated (contention-free) RACH preambles received in the ROP; RACH.PreambleDedCell = rint(count / 60) (the spec's integer per-second mean, 0 at low rates); exposed so the rate can be rolled up without rounding loss",
+        "aggregation": "sum"
+      },
+      {
+        "name": "VS.PdcpSduNbrDl",
+        "object": "GNBCUUPFunction",
+        "unit": "SDUs",
+        "note": "number of DL PDCP SDUs behind DRB.PdcpSduDelayDl; not a reported 3GPP measurement, exposed so the delay can be rolled up as an SDU-weighted mean",
         "aggregation": "sum"
       }
     ],

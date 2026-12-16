@@ -1,5 +1,5 @@
 {
-  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$schema": "http://json-schema.org/draft-07/schema#",
   "$id": "sim.run.v1",
   "title": "Simulator run lifecycle event (published on sim.run.v1, key run_id)",
   "type": "object",
@@ -34,6 +34,16 @@
     "days": {"type": "integer", "minimum": 0, "description": "0 = open-ended (until stopped)"},
     "rops": {"type": "integer", "minimum": 0},
     "rows": {"type": "integer", "minimum": 0},
-    "event_time": {"type": "string", "format": "date-time"}
+    "event_time": {"type": "string", "format": "date-time"},
+    "runtime": {
+      "type": "object",
+      "description": "run_started only: versions the output for a seed depends on (see README, Reproducibility)",
+      "additionalProperties": false,
+      "required": ["python", "numpy"],
+      "properties": {
+        "python": {"type": "string"},
+        "numpy": {"type": "string"}
+      }
+    }
   }
 }

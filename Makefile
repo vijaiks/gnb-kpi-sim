@@ -67,7 +67,7 @@ SIM_ARGS := $(SIM_RELEASE) deploy/helm/sim \
 
 .PHONY: help install lock lint format test versions check-context template up-dev migrate verify-dev \
 	grafana-port-forward down docker-build kind-load ch-port-forward backfill-local pm-check \
-	backfill-dev dashboards gen-sql register-schemas sim-up sim-ctl pipeline-check drop-run replay-errors verify-run \
+	backfill-dev dashboards gen-sql register-schemas schema-check sim-up sim-ctl pipeline-check drop-run replay-errors verify-run \
 	test-integration
 
 help: ## List targets
@@ -175,7 +175,10 @@ dashboards: check-context ## Ship dashboards/grafana/*.json to Grafana as a Conf
 gen-sql: ## Regenerate clickhouse/migrations/006 and 007 (rollup and KPI views) from the config
 	$(UV) run --locked python -m sim.tools.gen_sql
 
-register-schemas: check-context ## Register the record schemas in Apicurio (re-runnable)
+schema-check: ## Schema compatibility vs BASE (default main) in a throwaway Apicurio container
+	deploy/scripts/schema-check-local.sh $(or $(BASE),main)
+
+register-schemas: check-context ## Register the schema versions of schemas/registry.json, enable BACKWARD (re-runnable)
 	deploy/scripts/register-schemas.sh $(EXPECTED_CONTEXT) $(CH_NS)
 
 sim-up: check-context docker-build kind-load ## Build, load and (re)deploy the simulator service (ns sim)
@@ -190,14 +193,14 @@ sim-ctl: check-context ## Control API: make sim-ctl ARGS="start --run-id X --mod
 pipeline-check: check-context ## Done check for RUN_ID: rows, FINAL, unique keys, sim_runs, errors, lag, disk (OPTIMIZE=1 merges first)
 	deploy/scripts/pipeline-check.sh $(EXPECTED_CONTEXT) $(CH_NS) $(RUN_ID) $(if $(OPTIMIZE),optimize,)
 
-verify-run: check-context ## PASS/FAIL check of RUN_ID (status, FINAL = delivered, no dups, grid, lag 0, no pm_kafka_errors); exit 1 on failure
+verify-run: check-context ## PASS/FAIL check of RUN_ID (status, FINAL = delivered, no dups, grid, lag 0, no errors, fault labels); exit 1 on failure
 	deploy/scripts/verify-run.sh $(EXPECTED_CONTEXT) $(CH_NS) $(RUN_ID)
 
 replay-errors: check-context ## Re-ingest ran.pm.v1 server-class errors (memory/timeout) from pm_kafka_errors into pm_1m
 	deploy/scripts/replay-errors.sh $(EXPECTED_CONTEXT) $(CH_NS)
 
-drop-run: check-context ## Delete RUN_ID from pm_1m and sim_runs so the run_id can be reused
-	deploy/scripts/drop-run.sh $(EXPECTED_CONTEXT) $(CH_NS) $(RUN_ID)
+drop-run: check-context ## Delete RUN_ID (pm_1m, sim_runs, ran_events); waits for run end + lag 0 (TIMEOUT s, default 120), else refuses
+	deploy/scripts/drop-run.sh $(EXPECTED_CONTEXT) $(CH_NS) $(RUN_ID) $(TIMEOUT)
 
 test-integration: check-context ## Run tests/integration against the kind-dev ClickHouse (throwaway db gnb_it)
 	deploy/scripts/test-integration.sh $(EXPECTED_CONTEXT) $(CH_NS)

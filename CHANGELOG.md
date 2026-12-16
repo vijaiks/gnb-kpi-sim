@@ -7,6 +7,48 @@ All notable changes to this project are listed here. The format follows
 
 ### Breaking changes
 
+Data from runs made before 0.1.0 is not supported: regenerate it from the seed and config.
+
+- **Counter names follow TS 28.552 V18.6.0 (Phase 3).**
+  - `TB.ErrTotalNbrDl` is now `TB.ErrTotNbrDl` (5.1.1.7.4), and `TB.ErrTotalNbrUl` is now
+    `TB.ErrTotNbrUl` (5.1.1.7.9). The spec defines `.X` sub-counters per MCS index; the
+    simulator reports the total over X under the base name.
+  - `CellUnavailableTime` (not a TS 28.552 measurement) is replaced by `CellAvailNRCellDU`
+    (5.1.4.1.4, % of the ROP). Cell availability over a period = sum / ROP count.
+  - `DRB.PdcpSduVolumeDL/UL` move from GNBCUUPFunction to NRCellCU (5.1.2.1.1.1 / 5.1.2.1.2.1).
+  - `RRU.PrbTotDl/Ul` are now `RRU.PrbDl/Ul` (5.1.1.2.1/2; earlier releases used the "Tot"
+    names). `RRU.PrbTotDlDist` (5.1.1.2.3) keeps its name.
+- **Rollups (Phase 3).** `pm_15m` / `pm_1h` values are `Nullable(Float64)`: `ratio_of_sums` and
+  the new `weighted_avg` rule give NULL (was NaN) when the denominator is 0. `RRU.PrbDl/Ul` roll
+  up weighted by PRBs available, so outage minutes drop out.
+- **Record schemas and Kafka headers (Phase 3).**
+  - The JSON schemas use draft-07 (was 2020-12): Apicurio 3.x cannot run compatibility checks
+    on 2020-12 schemas. PM schema version 2: vendor_ext keys must start with `VS.`.
+  - `schemas/registry.json` pins the registered version of each schema (pm 2, event 1,
+    topology 2, run 3); `make register-schemas` creates missing versions, refuses a changed file
+    under a registered version, and enables the BACKWARD compatibility rule on every artifact.
+  - Kafka headers follow the Apicurio 3.x serde names: `apicurio.value.globalId` (8-byte
+    big-endian long) and `apicurio.value.version` are new; Java consumers set
+    `apicurio.registry.use-id=globalId`.
+  - The Kafka output reads the registry from `SCHEMA_REGISTRY_URL` (set by the Helm chart:
+    strict, ids resolved and content checked at start). Unset, records carry only
+    `schema.sha256` and one warning is logged; validation against the local schema files is the
+    same. `output.kafka.topics.event` is required.
+- **numpy is kept below 2.5 (`numpy>=2.4.6,<2.5`).** `uv.lock` resolved numpy 2.4.6 on
+  Python 3.11 but 2.5.5 on 3.12, which samples some distributions differently, so the same seed
+  gave other values on 3.12. Reproducibility means the same seed, config and `uv.lock`; moving to
+  numpy 2.5 must regenerate the goldens in the same PR. `run_started` on `sim.run.v1` now
+  carries `runtime` (Python and numpy versions); run-event schema version 4.
+- **Config `schema_version` is now 2.3 (Phase 3).**
+  - `faults` and `events` are typed and validated. Scheduled fault times without an offset are
+    local time in `run.timezone`; times in a DST gap or overlap are rejected.
+  - New aggregation rule `weighted_avg` (with `weight`); distributions declare `bin_count`;
+    MCS distributions declare their TS 38.214 MCS table.
+  - KPIs have a `level` (cell or gnb); a factor can divide by the ROP count (`per_rop`).
+  - KPIs can also be a sum of weighted means (`terms`) or a share of distribution samples
+    (`bin_share`). `kpi_catalog` has a new `level` column.
+  - The `RRU.PrbAvailDl/Ul` rollup is now the mean over the period (was the last value).
+  - `data_energy_efficiency` is in bit/J (TS 28.554 6.7.1), was Mbit/kWh.
 - **KPI and rollup views now take parameters (Phase 2).** `pm_15m`, `pm_1h`, `kpi_15m` and `kpi_1h`
   are parameterized views. Every query must pass `run_id`, `from` and `to`:
 
@@ -30,6 +72,37 @@ All notable changes to this project are listed here. The format follows
 
 ### Added
 
+- **Phase 3: faults, scenario events and the remaining NR cell counters.**
+  - Fault injector (random and scheduled faults) and scenario events (stadium match, outage
+    spillover); fault effects on traffic and on the radio engine.
+  - NRCellDU: MCS, PRB and CQI distributions, UL TB counters, active UE max, RLC and air-interface
+    delays, cell availability, RACH preambles (including `RACH.PreambleDedCell`).
+  - NRCellCU: UE context and DRB setup, DRB releases and session time, RRC re-establishment,
+    intra- and inter-gNB handovers, PDCP SDU volume.
+  - KPI views `total_drb_accessibility`, `drb_retainability`, `ho_success_rate`,
+    `cell_availability`, `ul_residual_bler`.
+  - Vendor counters `VS.RACH.PreambleACellCnt/BCellCnt/DedCellCnt`: raw preamble counts per ROP
+    behind the integer per-second means `RACH.Preamble*Cell`.
+  - GNBCUUPFunction records (`DRB.PdcpSduDelayDl`, vendor `VS.PdcpSduNbrDl`) and PEE records
+    (`PEE.AvgPower/MinPower/MaxPower/Energy`) per gNB: 306 records per ROP in scenario 1
+    (was 300).
+  - Fault and scenario labels on `ran.event.v1` (start / end, truncated at the stop time) and
+    `active_faults` in every PM record.
+  - CI job `schema-compat`: schema changes vs the base under BACKWARD in a throwaway Apicurio,
+    with a negative test; `make schema-check` runs the same locally.
+  - ClickHouse `ran_events` (from `ran.event.v1`), the parameterized views `fault_periods` and
+    `fault_label_mismatch`, and label checks in `make verify-run` (start + end per fault,
+    `active_faults` = labels).
+  - KPI views `dl_delay_du` (28.554 6.3.1.3.1) and `high_load_ratio` (6.4.10) per cell, and
+    the gNB-level views `kpi_gnb_15m` / `kpi_gnb_1h` with `integrated_dl_delay` (6.3.1.2.1)
+    and `data_energy_efficiency` (6.7.1). Every configured KPI is now available.
+  - Grafana dashboard "Faults over KPIs": KPI panels per cell and gNB on the parameterized
+    views, fault periods as region annotations coloured by type, fault table with
+    `label_status`, Run → gNB → Cell variables and a "Run span" link.
+  - One-cell KPI views `kpi_cell_15m` / `kpi_cell_1h` (parameters `du_ldn`, `cu_ldn`): a 1-day
+    query for one cell reads 5,120 rows instead of 709,632.
+  - `make drop-run` waits for the run to finish (sim.run.v1 end record in `sim_runs`) and for
+    lag 0 on all three ClickHouse consumer groups (`TIMEOUT`, default 120 s), else refuses.
 - **Phase 2: streaming pipeline.**
   - **Kafka:** 4.3.2 in KRaft mode, run by Strimzi 1.3.1. Topics: `ran.pm.v1` (6 partitions,
     key `meas_obj_ldn`), `ran.topology.v1`, `sim.run.v1`, `ran.event.v1`, `ran.forecast.v1`

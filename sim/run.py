@@ -10,6 +10,8 @@ current UTC minute. Output: kafka (default), clickhouse (direct, for tests) or n
 
 Connection settings come from the environment, never the command line:
   KAFKA_BOOTSTRAP_SERVERS (default: output.kafka.bootstrap_servers of the config)
+  SCHEMA_REGISTRY_URL  Apicurio Registry (Kafka output; the Helm chart sets it). Unset: records
+                       carry no registry headers (one warning); validation is unchanged.
   REDIS_URL (default: output.redis.url), REDIS_PASSWORD      (only with --latest-cache)
   CLICKHOUSE_HOST, CLICKHOUSE_PORT, CLICKHOUSE_USER, CLICKHOUSE_PASSWORD, CLICKHOUSE_DATABASE
 """
@@ -32,7 +34,8 @@ from pathlib import Path
 from sim.config import ConfigError, config_hash, parse_scenario, read_config
 from sim.config.models import Scenario
 from sim.counters import RecordBuilder
-from sim.engine import Engine, InvariantError
+from sim.engine import InvariantError
+from sim.labels import LabelTracker
 from sim.output import (
     ClickHouseWriter,
     NullWriter,
@@ -42,12 +45,14 @@ from sim.output import (
     Writer,
     check_run_id,
 )
-from sim.output.kafka import DeliveryError, KafkaWriter
+from sim.output.kafka import KINDS as KAFKA_KINDS
+from sim.output.kafka import DeliveryError, KafkaWriter, LocalSchema
 from sim.output.redis_latest import LatestCache, redis_client
 from sim.output.topology import topology_records
 from sim.pacing import Mode, Pacer, parse_speed, speed_label
+from sim.pipeline import DayPipeline
+from sim.tools.schema_registry import Manifest, Registry, Resolved, resolve, sha256
 from sim.topology import build_topology, cell_variations
-from sim.traffic import TrafficGenerator
 
 log = logging.getLogger("sim")
 
@@ -55,7 +60,9 @@ SCHEMAS = {
     "pm": "schemas/pm-record.schema.json",
     "topology": "schemas/topology-record.schema.json",
     "run": "schemas/run-event.schema.json",
+    "event": "schemas/event-record.schema.json",
 }
+REPO = Path(__file__).resolve().parents[1]
 
 
 @dataclass(frozen=True)
@@ -80,6 +87,7 @@ class Summary:
     days: int
     rops: int
     rows: int
+    labels: int  # fault and scenario labels published on ran.event.v1
     schema_checked: int
     schema_failures: int
     validate: str
@@ -108,8 +116,14 @@ def run_simulation(
     pacer: Pacer | None = None,
     on_progress: Callable[[RunInfo], None] | None = None,
     batch_minutes: int = 60,
+    event_validator: RecordValidator | None = None,
 ) -> Summary:
-    """Generate ROPs from the start time, pace them, validate, and hand them to the writer."""
+    """Generate ROPs from the start time, pace them, validate, and hand them to the writer.
+
+    Labels (sim/labels.py) are published before the ROP of the minute they belong to; when the
+    run ends, faults and events still running get a truncated end label at the stop time. Every
+    label is validated against the event schema (event_validator, default: all labels against
+    schemas/event-record.schema.json)."""
     check_run_id(req.run_id)
     if req.days is None and req.mode == "backfill":
         raise ValueError("backfill needs a number of days")
@@ -127,9 +141,15 @@ def run_simulation(
         start = None
     topo = build_topology(scn)
     variations = cell_variations(scn, topo)
-    traffic = TrafficGenerator(scn, topo, variations, start_utc=start)
-    engine = Engine(scn, topo, variations)
+    pipeline = DayPipeline(scn, topo, variations, start_utc=start)
     builder = RecordBuilder(scn, topo, req.run_id)
+    labels = LabelTracker(req.run_id, topo, pipeline.start_utc)
+    events = event_validator or RecordValidator(REPO / SCHEMAS["event"], mode="all")
+
+    def publish(batch_labels: list[dict]) -> None:
+        if batch_labels:
+            events.check_rop(batch_labels, 0)
+            writer.write_events(batch_labels)
 
     info = RunInfo(
         run_id=req.run_id,
@@ -140,7 +160,7 @@ def run_simulation(
         scenario_id=scn.scenario_id,
         mode=req.mode,
         speed=speed_label(pacer.speed),
-        start_utc=traffic.start_utc,
+        start_utc=pipeline.start_utc,
         days=req.days or 0,
     ).at()
     topo_recs = topology_records(scn, topo, req.run_id, cfg_hash, info.event()["event_time"])
@@ -152,9 +172,10 @@ def run_simulation(
     try:
         day = 0
         while req.days is None or day < req.days:
-            t_day = traffic.day(day)
-            res = engine.day(t_day)
-            for i, rop in enumerate(builder.day(t_day, res)):
+            sim_day = pipeline.day(day)
+            labels.add_day(sim_day)
+            t_day, res = sim_day.traffic, sim_day.results
+            for i, rop in enumerate(builder.day(t_day, res, sim_day.gnbs, sim_day.faults)):
                 if stop is not None and stop.is_set():
                     status = "stopped"
                     break
@@ -164,6 +185,7 @@ def run_simulation(
                 if (label := speed_label(pacer.speed)) != info.speed:  # set via the control API
                     info = info.at(speed=label, rops=rop_index, rows=writer.delivered)
                     writer.update_run(info, "speed_changed")
+                publish(labels.at(rop_index))
                 validator.check_rop(rop, rop_index)
                 rop_index += 1
                 if pacer.paced:  # deliver each ROP as soon as it is due
@@ -188,10 +210,15 @@ def run_simulation(
                 time.monotonic() - t0,
             )
             day += 1
+        publish(labels.finish(rop_index))
         if batch:
             writer.write(batch)
         writer.flush()
     except BaseException:
+        try:
+            publish(labels.finish(rop_index))  # close what is open, at the failure time
+        except Exception:  # noqa: BLE001 - report the original error, not the follow-up
+            log.exception("could not publish the end labels of the failed run")
         try:
             writer.finish_run(info.at(status="failed", rops=rop_index, rows=writer.delivered))
         except Exception:  # noqa: BLE001 - report the original error, not the follow-up
@@ -212,6 +239,7 @@ def run_simulation(
         days=final.days,
         rops=rop_index,
         rows=final.rows,
+        labels=labels.published,
         schema_checked=validator.stats.checked,
         schema_failures=validator.stats.failures,
         validate=validator.mode,
@@ -231,10 +259,23 @@ def make_writer(kind: str, scn: Scenario, schemas: dict[str, Path]) -> Writer:
     if kind == "none":
         return NullWriter()
     if kind == "kafka":
+        root = schemas["pm"].parent  # schemas/ with registry.json
+        url = env.get("SCHEMA_REGISTRY_URL", "").strip()
+        resolved: dict[str, Resolved | LocalSchema]
+        if url:
+            resolved = dict(resolve(Registry(url), Manifest.load(root / "registry.json"), root))
+        else:
+            log.warning(
+                "SCHEMA_REGISTRY_URL is not set: Kafka records carry no registry headers "
+                "(schema.sha256 only); records are still validated against the local schemas"
+            )
+            resolved = {
+                k: LocalSchema(sha256(schemas[k].read_text(encoding="utf-8"))) for k in KAFKA_KINDS
+            }
         return KafkaWriter(
             env.get("KAFKA_BOOTSTRAP_SERVERS", scn.output.kafka.bootstrap_servers),
             scn.output.kafka.topics,
-            schemas,
+            resolved,
         )
     return ClickHouseWriter(
         host=env.get("CLICKHOUSE_HOST", "localhost"),
@@ -290,6 +331,7 @@ def main(argv: list[str] | None = None) -> int:
         scn = parse_scenario(raw)
         schemas = schema_paths(args.schemas)
         validator = RecordValidator(schemas["pm"], mode=args.validate)
+        event_validator = RecordValidator(schemas["event"], mode="all")
         writer = make_writer(args.output, scn, schemas)
         cache = make_cache(scn) if args.latest_cache else None
         req = RunRequest(args.run_id, args.mode, args.speed, args.days, args.seed)
@@ -303,6 +345,7 @@ def main(argv: list[str] | None = None) -> int:
                 cache=cache,
                 stop=stop,
                 batch_minutes=args.batch_minutes,
+                event_validator=event_validator,
             )
         except KeyboardInterrupt:
             log.warning("interrupted")

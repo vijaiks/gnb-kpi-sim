@@ -1,5 +1,9 @@
 # Phase prompts for Claude Code
 
+> **Historical prompts.** These are the prompts as written at the start of each phase. Some
+> counter names have changed since (for example `RRU.PrbTotDl` → `RRU.PrbDl`,
+> `TB.ErrTotalNbrDl` → `TB.ErrTotNbrDl`); see CHANGELOG.md for the current names.
+
 Start a fresh Claude Code session for each phase, paste the prompt, and ask for a plan before any code.
 After each phase: run tests, check "done when", commit, tick the checkboxes in the architecture doc.
 

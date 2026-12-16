@@ -28,13 +28,13 @@ def test_one_day_backfill_without_output(capsys) -> None:
     )
     assert rc == 0
     summary = json.loads(capsys.readouterr().out.strip().splitlines()[-1])
-    assert summary["rows"] == 150 * 2 * 1440
+    assert summary["rows"] == (150 * 2 + 3 * 2) * 1440
     assert summary["schema_failures"] == 0
-    # first ROP: all 300 records; afterwards every 1000th record index
-    expected = 300 + sum(1 for n in range(300, 150 * 2 * 1440) if n % 1000 == 0)
-    assert summary["schema_checked"] == expected == 731
+    # first ROP: all 306 records; afterwards every 1000th record index
+    expected = 306 + sum(1 for n in range(306, 306 * 1440) if n % 1000 == 0)
+    assert summary["schema_checked"] == expected == 746
     assert summary["validate"] == "sample"
-    assert summary["schema_version"] == "2.2"
+    assert summary["schema_version"] == "2.3"
     assert summary["config_hash"] == config_hash(json.loads(open(CONFIG).read()))
 
 

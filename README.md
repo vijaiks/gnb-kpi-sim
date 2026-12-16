@@ -7,9 +7,17 @@
 - Scenario 1 (3 gNBs x 50 cells): `config/scenario-1.v2.json`
 - PM record contract: `schemas/pm-record.schema.json`
 
-Status: Phase 1 (simulator MVP): 150 cells, NRCellDU + NRCellCU records at 1-minute
-granularity, backfill into ClickHouse `pm_1m`, Grafana PRB dashboard. Modelling assumptions:
-[`sim/engine/ASSUMPTIONS.md`](sim/engine/ASSUMPTIONS.md).
+Status: Phase 3 (faults and the full counter set).
+
+- **Simulator:** 150 cells, 306 PM records per minute: NRCellDU and NRCellCU per cell,
+  GNBCUUPFunction and PEE per gNB, with every TS 28.552 counter of `pm.phase_v1_ran`.
+- **Faults and events:** random and scheduled faults, a stadium match and outage spillover.
+  Labels go on `ran.event.v1`, and every record lists its active faults.
+- **Pipeline:** Kafka → ClickHouse (`pm_1m`, rollups, TS 28.554 KPI views, `ran_events`).
+- **Dashboards:** Grafana dashboards, including "Faults over KPIs".
+- **Docs:** modelling assumptions are in
+  [`sim/engine/ASSUMPTIONS.md`](sim/engine/ASSUMPTIONS.md); changes are in
+  [`CHANGELOG.md`](CHANGELOG.md).
 
 ## Quickstart
 
@@ -43,14 +51,60 @@ make pipeline-check RUN_ID=scn1-90d        # rows, FINAL, unique keys, sim_runs,
 make verify-run RUN_ID=scn1-90d            # PASS/FAIL (exit 1): status, FINAL = delivered, no dups, grid, lag 0, no errors
 make backfill-dev DAYS=1 RUN_ID=x OUTPUT=kafka   # one-shot Job instead of the service
 make replay-errors                         # re-ingest ran.pm.v1 rows from pm_kafka_errors (see below)
-make register-schemas                      # pm, topology and run-event schemas in Apicurio
+make register-schemas                      # schemas/registry.json versions in Apicurio, BACKWARD on (strict)
+make schema-check                          # schema changes vs main (BASE=ref) in a throwaway Apicurio
 make gen-sql                               # regenerate migrations 006/007 from the config (re-applied by migrate when changed)
 make test-integration                      # pytest -m clickhouse against the dev ClickHouse (db gnb_it)
+
+# Phase 3: faults, labels, gNB records, all KPIs
+make verify-run RUN_ID=x                   # also: every fault has start + end labels, active_faults = labels
+make drop-run RUN_ID=x TIMEOUT=120         # waits for the run end + lag 0 on all ClickHouse groups, else refuses
+uv run python dashboards/gen_faults_over_kpis.py   # regenerate the Faults over KPIs dashboard JSON
 
 # Simulator image (no registry: loaded straight into the kind cluster "dev")
 make docker-build  # gnb-kpi-sim:dev
 make kind-load     # kind load docker-image gnb-kpi-sim:dev --name dev
 ```
+
+### Faults and scenario events
+
+Faults are configured under `faults` in `config/scenario-1.v2.json`:
+
+- **Random faults:** a rate per cell (or per gNB) per day for each type: `cell_outage`,
+  `sleeping_cell`, `interference_spike`, `gradual_degradation` and `transport_bottleneck`.
+- **Scheduled faults:** `faults.scheduled[]`, with a local start time and a duration. Scenario 1
+  has `f-001`, an outage of gnb1002-c017 on 2026-01-15 at 02:00 for 90 min, and `f-002`, a
+  transport bottleneck on gNB 1001 on 2026-01-22 at 08:00 for 60 min.
+
+Random faults are drawn from the seed per day and target, so the same seed and config give the
+same faults in backfill, accelerated and realtime runs. Scenario events are configured under
+`events`:
+
+- **Stadium match:** Saturdays 18:00–22:00 on the stadium cells, 6× load with 45-minute ramps.
+- **Outage spillover:** neighbours absorb up to 70 % of an outage cell's load.
+
+Each fault and event gets one start and one end label on `ran.event.v1`
+(`schemas/event-record.schema.json`, key `fault_id`). A fault still running when the run stops
+gets `truncated: true` and the real stop time. Each PM record's `active_faults` lists the faults
+whose labels cover it, so the labels and the records can be checked against each other
+(`fault_label_mismatch`, `make verify-run`). Scenario events are context only and never appear
+in `active_faults`.
+
+The model of each fault and event (what changes, in which order, and which records are labelled)
+is in ASSUMPTIONS F1–F7 and E1–E4.
+
+### Reproducibility
+
+A run is reproducible from **the same seed, the same config and the same `uv.lock`**. The
+random draws come from numpy, and numpy releases can change how a distribution is sampled, so
+the same seed gives other values on another numpy version. `pyproject.toml` therefore keeps
+numpy below 2.5 (`numpy>=2.4.6,<2.5`), and `uv.lock` resolves one version for every Python. The
+`run_started` event on `sim.run.v1` records the versions used (`runtime.python`,
+`runtime.numpy`).
+
+Moving to numpy 2.5 is a deliberate change: in the same PR, regenerate the goldens
+(`tests/data/phase2_checksums.json`) and add a CHANGELOG note that runs made before it are not
+reproducible on the new version.
 
 ### Dead-letter table and replay
 
@@ -65,10 +119,25 @@ table. Messages that really are malformed fail again and stay listed.
 `server_errors` (memory limit, timeout: the message may be fine). `make verify-run` fails when the
 run has any error rows; `make replay-errors` re-ingests only the server-class ones.
 
+### What protects what
+
+Three checks protect three different things. **Apicurio** (BACKWARD rule, CI job
+`schema-compat`, `make schema-check`) protects the *record structure*: required fields, types and
+allowed keys of the JSON schemas in `schemas/`, so consumers can still read old records. It does
+not see counter names or values: `measurements` is an open map, so a renamed counter or a changed
+formula passes it. Those are protected by the **Phase 2 regression goldens**
+(`tests/test_regression_phase2.py`: the Phase 2 counters of six days hash to the committed values
+with faults and events off) and by **`gen_sql --check`** (the committed rollup and KPI SQL equals
+what the config generates, so every produced counter has its rollup rule and every KPI its
+formula). The **engine invariants** (`engine.consistency_checks`, every value of every record)
+protect the physics: ranges, success <= attempts, distributions, energy identities.
+
 ### Querying rollups and KPIs
 
-`pm_15m`, `pm_1h`, `kpi_15m` and `kpi_1h` are parameterized views; the run and time filters are
-applied to `pm_1m` itself (partition `run_id`, minmax index on `begin_time`, 512-row granules):
+`pm_15m`, `pm_1h`, `kpi_15m`, `kpi_1h` (per cell), `kpi_cell_15m`, `kpi_cell_1h` (one cell),
+`kpi_gnb_15m` and `kpi_gnb_1h` (per gNB) are parameterized views; the run and time filters are applied to `pm_1m` itself (partition `run_id`,
+minmax index on `begin_time`, 512-row granules). `kpi_catalog` lists every KPI with its TS 28.554
+clause, formula, unit and level.
 
 ```sql
 SELECT * FROM default.kpi_15m(run_id = 'scn1-90d', from = '2026-02-01 08:00:00', to = '2026-02-02 08:00:00');
@@ -76,3 +145,47 @@ SELECT * FROM default.kpi_15m(run_id = 'scn1-90d', from = '2026-02-01 08:00:00',
 
 `from` is inclusive and `to` exclusive, on `begin_time` (UTC). On the 90-day run this query (150
 cells, 1 day, 14,400 rows) reads about 0.71M of 38.9M rows in about 0.1 s.
+
+For one cell use `kpi_cell_*` with the DNs of its NRCellDU and NRCellCU: the filter is on the
+`pm_1m` sort key, so a 1-day query reads 5,120 rows instead of 709,632 (`kpi_15m ... WHERE
+cell_id = ...` cannot skip the other cells):
+
+```sql
+SELECT * FROM default.kpi_cell_15m(run_id = 'r', from = '2026-02-01 08:00:00', to = '2026-02-02 08:00:00',
+    du_ldn = 'ManagedElement=gnb1001,GNBDUFunction=1,NRCellDU=17',
+    cu_ldn = 'ManagedElement=gnb1001,GNBCUCPFunction=1,NRCellCU=17');
+```
+
+Fault labels and scenario events (`ran.event.v1`) land in `ran_events`. `fault_periods` gives one
+row per fault or event with its start, planned end, real end and `truncated` flag;
+`fault_label_mismatch` lists every record and ROP where `active_faults` and the labels disagree
+(empty for a good run; `make verify-run` checks it):
+
+```sql
+SELECT fault_id, type, start_time, end_time, truncated, target_dns
+FROM default.fault_periods(run_id = 'r', from = '2026-01-05 00:00:00', to = '2026-01-06 00:00:00');
+SELECT problem, count() FROM default.fault_label_mismatch(run_id = 'r') GROUP BY problem;
+```
+
+### Dashboards
+
+- **gNB PM overview** (`dashboards/grafana/pm-overview.json`): PRB profile per persona.
+- **Faults over KPIs** (`dashboards/grafana/faults-over-kpis.json`): pick Run → gNB → Cell (each
+  list filtered by the one before) and a rollup (15m / 1h). Panels query `kpi_*`, `kpi_gnb_*`
+  and `pm_*` with the dashboard's time range, widened to whole buckets. Faults from
+  `fault_periods` are shaded as region annotations, one colour per type (outage red, sleeping
+  purple, interference orange, transport blue, degradation yellow, scenario events green),
+  for the selected cell or the whole gNB ("Fault shading"). The fault table shows
+  `label_status` and lists anything not `ok` first, in red; two stats show the
+  `active_faults` vs labels mismatches of the run and the labels not ok in range. Grafana
+  cannot take a dashboard's default time range from a variable, so the **Run span** link sets
+  the range to the selected run (start to last ROP). Cell panels read `kpi_cell_*`. The JSON is
+  generated by `dashboards/gen_faults_over_kpis.py` (a test fails if it is stale).
+
+Outage on cell gnb1003-c023 (red; the cell's KPIs are NULL while it is out of service):
+
+![Faults over KPIs: cell outage](docs/images/faults-over-kpis-outage.png)
+
+Transport bottleneck on gNB 1001 (blue; the CU-UP PDCP delay hits its 20 ms limit):
+
+![Faults over KPIs: transport bottleneck](docs/images/faults-over-kpis-transport.png)

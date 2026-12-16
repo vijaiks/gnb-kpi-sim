@@ -180,7 +180,42 @@ def test_simulate_cell_is_deterministic(scn, m) -> None:
     args = (np.full(60, 50.0), np.full(60, 100.0), np.full(60, 20.0), np.full(60, 0.5))
 
     def run():
-        return simulate_cell(r, m, 0.25, *args, np.random.default_rng(7), 2.0)
+        rngs = (np.random.default_rng(7), 2.0, np.random.default_rng(8))
+        return simulate_cell(r, m, 0.25, *args, *rngs)
 
     a, b = run(), run()
     assert np.array_equal(a.cqi_counts, b.cqi_counts) and np.array_equal(a.tb_err_dl, b.tb_err_dl)
+
+
+def test_invariants_catch_phase3_violations() -> None:
+    import dataclasses
+
+    from sim.config import load_scenario
+    from sim.engine.day import InvariantError, check_invariants
+    from sim.pipeline import DayPipeline
+    from sim.topology import build_topology
+
+    from .conftest import REPO_ROOT
+
+    scn = load_scenario(REPO_ROOT / "config/scenario-1.v2.json")
+    topo = build_topology(scn)
+    res = DayPipeline(scn, topo).day(0).results[0]
+    active = res.active_ues
+    check_invariants("c", res, active)
+    bad_mcs = res.pdsch_mcs.copy()
+    bad_mcs[700, 3] += 1
+    bad_dist = res.prb_dist.copy()
+    bad_dist[700, 0] += 1
+    bad_mean = res.prb_sample_mean.copy()
+    bad_mean[700] += 0.01
+    for field, value, msg in [
+        ("pdsch_mcs", bad_mcs, "PDSCHMCSDist"),
+        ("prb_dist", bad_dist, "60 samples"),
+        ("prb_sample_mean", bad_mean, "RRU.PrbDl"),
+        ("tb_err_ul", res.tb_tot_ul + 1, "UL TB"),
+        ("rlc_delay", -res.rlc_delay - 1, "negative delay"),
+        ("rach_a_cnt", res.rach_a_cnt + 30, r"rint\(VS.RACH.PreambleA/BCellCnt / 60\)"),
+        ("rach_b", res.rach_b + 1, "RACH.PreambleA/BCell"),
+    ]:
+        with pytest.raises(InvariantError, match=msg):
+            check_invariants("c", dataclasses.replace(res, **{field: value}), active)

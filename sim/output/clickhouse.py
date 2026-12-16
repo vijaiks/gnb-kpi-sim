@@ -77,6 +77,7 @@ class ClickHouseWriter:
         self._table = table
         self._runs_table = runs_table
         self.rows = 0
+        self.labels = 0
         for t in (table, runs_table):
             exists = self._client.command(f"EXISTS TABLE {t}")
             if str(exists).strip() != "1":
@@ -101,6 +102,12 @@ class ClickHouseWriter:
         self._client.insert(self._table, rows, column_names=list(COLUMNS))
         self.rows += len(rows)
         return len(rows)
+
+    def write_events(self, labels: list[dict[str, Any]]) -> int:
+        """Labels are counted, not stored: ran_events in ClickHouse is filled from ran.event.v1
+        (Kafka output); the direct output writes PM records and the run record only."""
+        self.labels += len(labels)
+        return len(labels)
 
     def update_run(self, info: RunInfo, event: str) -> None:
         """Mid-run state change (e.g. speed_changed): a newer sim_runs row."""

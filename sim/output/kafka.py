@@ -3,26 +3,40 @@
 - ran.pm.v1        key = meas_obj_ldn, value = PM record exactly as schemas/pm-record.schema.json
 - ran.topology.v1  key = DN, value = schemas/topology-record.schema.json (compacted topic)
 - sim.run.v1       key = run_id, value = schemas/run-event.schema.json
+- ran.event.v1     key = fault_id, value = schemas/event-record.schema.json (fault and scenario
+                   labels; start and end of one id share a partition, so they stay in order)
 
 Values are compact UTF-8 JSON with no registry prefix, so ClickHouse reads them as plain JSON
-(JSONAsString). The Apicurio artifact is named in headers instead (apicurio.value.groupId /
-apicurio.value.artifactId) together with the sha256 of the schema file the record was checked
-against. The producer is idempotent (enable.idempotence, acks=all) with zstd compression.
+(JSONAsString). The schema is named in headers instead, following the Apicurio Registry 3.x
+Kafka serde header names (io.apicurio.registry.serde.kafka.headers.KafkaSerdeHeaders):
+  apicurio.value.globalId     8-byte big-endian long (as DefaultHeadersHandler writes it; Java
+                              consumers set apicurio.registry.use-id=globalId, the 3.x default
+                              is contentId)
+  apicurio.value.groupId / apicurio.value.artifactId / apicurio.value.version
+                              readable: group, artifact and schema version (schemas/registry.json)
+  schema.sha256               sha256 of the schema file the record was validated against
+The ids come from the registry at start (sim/tools/schema_registry.resolve), which also checks
+that the registered content equals the local schema file. Without a registry (SCHEMA_REGISTRY_URL
+unset; local development only) records carry schema.sha256 only; validation against the local
+schema files is the same either way.
+
+The producer is idempotent (enable.idempotence, acks=all) with zstd compression.
 Delivery is confirmed by callbacks: `delivered` counts acknowledged records and any delivery
 error fails the run at the next flush.
 """
 
 from __future__ import annotations
 
-import hashlib
 import json
+import struct
 from collections.abc import Callable
-from pathlib import Path
+from dataclasses import dataclass
 from typing import Any
 
 from sim.output.base import RunInfo, check_run_id
+from sim.tools.schema_registry import Resolved
 
-SCHEMA_GROUP = "gnb-kpi-sim"
+KINDS = ("pm", "topology", "run", "event")
 
 
 class DeliveryError(RuntimeError):
@@ -33,8 +47,23 @@ def dumps(obj: Any) -> bytes:
     return json.dumps(obj, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
 
 
-def schema_sha256(path: str | Path) -> str:
-    return hashlib.sha256(Path(path).read_bytes()).hexdigest()
+@dataclass(frozen=True)
+class LocalSchema:
+    """A schema known only by its local file (no registry): sha256 of the file."""
+
+    sha256: str
+
+
+def schema_headers(r: Resolved | LocalSchema) -> list[tuple[str, bytes]]:
+    if isinstance(r, LocalSchema):
+        return [("schema.sha256", r.sha256.encode())]
+    return [
+        ("apicurio.value.globalId", struct.pack(">q", r.global_id)),
+        ("apicurio.value.groupId", r.group.encode()),
+        ("apicurio.value.artifactId", r.artifact.encode()),
+        ("apicurio.value.version", r.version.encode()),
+        ("schema.sha256", r.sha256.encode()),
+    ]
 
 
 def producer_config(bootstrap_servers: str) -> dict[str, Any]:
@@ -56,25 +85,30 @@ class KafkaWriter:
         self,
         bootstrap_servers: str,
         topics: dict[str, str],
-        schemas: dict[str, str | Path],
+        schemas: dict[str, Resolved | LocalSchema],
         producer: Any | None = None,
     ) -> None:
-        """topics: pm / topology / run -> topic name; schemas: same keys -> schema file."""
+        """topics: pm / topology / run / event -> topic name; schemas: same keys -> the
+        registered schema version (sim.tools.schema_registry.resolve), or LocalSchema when
+        there is no registry."""
+        missing = [k for k in KINDS if k not in topics or k not in schemas]
+        if missing:
+            raise ValueError(f"Kafka output needs a topic and a registered schema for {missing}")
         if producer is None:
             from confluent_kafka import Producer
 
             producer = Producer(producer_config(bootstrap_servers))
         self._p = producer
         self._topics = topics
-        self._headers = {
-            kind: [
-                ("apicurio.value.groupId", SCHEMA_GROUP.encode()),
-                ("apicurio.value.artifactId", f"{topics[kind]}-value".encode()),
-                ("schema.sha256", schema_sha256(path).encode()),
-            ]
-            for kind, path in schemas.items()
-        }
+        for kind in KINDS:
+            r = schemas[kind]
+            if isinstance(r, Resolved) and r.artifact != f"{topics[kind]}-value":
+                raise ValueError(
+                    f"{kind}: artifact {schemas[kind].artifact} is not for topic {topics[kind]}"
+                )
+        self._headers = {kind: schema_headers(schemas[kind]) for kind in KINDS}
         self.rows = 0  # PM records handed to the producer
+        self.labels = 0  # ran.event.v1 labels handed to the producer
         self._acked = 0
         self._errors: list[str] = []
 
@@ -125,6 +159,13 @@ class KafkaWriter:
         self._p.poll(0)
         self.rows += len(records)
         return len(records)
+
+    def write_events(self, labels: list[dict[str, Any]]) -> int:
+        for lab in labels:
+            self._produce("event", lab["fault_id"], dumps(lab), self._on_other_delivery)
+        self._p.poll(0)
+        self.labels += len(labels)
+        return len(labels)
 
     def flush(self, timeout: float = 300.0) -> None:
         remaining = self._p.flush(timeout)

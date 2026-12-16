@@ -1,13 +1,43 @@
 # Statistical engine: modelling assumptions
 
-This file lists every assumption the Phase 1 simulator makes, the formula that implements it, and
-the config value that controls it. Constants live in `config/scenario-1.v2.json` under
-`engine.model`. If that block is missing, the pydantic defaults in `sim/config/models.py`
-(`ModelConfig`) apply; they use the same values. Code references point to `sim/traffic/` and
-`sim/engine/`.
+This file lists every assumption the simulator makes (Phases 1–3), the formula that implements
+it, and the config value that controls it. Constants live in `config/scenario-1.v2.json`, under
+`engine.model` for the radio model. If that block is missing, the pydantic defaults in
+`sim/config/models.py` (`ModelConfig`) apply; they use the same values. Code references point to
+`sim/traffic/`, `sim/engine/`, `sim/faults/`, `sim/events/` and `sim/labels.py`.
+
+Where to find each model:
+
+| Model | Sections |
+|---|---|
+| Traffic, radio, NRCellDU counters | Traffic (L), Radio (R), Counters C1–C23 |
+| NRCellCU, handover and mobility | Counters C24–C30 |
+| Faults and their labels | Faults F1–F7 |
+| Stadium match and outage spillover | Scenario events E1–E4 |
+| Power (PEE) and CU-UP delay | gNB objects P1–P4, U1–U3 |
+| KPI formulas in ClickHouse | gNB objects K1, KPIs in ClickHouse K2–K6 |
+| Vendor counters (`VS.*`) | Vendor counters V1–V2 |
 
 The engine is **statistical**. It models the per-minute averages that a gNB would report. It does
 not schedule individual slots or UEs.
+
+Every random draw comes from a numpy `Generator` seeded per object and purpose
+(`sim/rng.py`). The output for a seed therefore also depends on the numpy version:
+reproducibility means the same seed, config and `uv.lock` (README, Reproducibility). numpy is
+kept below 2.5, and moving to 2.5 means regenerating the goldens in the same PR.
+
+## Which check protects what
+
+Three checks protect three different things. **Apicurio** (BACKWARD rule, CI job
+`schema-compat`, `make schema-check`) protects the *record structure*: required fields, types and
+allowed keys of the JSON schemas in `schemas/`, so consumers can still read old records. It does
+not see counter names or values: `measurements` is an open map, so a renamed counter or a changed
+formula passes it. Those are protected by the **Phase 2 regression goldens**
+(`tests/test_regression_phase2.py`: the Phase 2 counters of six days hash to the committed values
+with faults and events off) and by **`gen_sql --check`** (the committed rollup and KPI SQL equals
+what the config generates, so every produced counter has its rollup rule and every KPI its
+formula). The **engine invariants** (`engine.consistency_checks`, every value of every record)
+protect the physics: ranges, success <= attempts, distributions, energy identities.
 
 ## Time and calendar
 
@@ -35,7 +65,7 @@ not schedule individual slots or UEs.
 | # | Assumption | Formula | Config |
 |---|---|---|---|
 | R1 | Per-report DL SINR is normal around the cell mean (persona mean + R11 offset), reduced by interference from loaded neighbours. | `SINR ~ N(μ_eff, σ)`, `μ_eff = μ_cell − 10·log10(1 + inr_full_load × c × u_nbr)` | `personas.*.sinr_db`, `engine.interference_coupling` (c), `engine.model.inr_full_load` |
-| R2 | `u_nbr` is the mean **nominal** DL utilisation of the neighbours, computed without interference. Using the interference-free value avoids a circular dependency between cells in the same minute. | `u0 = clip(idle_prb_floor + offered/C(μ_cell))` | `neighbours.*` |
+| R2 | `u_nbr` is the mean **nominal** DL utilisation of the neighbours, computed without interference. Using the interference-free value avoids a circular dependency between cells in the same minute. A neighbour in outage contributes 0 (switched off); a sleeping neighbour contributes its idle floor (common channels still on, no traffic). | `u0 = clip(idle_prb_floor + offered/C(μ_cell))` | `neighbours.*` |
 | R3 | Neighbours (mode `auto`): up to `same_group_max` in the same group, on a ring (±1, ±2, ±3), plus `cross_group_max` in the next group of the same gNB, with the index mapped proportionally. No neighbours across gNBs. | `sim/topology/build.py` | `neighbours.*` |
 | R4 | SINR maps to CQI through 10%-BLER thresholds: CQI 1 at `cqi1_sinr_db`, then one CQI step per `cqi_step_db`. | thresholds = `cqi1 + step × (0..14)` | `engine.model.cqi1_sinr_db`, `cqi_step_db` |
 | R5 | CQI maps to spectral efficiency through TS 38.214 Table 5.2.2.1-3 (256QAM) or 5.2.2.1-2 (64QAM). The UL uses the same table as the DL. | mean SE = Σ P(CQI = k) × SE[k] | `carriers.*.max_mod_dl` |
@@ -50,7 +80,7 @@ not schedule individual slots or UEs.
 
 | # | Counter(s) | Formula | Config |
 |---|---|---|---|
-| C1 | PRB usage. An idle cell still uses PRBs for common channels (SSB, SIB, paging; PUCCH and PRACH on the UL), so utilisation has a per-carrier floor (default 5%) in both directions. PRBs available is the carrier's full PRB count in both directions, since TDD affects time, not frequency. | `u = clip(idle_prb_floor + offered/C, 0, 1)`; `RRU.PrbUsed = u × max_prb`; `RRU.PrbAvail = max_prb`; `RRU.PrbTot = 100u` | `carriers.*.idle_prb_floor`, `carriers.*.max_prb` |
+| C1 | PRB usage (`RRU.PrbDl/Ul` is the TS 28.552 V18.6.0 name of 5.1.1.2.1/2; earlier releases named it `RRU.PrbTotDl/Ul`). An idle cell still uses PRBs for common channels (SSB, SIB, paging; PUCCH and PRACH on the UL), so utilisation has a per-carrier floor (default 5%) in both directions. PRBs available is the carrier's full PRB count in both directions, since TDD affects time, not frequency. | `u = clip(idle_prb_floor + offered/C, 0, 1)`; `RRU.PrbUsed = u × max_prb`; `RRU.PrbAvail = max_prb`; `RRU.PrbDl = 100u` | `carriers.*.idle_prb_floor`, `carriers.*.max_prb` |
 | C2 | `DRB.UEThpDl/Ul` (kbit/s): processor-sharing mean flow throughput, never below a fair share of capacity. | `C × max(1 − ρ, 1/max(active, 1)) × 1000`, ρ = offered/C | — |
 | C2a | `VS.ThpVolDl/Ul` (kbit) and `VS.ThpTimeDl/Ul` (ms): the volume and time terms of the TS 28.552 5.1.1.3.1/3 throughput formula (ThpVolDl / ThpTimeDl), carried as vendor extensions so `pm_15m`/`pm_1h` can compute throughput exactly as Σvol / Σtime. TS 28.552 defines only the ratio as a measurement, so no 3GPP name exists for the terms. The volume is the traffic served above the idle floor in the minute; the time follows from C2, so vol / time × 1000 reproduces `DRB.UEThp*` up to rounding. | `vol = max(u − floor, 0) × C × 60 × 1000`; `time = vol / thp × 1000` | `pm.vendor_ext`, `aggregation.ratio` on `DRB.UEThp*` |
 | C3 | `RRC.ConnMean`: RRC-connected UEs = active UEs × a ratio. The ratio has a per-persona base value at the busy hour and rises when traffic is low: at night most connected UEs are idle background apps that keep a connection, while at the busy hour more of the connected UEs have data to send. Small AR(1) noise (mean 1) comes from the cell's own `RRC_RATIO` stream. Bases: business 2.0, residential 3.0, transport_hub 1.8 (short sessions), stadium 1.5, rural 2.5. | `conn = active × ratio`; `ratio = base × (1 + rrc_conn_night_boost × (1 − shape)) × noise`; `shape = profile × day_factor / max(profile)` in [0, 1]; noise = `exp(z − σ²/2)`, AR(1) with `ar1_phi` | `personas.*.rrc_conn_per_active_ue`, `engine.model.rrc_conn_night_boost` (0.8), `rrc_conn_noise_sigma` (0.05) |
@@ -59,11 +89,84 @@ not schedule individual slots or UEs.
 | C5 | `RRC.ConnEstabAtt`: each connected session lasts `rrc_session_s` on average. | `Poisson(conn × 60 / rrc_session_s)` | `engine.model.rrc_session_s` |
 | C6 | `RRC.ConnEstabSucc`: a baseline setup failure rate (0.3%) that rises at low SINR (radio failures, RACH/Msg3 loss), times a congestion failure above 85% PRB. | `Binomial(att, p)`; `p = (1 − f_radio)(1 − f_cong)`; `f_radio = rrc_fail_base + rrc_fail_low_sinr_extra × sigmoid((rrc_fail_sinr_ref_db − μ_eff)/rrc_fail_sinr_slope_db)`; `f_cong` = 0 up to `rrc_congestion_start_util`, then linear to `rrc_congestion_fail_max` at 100% PRB | `engine.model.rrc_fail_*`, `rrc_congestion_*` |
 | C7 | `TB.TotNbrDl`: DL slots in use × UEs multiplexed per slot. | `rint(u × slots/s × 60 × dl_share × min(active, max_ue_per_slot))` | `engine.model.max_ue_per_slot` |
-| C8 | `TB.ErrTotalNbrDl`: initial BLER sits at the link-adaptation target and rises at poor SINR. | `Binomial(Tot, bler)`, `bler = target + extra × sigmoid((ref − μ_eff)/slope)` | `engine.model.bler_*` |
+| C8 | `TB.ErrTotNbrDl`: initial BLER sits at the link-adaptation target and rises at poor SINR. | `Binomial(Tot, bler)`, `bler = target + extra × sigmoid((ref − μ_eff)/slope)` | `engine.model.bler_*` |
 | C9 | `TB.ResidualErrNbrDl`: errors left after HARQ. Drawing from the error count guarantees residual ≤ errors ≤ total. With exponent 3 the residual/total ratio is bler⁴: about 1.2e-4 at good SINR (≥ 10 dB), 6.5e-4 at 5–10 dB, and up to ~7e-3 below 0 dB. | `Binomial(Err, bler^harq_residual_exponent)` | `engine.model.harq_residual_exponent` |
 | C10 | `CARR.WBCQIDist` (16 bins, CQI 0..15): wideband CQI reports from active UEs. The sample size per minute is n = ceil(active UEs × `cqi_reports_per_ue_min`); 600 per minute is one periodic CSI report every 100 ms per active UE. RRC-connected but idle UEs do not report. Any traffic produces at least one report. | `Multinomial(n, P(CQI))` | `engine.model.cqi_reports_per_ue_min` |
 | C11 | `VS.SinrAvgDb` (vendor extension): mean DL SINR after interference. | `μ_eff` | `pm.vendor_ext` |
 | C12 | Random draws per cell per day follow a fixed order: attempts, successes, TB errors, residual errors, CQI. Days are processed in order, so a run's output depends only on the seed and the config. | `sim/engine/model.py::simulate_cell` | `run.seed` |
+| C13 | Phase 3 counters draw from their own per-cell stream (`ENGINE_P3`) in a fixed order: UL TB errors, UL residuals, PDSCH MCS, PUSCH MCS, PRB samples. Phase 2 counters keep their stream and draws, so with no faults and events they are bit-identical to Phase 2 (tests/test_regression_phase2.py). | `sim/engine/model.py::simulate_cell` | `run.seed` |
+| C14 | `CARR.PDSCHMCSDist` / `PUSCHMCSDist`: one bin per MCS index of the TS 38.214 table of the carrier's SE model (256QAM: Table 5.1.3.1-2, 28 bins). Every TB of the minute is one sample (n = `TB.TotNbrDl` / `TB.TotNbrUl`). The SINR threshold of MCS k is its spectral efficiency (Qm × R / 1024) mapped onto the CQI SE → SINR thresholds (R4) by linear interpolation; rank and table sub-bins are not split. UL uses the UL SINR (R8). | `Multinomial(n, P(MCS))` | `pm.phase_v1_ran.*.mcs_table`, `bin_count` |
+| C15 | `RRU.PrbTotDlDist` (10 bins of 10%): 60 one-second samples per available minute. Samples are util + α·y with y ~ N(0, sd) centred per minute and α ≤ 1 chosen so samples stay in [0, 1]; the sample mean equals `RRU.PrbDl` exactly before binning (invariant), so the bin-midpoint mean is within 5 points of it. No samples while the cell is out of service. | `sim/engine/model.py::prb_second_samples` | `engine.model.prb_second_sd` (0.08) |
+| C16 | `DRB.MeanActiveUeUl` = DL active UEs × ratio; `DRB.MaxActiveUeDl/Ul` = Poisson-like peak, as C4. | `active_ul = active × r`; `max = ceil(mean + z√mean)` | `engine.model.ul_active_ue_ratio` (0.6), `active_max_z` (2) |
+| C17 | `DRB.RlcSduDelayDl` (0.1 ms): queueing in the DU on the DL PRB load, ρ limited to 0.95 so the delay stays finite (max 20 × base). | `10 × base / (1 − min(u, ρ_max))` | `engine.model.rlc_delay_base_ms` (2 ms), `queue_rho_max` (0.95) |
+| C18 | `DRB.AirIfDelayDl` (0.1 ms): the first transmission plus HARQ retransmissions at the initial BLER, in slots of the carrier numerology (0.5 ms at 30 kHz, 1 ms at 15 kHz). | `10 × slot_ms × (air_if_delay_slots + bler × harq_rtt_slots)` | `engine.model.air_if_delay_slots` (2), `harq_rtt_slots` (8) |
+| C19 | `TB.TotNbrUl`, `TB.ErrTotNbrUl`, `TB.ResidualErrNbrUl`: as C7–C9 on the UL (UL slots, UL active UEs, UL SINR). `TB.TotNbr*` and `TB.ErrTotNbr*` are the totals over the `.X` (MCS) sub-counters of TS 28.552, reported under the base name. | — | — |
+| C20 | `RACH.PreambleACell` / `BCell` (DER, 5.1.1.20.1): mean preambles per second over the ROP, integer. Contention-based preambles come from RRC setup attempts (with retransmissions); a share uses group B. `RACH.PreambleDedCell` comes from incoming handovers (step 5). | `rint(att × per_attempt / 60 × (1 − b))`, `rint(… × b)` | `engine.model.rach_preambles_per_attempt` (1.1), `rach_group_b_share` (0.1) |
+| C21 | `CellAvailNRCellDU` (5.1.4.1.4): 100 when the cell is in service for the whole ROP, 0 during an outage (faults are on the minute grid). Cell availability over a period = Σ / ROP count. | — | — |
+| C22 | Fault effects in the engine: SINR − fault drop (interference, degradation). Transport cap: served load ≤ cap × capacity, PRB use follows the served load (`u = floor + min(offered, cap·C)/C`), UE throughput uses the capped capacity (`C2` with cap·C). Outage: every radio counter 0, `RRU.PrbAvailDl/Ul` = 0, `RRU.PrbDl/Ul` = 0, no PRB samples, no MCS samples. | `sim/engine/model.py` | `faults.*` |
+| C23 | PRB utilisation over a period is weighted by PRBs available: the `RRU.PrbDl/Ul` rollup is Σ(PrbDl × PrbAvail) / Σ PrbAvail and the PRB KPIs are Σ PrbUsed / Σ PrbAvail, so outage minutes (PrbAvail = 0) drop out instead of pulling the mean to 0. A period with no available PRBs is NULL. Delays roll up weighted by TB count. | `weighted_avg` | `pm.phase_v1_ran.*.weight` |
+| C24 | UE context and DRB setup follow RRC setup: UECNTX attempts ~ Binomial(RRC setups, 0.9), successes ~ Binomial(att, 1 − fail); DRB attempts = UECNTX successes + Binomial(UECNTX successes, DRBs per context − 1); DRB success ~ Binomial(att, (1 − base fail) × (1 − congestion)), with the same PRB-load congestion term as RRC (C6). | `sim/engine/cu.py::cell_cu` | `uecntx_per_rrc_setup`, `uecntx_fail`, `drbs_per_context`, `drb_fail_base` |
+| C25 | `DRB.SessionTime` = active UEs × DRBs per context × 60 s per minute. Abnormal releases with data in the buffer (`DRB.RelActNbr`) ~ Poisson(session seconds × (base + low-SINR extra × w)), w = the RRC failure sigmoid of C6 (0..1, high at low SINR). | `cell_cu` | `drb_drop_per_session_s`, `drb_drop_low_sinr_extra_per_s` |
+| C26 | Radio link failures ~ Poisson(connected UEs × (base + low-SINR extra × w) / 60) per minute, each one an `RRC.ReEstabAtt`; successes ~ Binomial(att, 0.9), split with / without UE context 85 / 15, so with + without ≤ attempts. | `cell_cu` | `rlf_per_conn_hour`, `rlf_low_sinr_extra_per_conn_hour`, `reestab_success`, `reestab_with_context_share` |
+| C27 | Outage start (deterministic): in the first outage minute the cell releases all DRBs active in the minute before (`DRB.RelActNbr` += rint(active × DRBs per context)), and rint(0.6 × connected UEs) re-establishment attempts land on its neighbours that are neither in outage nor sleeping, split equally (remainder to the first neighbours in list order). No other abnormal releases are counted during the outage (no traffic). | `outage_bursts` | `reestab_outage_share` |
+| C28 | Handovers: per source cell and minute, attempts ~ Poisson(connected UEs × rate / 60), rate by persona mobility (low 0.5, medium 2, high 6 per connected UE-hour); Binomial(attempts, 0.1) are inter-gNB (to cells outside the scenario), the rest go to a neighbour chosen with equal probability among neighbours not in outage. With no eligible neighbour the UE stays (no attempt). Failure probability = base + load term of the target (0 below 80 % DL PRB, linear to 0.1 at 100 %) + low-SINR extra × w(source); a handover to a **sleeping** target always fails. Counters are on the source: `MM.HoExeIntraReq/Succ`, `MM.HoExeInterReq/Succ`. Per minute, Σ outgoing intra-gNB attempts = Σ incoming over all cells (checked). | `sim/engine/cu.py::handovers` | `ho_rate_per_conn_hour`, `ho_inter_gnb_share`, `ho_fail_*` |
+| C29 | Inter-gNB handovers into the scenario come from outside at the same rate as they leave: incoming external ~ Poisson(λ × inter share) per cell. Contention-free random access is used by Binomial(incoming intra + external, 0.8) handovers. | `handovers` | `ho_cfra_share` |
+| C30 | RACH preambles: the standard counters `RACH.PreambleACell/BCell/DedCell` keep the spec's integer per-second mean over the ROP, = rint(count / 60), so they are 0 whenever fewer than 30 preambles arrive in a minute (DedCell in every minute of scenario 1). The raw counts per ROP are vendor counters `VS.RACH.PreambleACellCnt/BCellCnt/DedCellCnt` (rollup: sum), so rates roll up without rounding loss. Every record: standard = rint(VS count / 60). Counts: A + B = rint(RRC attempts × 1.1), B = rint(that × 0.1); Ded = contention-free incoming handovers. PDCP SDU volume (`DRB.PdcpSduVolumeDL/UL`, NRCellCU) = rint(served kbit / 1000) Mbit. | `simulate_cell`, `cell_cu` | `rach_preambles_per_attempt`, `rach_group_b_share`, `pm.vendor_ext` |
+
+## Faults (Phase 3)
+
+| # | Assumption | Formula / rule | Config |
+|---|---|---|---|
+| F1 | Random faults are drawn per target and run day from their own stream `SeedSequence(seed, spawn_key=(gnb_id, index, FAULTS, day))` (gNB-level targets use index 0). Per cell and fault type: count ~ Poisson(rate), then start minute ~ U{0..1439}, duration ~ U{lo..hi}, parameters ~ U(lo, hi) (rounded to 0.01). A day's draws never depend on other days or on the run length, so realtime and backfill runs produce the same faults. | `sim/faults/schedule.py` | `faults.random.*`, `run.seed` |
+| F2 | Scheduled faults are placed as configured. A start without an offset is local time in `run.timezone`; times in a DST gap or overlap are rejected at config load. | `local_to_utc_strict` | `faults.scheduled[]` |
+| F3 | One fault per cell at a time. Processing order: carry-over from earlier days, scheduled faults starting this day, gNB-level random faults (gNB order, then start), cell random faults (cell index, then start). A random candidate that overlaps an accepted fault, or any scheduled fault of the run, on a shared cell is **dropped whole, never cut short**, so every label carries the span the engine applied. Scheduled faults always win, also over random faults drawn on earlier days. | `FaultSchedule._generate` | — |
+| F4 | `active_faults` and the label's `target_dns` list direct targets only: a cell fault lists the cell's NRCellDU and NRCellCU records; `transport_bottleneck` lists the gNB's GNBCUUPFunction record and the DU and CU records of all its cells. PEE records never list faults, and CU-UP records list only transport faults; consumers relate cell faults to gNB records through `gnb_id`. | `sim/faults/model.py::target_dns` | — |
+| F5 | Fault effects per minute: `cell_outage` and `sleeping_cell` remove the cell's traffic (active UEs, offered DL/UL); `interference_spike` lowers SINR by its drop; `gradual_degradation` lowers SINR by min(drift × (t − start + 1)/1440, max) dB and recovers at the end; `transport_bottleneck` caps the capacity of every cell of the gNB at `capacity_cap_pct`. | `sim/faults/apply.py` | `faults.random.*.sinr_drop_db`, `sinr_drift_db_per_day`, `sinr_drift_max_db` (9 dB), `capacity_cap_pct` |
+| F6 | Labels on `ran.event.v1` (key `fault_id`, so the start and end of one id stay in order): the start label is published before the ROP of the first active minute, the end label before the ROP of the end minute. A fault or event still running when the run stops (stop, failure, or the last day) gets an end label with `truncated: true` and `end` = the real stop time (run start + ROPs produced); one that ends exactly at the stop time ends normally. Faults that never started in the run get no labels. Every record's `active_faults` equals the ids of the fault labels active in its ROP whose `target_dns` include its DN (checked over whole runs in tests/test_labels.py). | `sim/labels.py` | — |
+| F7 | ClickHouse keeps the labels in `ran_events` (ReplacingMergeTree on (run_id, fault_id, phase), version `published_at`, so a re-delivered label collapses). `fault_periods(run_id, from, to)` pairs start and end labels per fault / event (`label_status` ok / open / no_start / bad_end). `fault_label_mismatch(run_id)` lists every (record, ROP, fault) where `active_faults` and the labels disagree; `make verify-run` fails unless it is empty and every label status is ok. ROP times in the check step by the run's `granularity_sec`. | `clickhouse/migrations/013_ran_events.sql` | — |
+
+## Scenario events (Phase 3)
+
+| # | Assumption | Formula / rule | Config |
+|---|---|---|---|
+| E1 | Crowd event (stadium match): every matching weekday, [start, end) local time; active UEs and offered DL/UL of the target group × m(t), ramped linearly at both ends, so m > 1 in every minute of the occurrence. RRC-connected UEs follow active UEs. | `m = 1 + (M − 1) × min(1, (t − start + 1)/ramp, (end − t)/ramp)` | `events[type=crowd].load_multiplier` (6), `ramp_minutes` (45), `recurrence` |
+| E2 | Order when events and faults overlap: the event multiplier first (what users demand), then the fault effect (what the network serves). An outage on a stadium cell during a match spills the match load. | `sim/pipeline.py` | — |
+| E3 | Spillover of an outage: each eligible neighbour (not in outage, not sleeping) is asked for an equal part of `absorb_share` × the outage cell's offered DL and takes at most its headroom = max(0, C_nom × (1 − idle_prb_floor) − own offered DL), where C_nom is the interference-free DL capacity with the neighbour's own fault SINR drop and transport cap (as R2; this avoids a SINR ↔ load loop). The rest is lost. Active UEs and UL move in the same proportion as DL. When several outages ask the same neighbour in the same minute, its headroom is split **pro-rata** to their requests (each × min(1, headroom / total requests)), not first-come. "Absorbed" is offered load handed over to the neighbour; the engine's processor-sharing model (C2) then decides how much of the neighbour's offered load is served. Per outage minute: served (0) + absorbed + lost = offered. A sleeping cell's traffic is lost, not spilled. | `sim/faults/traffic.py` | `events[type=spillover].absorb_share` (0.7) |
+| E4 | Labels on `ran.event.v1` (type `scenario_event`): one start and one end label per crowd occurrence (`ev-<event_id>-<local date>`, kind from `events[].kind`, target = DU and CU DNs of the group's cells) and per outage spillover (`ev-spill-<fault_id>`, kind `spillover`, `parent_fault_id`, target = the outage cell's neighbours, same span as the outage). Scenario events are context and never appear in `active_faults`. | `sim/events/scenario.py` | `events[]` |
+
+## gNB objects: GNBCUUPFunction and PEE (Phase 3)
+
+| # | Assumption | Formula / rule | Config |
+|---|---|---|---|
+| P1 | Radio unit input power of one cell per second: idle + (max − idle) × u, u = its DL PRB use in that second (the 60 one-second samples behind `RRU.PrbTotDlDist`, whose mean is `RRU.PrbDl`); sleep power while the cell is in outage. A sleeping cell (fault) stays on at idle-level PRB use. Linear load model in the style of the EARTH model; UL load does not change power. | `sim/engine/gnb.py::cell_power_s` | `carriers.*.power_model_w` (n78: 300 / 1000 / 60 W, n28: 150 / 400 / 30 W) |
+| P2 | gNB power per second = baseband (constant) + Σ cell radio unit power. The 800 W baseband value is an illustrative configurable constant, not a measured or vendor figure. PEE records are per gNB (`ManagedElement=gnb<id>`) and cover the whole node. | `gnb_minutes` | `gnb_baseband_w` (800 W) |
+| P3 | `PEE.AvgPower` / `MinPower` / `MaxPower` = mean / min / max of the 60 one-second gNB power values of the ROP, each rounded to 0.1 W, so Min ≤ Avg ≤ Max. `PEE.Energy` = AvgPower × granularity (s) / 3.6e6 kWh, computed from the reported AvgPower, so the identity holds exactly on every record. | `gnb_minutes`, `energy_kwh` | `pm.granularity_sec` |
+| P4 | Bounds checked on every record: all cells asleep + baseband ≤ MinPower and MaxPower ≤ all cells at max + baseband. | `check_gnb` | — |
+| U1 | `DRB.PdcpSduDelayDl` (CU-UP, 0.1 ms): one DL PDCP queue per gNB that drains into its cells over the transport. ρ = Σ min(offered DL, DL capacity) / Σ (transport cap × DL capacity) over the gNB's cells in service (outage cells add 0 to both). Delay = base / (1 − min(ρ, 0.95)) (as C17). No transport fault: ρ is the radio load; a transport cap of 30 % raises ρ above the limit, so the delay goes to base / 0.05. The limit makes the delay flat at 20 ms under any heavy cap; a real CU-UP would also drop packets there, which is not modelled (backlog: a DL PDCP drop measurement from TS 28.552). | `gnb_minutes` | `pdcp_delay_base_ms` (1 ms), `queue_rho_max` (0.95) |
+| U2 | `VS.PdcpSduNbrDl` = rint(Σ PDCP SDU volume of the gNB's cells (kbit) / SDU size); weight of the delay rollup (V1). | `gnb_minutes` | `pdcp_sdu_kbit` (11.2 kbit = 1400 bytes) |
+| U3 | No SDUs in a ROP: the mean delay is undefined, so `DRB.PdcpSduDelayDl` is left out of the record (not reported as 0), and the rollup over a period with Σ SDUs = 0 is NULL (`weighted_avg`). | `RecordBuilder` | — |
+| K1 | `data_energy_efficiency` (TS 28.554 V20.3.0 6.7.1, EE_MN,DV, non-split gNB form) = Σ (`DRB.PdcpSduVolumeDL` + `DRB.PdcpSduVolumeUL`) over the gNB's NRCellCU / Σ `PEE.Energy`, in **bit/J** as the spec states. The volumes are Mbit (TS 28.552) and the energy kWh, so the view multiplies by 1e6 / 3.6e6 = 1/3.6. Deviation: the spec gives the type as integer, the view returns the unrounded decimal value (rounding bit/J would lose nothing useful but makes hand checks to 1e-9 impossible). Form: the spec has a non-split-gNB form (PDCP SDU volumes) and a split-gNB form (F1-U + Xn-U + X2-U PDCP SDU volumes); the simulator models a CU/DU split by DN, but only the non-split-form counters are produced, so the view uses the non-split form. The split-gNB form (F1-U / Xn-U / X2-U volumes) needs counters that are not produced. | KPI `scale` | `pm.derived_kpis_clickhouse` |
+
+## KPIs in ClickHouse (Phase 3)
+
+All KPI views are generated from `pm.derived_kpis_clickhouse` (`make gen-sql`). Clauses are from
+TS 28.554 V20.3.0. Every KPI is computed from sums over the whole rollup period (never an
+average of per-minute ratios); a weight or denominator that sums to 0 gives NULL, never 0 or NaN.
+
+| # | Assumption | Formula / rule | Config |
+|---|---|---|---|
+| K2 | `dl_delay_du` = DLDelay_gNBDU_Cell (6.3.1.3.1) = `DRB.RlcSduDelayDl` + `DRB.AirIfDelayDl`, per NRCellDU, 0.1 ms. The spec formula is per ROP; over 15 min / 1 h each minute is weighted by its DL TBs, the same weight as the `pm_15m` / `pm_1h` rollup of both counters, so the KPI equals the sum of the two rolled-up delays. Minutes without TBs (outage, no traffic) drop out; a period without TBs is NULL. Not 6.3.1.1 DLLat_gNBDU (`DRB.RlcSduLatencyDl`, not produced). | Σ ((Rlc + AirIf) × TB) / Σ TB | `terms` |
+| K3 | `integrated_dl_delay` = DLDelay_NR_SNw (6.3.1.2.1) = DLDelay_gNBCUUP_SNw (6.3.1.4.2) + DLDelay_gNBDU_SNw (6.3.1.3.2), 0.1 ms, with the **gNB as the sub-network** (its CU-UP and its cells; view `kpi_gnb_*`). Weights W: CU-UP part, the DL PDCP SDUs (`VS.PdcpSduNbrDl`, the spec's option "number of DL user data packets in gNB-CU-UP"); DU part, the DL TBs of each cell and minute (the spec allows "any other types of weight defined by the consumer"). `DRB.PdcpF1Delay` is not produced and taken as 0, as the spec does for a non-split gNB (6.3.1.4.1 e). NULL when the period has no SDUs or no TBs. A network-wide value is the same formula over all gNBs. | Σ (PdcpDelay × SDU) / Σ SDU + Σ ((Rlc + AirIf) × TB) / Σ TB | `terms`, `level: gnb` |
+| K4 | `high_load_ratio` = PrbHighLoadRatio (6.4.10), per NRCellDU, a ratio 0–1 (spec: "Real, percentage, 0-1", RATIO) = samples of `RRU.PrbTotDlDist` ≥ PRBTH1 / samples ≥ PRBTH2, summed over the period. The thresholds are operator specific; here PRBTH1 = 80 % (high load) and PRBTH2 = 10 % (effective samples), both bin edges of the 10 % bins. Outage minutes carry no samples and drop out; a period with no sample ≥ PRBTH2 (whole outage, or near idle) is NULL. A sleeping cell (5 % idle floor) is usually 0, not NULL: its one-second samples jitter around 5 % (engine `prb_second_sd`), so a few seconds per hour reach the [10, 20) bin. | Σ bins[8..9] / Σ bins[1..9] | `bin_share` (`num_min_pct` 80, `den_min_pct` 10) |
+| K5 | Deviation shared by K1–K4: the spec types delays and EE as integers; the views return unrounded decimals so they can be checked against hand calculations to 1e-9. | — | — |
+| K6 | `kpi_gnb_15m` / `kpi_gnb_1h` hold the level-gnb KPIs (`integrated_dl_delay`, `data_energy_efficiency`), one row per gNB and period, with the ROP counts per class (`du_rops`, `cu_rops`, `cuup_rops`, `pee_rops`). | `sim/tools/gen_sql.py` | `level` |
+
+## Vendor counters (Phase 3)
+
+| # | Assumption | Formula / rule | Config |
+|---|---|---|---|
+| V1 | `VS.PdcpSduNbrDl` is a vendor counter used only as the weight of the `DRB.PdcpSduDelayDl` rollup (SDU-weighted mean); it is not a 3GPP measurement. | `weighted_avg` | `pm.vendor_ext` |
+| V2 | `VS.RACH.PreambleACellCnt`, `VS.RACH.PreambleBCellCnt`, `VS.RACH.PreambleDedCellCnt` (NRCellDU) are vendor raw preamble counts per ROP behind the integer per-second means of TS 28.552 5.1.1.20.1 (C30). | sum | `pm.vendor_ext` |
 
 ## Calibration
 
@@ -109,7 +212,22 @@ For comparison, sd 2 dB with a 55% median gives 73% in 40–80% and 8.7% hot.
 Hot cells are mostly cells with a large negative SINR offset (−4 to −11 dB) or a high load
 multiplier (1.4–1.7). Individual minutes can reach 100% because of the noise; the cap handles them.
 
-## Not modelled in Phase 1
+## Not modelled
 
-Faults, events (stadium match, spillover), mobility and handover, delay counters, UL TB counters,
-QoS and cause sub-counters, GNBCUUPFunction and PEE records, slot-level scheduling.
+Each item below is either not modelled or modelled only in part. Where useful, the backlog
+(`docs/backlog.md`) has a follow-up.
+
+- **Scheduling:** slot-level scheduling. The engine is statistical: it produces per-minute
+  averages.
+- **Sub-counters:** the QoS, S-NSSAI, cause and MCS (`.X`) sub-counters. Only the totals under
+  the base names are reported.
+- **PDCP packet drops:** a CU-UP under a heavy transport cap keeps its delay at the limit
+  (U1), but no packets are dropped.
+- **Missing counters:**
+  - `DRB.PdcpF1Delay`: taken as 0 in `integrated_dl_delay` (K3).
+  - `DRB.RlcSduLatencyDl` (28.554 6.3.1.1): not produced.
+  - The split-gNB F1-U / Xn-U / X2-U volumes behind the split form of energy efficiency (K1).
+- **Active UEs:** they come from the traffic model only, so they don't grow when a fault slows
+  the cell (backlog: Little's law).
+- **UL power:** UL load does not change radio-unit power (P1).
+- **5G Core counters:** `pm.phase_v2_core` is disabled until asked.

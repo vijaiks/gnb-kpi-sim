@@ -2,7 +2,7 @@
 
 import copy
 import json
-from dataclasses import fields
+from dataclasses import fields, is_dataclass, replace
 
 import numpy as np
 import pytest
@@ -37,13 +37,23 @@ def simulate(scn, days: int = 1):
 
 
 def records(scn, rops: int):
-    topo, [(t, res)] = simulate(scn)
-    it = RecordBuilder(scn, topo, "det").day(t, res)
+    topo = build_topology(scn)
+    t = TrafficGenerator(scn, topo).day(0)
+    res, gnbs = Engine(scn, topo).day_with_gnbs(t)
+    it = RecordBuilder(scn, topo, "det").day(t, res, gnbs)
     return [next(it) for _ in range(rops)]
 
 
 def same_cell_output(a, b) -> bool:
-    return all(np.array_equal(getattr(a, f.name), getattr(b, f.name)) for f in fields(a))
+    """Field by field, recursing into nested dataclasses (CellMinutes.cu)."""
+    for f in fields(a):
+        x, y = getattr(a, f.name), getattr(b, f.name)
+        if is_dataclass(x):
+            if not (is_dataclass(y) and same_cell_output(x, y)):
+                return False
+        elif not np.array_equal(x, y):
+            return False
+    return True
 
 
 # --- persona peaks in the PRB output (what the Grafana heatmap shows) ---
@@ -145,13 +155,26 @@ def test_new_gnb_cell_leaves_every_existing_record_identical() -> None:
     scn_a, scn_b = scenario(), scenario(_add_gnb)
     a, b = records(scn_a, 30), records(scn_b, 30)
     for rop_a, rop_b in zip(a, b, strict=True):
-        assert rop_b[: len(rop_a)] == rop_a  # existing cells come first, byte-identical
-        assert len(rop_b) == len(rop_a) + 2  # plus the new cell's DU and CU records
+        by_ldn = {r["meas_obj_ldn"]: r for r in rop_b}
+        assert all(by_ldn[r["meas_obj_ldn"]] == r for r in rop_a)  # byte-identical, gNBs too
+        # plus the new cell's DU and CU records and the new gNB's CU-UP and PEE records
+        assert len(rop_b) == len(rop_a) + 4
 
 
-def test_growing_a_group_only_changes_cells_whose_neighbours_change() -> None:
+@pytest.mark.parametrize(
+    ("group", "min_cu_checked"),
+    [
+        # dt-business 30 -> 31: later cells are renumbered and the proportional cross-group
+        # mapping changes, so no gNB 1001 cell keeps all its handover sources (DU check only).
+        (0, 0),
+        # dt-stadium 8 -> 9 (last group): 6 gNB 1001 cells keep their 2-hop neighbourhood.
+        (2, 6),
+    ],
+    ids=["grow-dt-business", "grow-dt-stadium"],
+)
+def test_growing_a_group_only_changes_cells_whose_neighbours_change(group, min_cu_checked) -> None:
     def grow(raw):
-        raw["gnbs"][0]["cell_groups"][0]["count"] += 1  # dt-business 30 -> 31
+        raw["gnbs"][0]["cell_groups"][group]["count"] += 1
 
     topo_a, [(_, res_a)] = simulate(scenario())
     topo_b, [(_, res_b)] = simulate(scenario(grow))
@@ -161,18 +184,33 @@ def test_growing_a_group_only_changes_cells_whose_neighbours_change() -> None:
         """Same group in both topologies (so same persona, carrier and RNG identity)."""
         return cell_id in idb and idb[cell_id].group_id == ida[cell_id].group_id
 
-    unchanged: list[str] = []
+    def nbrs_same(cell_id: str) -> bool:
+        a, b = ida[cell_id], idb[cell_id]
+        return a.neighbours == b.neighbours and all(stable(n) for n in a.neighbours)
+
+    def sources(topo, cell_id: str) -> set[str]:
+        """Cells that hand over to `cell_id` (it is in their neighbour list)."""
+        return {s.cell_id for s in topo.cells if cell_id in s.neighbours}
+
+    unchanged: list[str] = []  # DU and CU output identical
+    du_unchanged: list[str] = []  # radio and DU output identical
     for c in topo_a.cells:
-        if not stable(c.cell_id):
+        if not (stable(c.cell_id) and nbrs_same(c.cell_id)):
             continue
-        cb = idb[c.cell_id]
-        nbrs_same = c.neighbours == cb.neighbours and all(stable(n) for n in c.neighbours)
-        if nbrs_same:
-            assert same_cell_output(res_a[c.pos], res_b[cb.pos]), c.cell_id
+        ra, rb = res_a[c.pos], res_b[idb[c.cell_id].pos]
+        # Radio and DU counters depend on the neighbours (interference) only ...
+        assert same_cell_output(replace(ra, cu=None), replace(rb, cu=None)), c.cell_id
+        du_unchanged.append(c.cell_id)
+        # ... incoming handovers (NRCellCU) also on the cells that hand over to this one.
+        src = sources(topo_a, c.cell_id)
+        if src == sources(topo_b, c.cell_id) and all(stable(s) and nbrs_same(s) for s in src):
+            assert same_cell_output(ra.cu, rb.cu), c.cell_id
             unchanged.append(c.cell_id)
     # No cross-gNB neighbours: every cell of the other gNBs is untouched and identical.
     others = [c.cell_id for c in topo_a.cells if c.gnb_id != 1001]
     assert set(others) <= set(unchanged)
-    # Inside gNB 1001 the later cells are renumbered and the proportional cross-group mapping of
-    # dt-business changes, so only some keep their neighbour set; those must be identical too.
-    assert any(cid.startswith("gnb1001-") for cid in unchanged)
+    # Inside gNB 1001 only some cells keep their neighbour set; their DU output must be identical.
+    # NRCellCU is checked where the full 2-hop neighbourhood (sources and their neighbours) is
+    # unchanged.
+    assert any(cid.startswith("gnb1001-") for cid in du_unchanged)
+    assert sum(cid.startswith("gnb1001-") for cid in unchanged) >= min_cu_checked

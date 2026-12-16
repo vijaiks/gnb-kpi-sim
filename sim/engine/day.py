@@ -2,10 +2,23 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
+
 import numpy as np
 
 from sim.config.models import Scenario
-from sim.engine.model import CellMinutes, CellRadio, nominal_utilisation, simulate_cell
+from sim.engine.cu import cell_cu, check_cu, handovers, outage_bursts
+from sim.engine.gnb import GnbMinutes, cell_power_s, check_gnb, gnb_minutes
+from sim.engine.model import (
+    SAMPLES_PER_ROP,
+    CellFaults,
+    CellMinutes,
+    CellRadio,
+    link_capacity_mbps,
+    nominal_utilisation,
+    simulate_cell,
+)
+from sim.faults.apply import DayFaults
 from sim.rng import Purpose, cell_stream
 from sim.topology.build import Topology
 from sim.topology.variation import CellVariation, cell_variations
@@ -33,32 +46,190 @@ class Engine:
         self._rngs = [
             cell_stream(scn.run.seed, c.gnb_id, c.index, Purpose.ENGINE) for c in topo.cells
         ]
+        self._rngs_p3 = [
+            cell_stream(scn.run.seed, c.gnb_id, c.index, Purpose.ENGINE_P3) for c in topo.cells
+        ]
+        self._rngs_cu = [
+            cell_stream(scn.run.seed, c.gnb_id, c.index, Purpose.CU) for c in topo.cells
+        ]
+        self._rngs_ho = [
+            cell_stream(scn.run.seed, c.gnb_id, c.index, Purpose.MOBILITY) for c in topo.cells
+        ]
         index = topo.by_id()
         self._nbrs = [[index[n].pos for n in c.neighbours] for c in topo.cells]
+        rate = m.ho_rate_per_conn_hour  # per RRC-connected UE and hour, by persona mobility
+        mobility = [scn.personas[c.persona].mobility for c in topo.cells]
+        self._ho_rate = np.array([rate[x] / 60.0 for x in mobility])
+        self._pos_of = {c.cell_id: c.pos for c in topo.cells}
+        self._gnb_ids = [g.gnb_id for g in scn.gnbs]
+        self._gnb_of = [self._gnb_ids.index(c.gnb_id) for c in topo.cells]
+        self._power = [scn.carriers[c.carrier].power_model_w for c in topo.cells]
 
-    def day(self, t: TrafficDay) -> list[CellMinutes]:
+    def nominal_capacity_dl(
+        self, pos: int, sinr_drop_db: np.ndarray, capacity_cap: np.ndarray
+    ) -> np.ndarray:
+        """Interference-free DL capacity (Mbit/s) per minute with fault SINR drop and cap."""
+        r, m = self._radios[pos], self._scn.engine.model
+        cap, _ = link_capacity_mbps(r.sinr_mean_db - sinr_drop_db, r, m, uplink=False)
+        return cap * capacity_cap
+
+    @property
+    def neighbours(self) -> list[list[int]]:
+        return self._nbrs
+
+    @property
+    def idle_floors(self) -> list[float]:
+        return [r.idle_prb_floor for r in self._radios]
+
+    def day(
+        self, t: TrafficDay, faults: DayFaults | None = None, pre: TrafficDay | None = None
+    ) -> list[CellMinutes]:
+        """Cell results only; see day_with_gnbs."""
+        return self.day_with_gnbs(t, faults, pre)[0]
+
+    def day_with_gnbs(
+        self, t: TrafficDay, faults: DayFaults | None = None, pre: TrafficDay | None = None
+    ) -> tuple[list[CellMinutes], list[GnbMinutes]]:
+        """Cell results (NRCellDU / NRCellCU) and gNB results (GNBCUUPFunction / PEE), in
+        topology and config order.
+
+        faults: the day's fault effects; a cell in outage adds no interference to its
+        neighbours, a sleeping cell (no traffic) still radiates its idle common channels.
+        pre: the traffic before fault effects (after events), for the outage-start bursts."""
         m = self._scn.engine.model
         coupling = self._scn.engine.interference_coupling
         u0 = [nominal_utilisation(t.offered_dl_mbps[i], r, m) for i, r in enumerate(self._radios)]
+        if faults is not None and faults.outage.any():
+            u0 = [np.where(faults.outage[i], 0.0, u) for i, u in enumerate(u0)]
+        n = len(t.grid)
         out: list[CellMinutes] = []
+        power_s = np.zeros((len(self._gnb_ids), n, SAMPLES_PER_ROP))
         for i, r in enumerate(self._radios):
-            out.append(
-                simulate_cell(
-                    r,
-                    m,
-                    coupling,
-                    t.active_ues[i],
-                    t.offered_dl_mbps[i],
-                    t.offered_ul_mbps[i],
-                    neighbour_mean(u0, self._nbrs[i], len(t.grid)),
-                    self._rngs[i],
-                    t.conn_ratio[i],
-                )
+            fx = (
+                CellFaults(faults.outage[i], faults.sinr_drop_db[i], faults.capacity_cap[i])
+                if faults is not None
+                else CellFaults.none(n)
             )
+            res = simulate_cell(
+                r,
+                m,
+                coupling,
+                t.active_ues[i],
+                t.offered_dl_mbps[i],
+                t.offered_ul_mbps[i],
+                neighbour_mean(u0, self._nbrs[i], len(t.grid)),
+                self._rngs[i],
+                t.conn_ratio[i],
+                self._rngs_p3[i],
+                fx,
+            )
+            # per-second power of the cell's radio unit; the samples are not kept (memory)
+            power_s[self._gnb_of[i]] += cell_power_s(res.prb_samples, res.outage, self._power[i])
+            out.append(replace(res, prb_samples=None))
+        out = self._cu(t, out, faults, pre if pre is not None else t)
+        gnbs = self._gnbs(out, power_s)
         if self._scn.engine.consistency_checks:
             for c, res in zip(self._topo.cells, out, strict=True):
                 check_invariants(c.cell_id, res, t.active_ues[c.pos])
-        return out
+            check_handover_balance(out)
+            for k, g in enumerate(gnbs):
+                problems = check_gnb(g, m, self._scn.pm.granularity_sec, *self._power_bounds(k))
+                if problems:
+                    raise InvariantError(f"gNB {g.gnb_id}: " + "; ".join(problems))
+        return out, gnbs
+
+    def _cells_of(self, k: int) -> list[int]:
+        return [i for i, g in enumerate(self._gnb_of) if g == k]
+
+    def _power_bounds(self, k: int) -> tuple[float, float]:
+        """gNB power with every cell asleep / every cell at max (W)."""
+        base = self._scn.engine.model.gnb_baseband_w
+        cells = self._cells_of(k)
+        return (
+            base + sum(self._power[i].sleep for i in cells),
+            base + sum(self._power[i].max for i in cells),
+        )
+
+    def _gnbs(self, out: list[CellMinutes], power_s: np.ndarray) -> list[GnbMinutes]:
+        m, gran = self._scn.engine.model, self._scn.pm.granularity_sec
+        result = []
+        for k, gnb_id in enumerate(self._gnb_ids):
+            cells = [out[i] for i in self._cells_of(k)]
+            result.append(
+                gnb_minutes(
+                    gnb_id,
+                    power_s[k],
+                    sum(r.dl_demand_mbps for r in cells),
+                    sum(r.dl_transport_mbps for r in cells),
+                    sum(r.thp_vol_dl_kbit for r in cells),
+                    m,
+                    gran,
+                )
+            )
+        return result
+
+    def _cu(
+        self, t: TrafficDay, out: list[CellMinutes], faults: DayFaults | None, pre: TrafficDay
+    ) -> list[CellMinutes]:
+        m = self._scn.engine.model
+        n_cells, n = len(out), len(t.grid)
+        outage = faults.outage if faults is not None else np.zeros((n_cells, n), dtype=bool)
+        sleeping = faults.sleeping if faults is not None else np.zeros((n_cells, n), dtype=bool)
+        stack = lambda name: np.stack([getattr(r, name) for r in out])  # noqa: E731
+        ho = handovers(
+            stack("conn_mean"),
+            stack("sinr_db"),
+            stack("util_dl"),
+            self._nbrs,
+            outage,
+            sleeping,
+            self._ho_rate,
+            m,
+            self._rngs_ho,
+        )
+        if faults is not None and faults.outage.any():
+            rel, reest = outage_bursts(
+                faults.faults,
+                faults.day * n,
+                pre.active_ues,
+                pre.active_ues * pre.conn_ratio,
+                self._nbrs,
+                outage,
+                sleeping,
+                self._pos_of,
+                m,
+            )
+        else:
+            rel = reest = np.zeros((n_cells, n), dtype=np.int64)
+        return [
+            replace(
+                r,
+                cu=cell_cu(
+                    r.estab_succ,
+                    r.active_ues,
+                    r.conn_mean,
+                    r.sinr_db,
+                    r.util_dl,
+                    r.thp_vol_dl_kbit,
+                    r.thp_vol_ul_kbit,
+                    rel[i],
+                    reest[i],
+                    ho,
+                    i,
+                    m,
+                    self._rngs_cu[i],
+                ),
+            )
+            for i, r in enumerate(out)
+        ]
+
+
+def check_handover_balance(out: list[CellMinutes]) -> None:
+    """Per minute, outgoing intra-gNB handover attempts of all cells = incoming of all cells."""
+    req = sum(r.cu.ho_intra_req for r in out if r.cu is not None)
+    inc = sum(r.cu.ho_in_intra for r in out if r.cu is not None)
+    if not np.array_equal(req, inc):
+        raise InvariantError("outgoing intra-gNB HO attempts != incoming per minute")
 
 
 def neighbour_mean(u0: list[np.ndarray], nbrs: list[int], n: int) -> np.ndarray:
@@ -88,8 +259,40 @@ def check_invariants(cell_id: str, r: CellMinutes, active_ues: np.ndarray) -> No
     vols = (r.thp_vol_dl_kbit, r.thp_time_dl_ms, r.thp_vol_ul_kbit, r.thp_time_ul_ms)
     if any((v < 0).any() for v in vols):
         problems.append("negative throughput volume or time")
+    # Phase 3
+    if not ((r.tb_resid_ul <= r.tb_err_ul) & (r.tb_err_ul <= r.tb_tot_ul)).all():
+        problems.append("UL TB residual <= error <= total violated")
+    if not np.array_equal(r.pdsch_mcs.sum(axis=1), r.tb_tot_dl):
+        problems.append("CARR.PDSCHMCSDist total != TB.TotNbrDl")
+    if not np.array_equal(r.pusch_mcs.sum(axis=1), r.tb_tot_ul):
+        problems.append("CARR.PUSCHMCSDist total != TB.TotNbrUl")
+    if (r.prb_dist < 0).any() or (r.pdsch_mcs < 0).any() or (r.pusch_mcs < 0).any():
+        problems.append("negative distribution bin")
+    avail = ~r.outage
+    if not np.array_equal(r.prb_dist.sum(axis=1), np.where(avail, SAMPLES_PER_ROP, 0)):
+        problems.append("RRU.PrbTotDlDist must hold 60 samples per available minute")
+    if (np.abs(r.prb_sample_mean[avail] - r.util_dl[avail]) > 1e-9).any():
+        problems.append("mean of the PrbTotDlDist samples != RRU.PrbDl")
+    if (r.max_active_dl < r.active_ues).any() or (r.max_active_ul < r.active_ues_ul).any():
+        problems.append("DRB.MaxActiveUe < DRB.MeanActiveUe")
+    if (r.rlc_delay < 0).any() or (r.air_if_delay < 0).any():
+        problems.append("negative delay")
+    if (r.rach_a_cnt < 0).any() or (r.rach_b_cnt < 0).any():
+        problems.append("negative RACH preambles")
+    if not (
+        np.array_equal(r.rach_a, np.rint(r.rach_a_cnt / 60.0))
+        and np.array_equal(r.rach_b, np.rint(r.rach_b_cnt / 60.0))
+    ):
+        problems.append("RACH.PreambleA/BCell != rint(VS.RACH.PreambleA/BCellCnt / 60)")
+    if not np.isin(r.cell_avail_pct, (0.0, 100.0)).all():
+        problems.append("CellAvailNRCellDU not 0 or 100")
+    if (r.util_dl[r.outage] != 0).any() or (r.util_ul[r.outage] != 0).any():
+        problems.append("PRB use during an outage")
     arrays = (r.sinr_db, r.ue_thp_dl_kbps, r.ue_thp_ul_kbps, r.conn_mean, *vols)
+    arrays += (r.rlc_delay, r.air_if_delay)
     if not all(np.isfinite(a).all() for a in arrays):
         problems.append("non-finite value")
     if problems:
         raise InvariantError(f"{cell_id}: " + "; ".join(problems))
+    if r.cu is not None and (cu_problems := check_cu(cell_id, r.cu)):
+        raise InvariantError("; ".join(cu_problems))
