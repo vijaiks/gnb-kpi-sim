@@ -19,6 +19,16 @@ Status: Phase 3 (faults and the full counter set).
   [`sim/engine/ASSUMPTIONS.md`](sim/engine/ASSUMPTIONS.md); changes are in
   [`CHANGELOG.md`](CHANGELOG.md).
 
+## Requirements
+
+- **Machine:** 16 GB RAM. The cluster alone uses about 7–8 GiB (dev or `make e2e`, measured);
+  run one cluster at a time (`make e2e` refuses while dev runs unless `STOP_DEV=1`).
+- **Disk:** about 15 GiB free for one cluster (container images, Kafka, ClickHouse), plus the
+  data of long runs (a 90-day run is about 7 GiB in ClickHouse).
+- **Time:** 20–25 min for a first `make e2e` (most of it pulling images); later runs reuse
+  nothing from the throwaway cluster, so they take about as long.
+- Docker, kind, kubectl, helm, uv; tested with kind v0.33.0 on Docker Desktop (WSL2), 12 CPUs.
+
 ## Quickstart
 
 ```bash
@@ -119,7 +129,10 @@ reproducible on the new version.
 ClickHouse has ingested everything, checks the row count against the config
 (306 × 10,080 = 3,084,480) and `make verify-run` (including the label checks), then
 `make down` and deletes the cluster. It prints the time of each step and the total, and exits
-non-zero on any failure (`KEEP=1` keeps a failed cluster for debugging).
+non-zero on any failure. Cleanup runs from an `EXIT` trap, so a failed step, Ctrl-C or a
+kill all end the same way: `make down`, `kind-e2e` deleted, the dev cluster started again (with
+`STOP_DEV=1`) and waited for until its pods are ready. `KEEP=1` keeps a failed cluster for
+debugging; `E2E_FAIL_AT="make migrate"` fails that step on purpose to test the cleanup.
 
 It never touches the dev cluster silently: while `kind-dev` runs, e2e refuses unless
 `STOP_DEV=1`, which stops dev's node containers for the run and starts them again at the end
@@ -133,7 +146,7 @@ Resources measured over four `make e2e` runs (kind v0.33.0, 3 nodes, 12 CPUs, Do
 | Disk, node `/var` (container images, PVs, logs) | 12.4–13.4 GiB (plan for 15 GiB) |
 | of which ClickHouse `pm_1m` (7 days, compressed) | 0.54 GiB |
 | of which Kafka log directory | 2.0 GiB |
-| Total time | 17–22 min: `make up-dev` (image pulls) about 12 min, the 7-day run 2–3 min |
+| Total time | 17–22 min: `make up-dev` (image pulls) about 12 min, the 7-day run 2–3 min; plan for 20–25 min |
 
 The light CI job `golden` needs no cluster: a 1-day run to Parquet (`--output parquet --out DIR`:
 `pm.parquet` with the `pm_1m` columns, `events.parquet`, `run.json`), every record validated

@@ -14,7 +14,8 @@
 # The dev cluster is never touched silently: if it is running, e2e refuses unless STOP_DEV=1,
 # which stops dev's node containers for the run and starts them again at the end (data kept).
 # Env: E2E_CLUSTER (e2e), E2E_DAYS (7), STOP_DEV (0), DEV_CLUSTER (dev), KEEP (0: on failure,
-#      1 keeps the e2e cluster for debugging), E2E_MIN_FREE_GIB (10), E2E_RUN_TIMEOUT (7200 s)
+#      1 keeps the e2e cluster for debugging), E2E_MIN_FREE_GIB (10), E2E_RUN_TIMEOUT (7200 s),
+#      E2E_FAIL_AT (test the cleanup: fail the step whose name starts with this, e.g. "make migrate")
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 
@@ -27,6 +28,7 @@ STOP_DEV="${STOP_DEV:-0}"
 KEEP="${KEEP:-0}"
 MIN_FREE_GIB="${E2E_MIN_FREE_GIB:-10}"
 RUN_TIMEOUT="${E2E_RUN_TIMEOUT:-7200}"
+FAIL_AT="${E2E_FAIL_AT:-}"
 NODE_IMAGE="$(sed -n 's/^KIND_NODE_IMAGE=//p' deploy/versions.env)"
 M=(make --no-print-directory EXPECTED_CONTEXT="$CTX" KIND_CLUSTER="$CLUSTER")
 WORK="$(mktemp -d)"
@@ -50,6 +52,10 @@ step() { # step <name>: ends the previous step's timer, starts this one
   current="$1"
   step_t0=$SECONDS
   log "$current"
+  if [ -n "$FAIL_AT" ] && [[ "$current" == "$FAIL_AT"* ]]; then
+    echo "E2E_FAIL_AT: failing step '$current' on purpose (cleanup test)" >&2
+    return 1
+  fi
 }
 end_step() {
   if [ -n "$current" ]; then
@@ -152,7 +158,9 @@ finish() {
   exit "$rc"
 }
 trap finish EXIT
-trap 'exit 143' INT TERM  # a signal still runs the cleanup in finish
+# Every way out runs finish (EXIT): a failed step (set -e), Ctrl-C (INT, 130) or TERM (143).
+trap 'exit 130' INT
+trap 'exit 143' TERM
 
 # ---------------------------------------------------------------- preconditions
 step "preconditions"
