@@ -21,6 +21,11 @@ Where to find each model:
 The engine is **statistical**. It models the per-minute averages that a gNB would report. It does
 not schedule individual slots or UEs.
 
+Every random draw comes from a numpy `Generator` seeded per object and purpose
+(`sim/rng.py`). The output for a seed therefore also depends on the numpy version:
+reproducibility means the same seed, config and `uv.lock` (README, Reproducibility). numpy is
+kept below 2.5, and moving to 2.5 means regenerating the goldens in the same PR.
+
 ## Which check protects what
 
 Three checks protect three different things. **Apicurio** (BACKWARD rule, CI job

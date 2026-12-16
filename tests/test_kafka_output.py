@@ -8,6 +8,7 @@ import pytest
 
 from sim.config import config_hash, load_scenario, read_config
 from sim.output import NullWriter, RecordValidator
+from sim.output.base import runtime_versions
 from sim.output.kafka import DeliveryError, KafkaWriter
 from sim.output.redis_latest import LatestCache
 from sim.output.topology import topology_records
@@ -151,6 +152,9 @@ def test_run_events_started_then_completed(one_day) -> None:
     for e in events:
         v.validate(e)
     assert [e["event"] for e in events] == ["run_started", "run_completed"]
+    assert events[0]["runtime"] == runtime_versions()
+    assert events[0]["runtime"]["numpy"].startswith("2.4.")  # pyproject: numpy>=2.4.6,<2.5
+    assert "runtime" not in events[1]
     done = events[-1]
     assert done["rows"] == summary.rows and done["rops"] == 1440 and done["speed"] == "max"
     assert done["config_hash"] == summary.config_hash
@@ -261,6 +265,7 @@ def test_speed_change_emits_speed_changed_event_and_final_speed(scn) -> None:
         ("run_stopped", "2880"),
     ]
     assert events[1]["rops"] == 3 and events[1]["status"] == "running"
+    assert ["runtime" in e for e in events] == [True, False, False]
 
 
 def test_realtime_starts_at_current_minute(scn) -> None:

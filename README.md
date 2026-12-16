@@ -93,6 +93,19 @@ in `active_faults`.
 The model of each fault and event (what changes, in which order, and which records are labelled)
 is in ASSUMPTIONS F1–F7 and E1–E4.
 
+### Reproducibility
+
+A run is reproducible from **the same seed, the same config and the same `uv.lock`**. The
+random draws come from numpy, and numpy releases can change how a distribution is sampled, so
+the same seed gives other values on another numpy version. `pyproject.toml` therefore keeps
+numpy below 2.5 (`numpy>=2.4.6,<2.5`), and `uv.lock` resolves one version for every Python. The
+`run_started` event on `sim.run.v1` records the versions used (`runtime.python`,
+`runtime.numpy`).
+
+Moving to numpy 2.5 is a deliberate change: in the same PR, regenerate the goldens
+(`tests/data/phase2_checksums.json`) and add a CHANGELOG note that runs made before it are not
+reproducible on the new version.
+
 ### Dead-letter table and replay
 
 `pm_1m` is fed by a ClickHouse Kafka engine table with `kafka_handle_error_mode = 'stream'`: a message

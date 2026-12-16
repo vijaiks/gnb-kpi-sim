@@ -34,6 +34,11 @@ Data from runs made before 0.1.0 is not supported: regenerate it from the seed a
     strict, ids resolved and content checked at start). Unset, records carry only
     `schema.sha256` and one warning is logged; validation against the local schema files is the
     same. `output.kafka.topics.event` is required.
+- **numpy is kept below 2.5 (`numpy>=2.4.6,<2.5`).** `uv.lock` resolved numpy 2.4.6 on
+  Python 3.11 but 2.5.5 on 3.12, which samples some distributions differently, so the same seed
+  gave other values on 3.12. Reproducibility means the same seed, config and `uv.lock`; moving to
+  numpy 2.5 must regenerate the goldens in the same PR. `run_started` on `sim.run.v1` now
+  carries `runtime` (Python and numpy versions); run-event schema version 4.
 - **Config `schema_version` is now 2.3 (Phase 3).**
   - `faults` and `events` are typed and validated. Scheduled fault times without an offset are
     local time in `run.timezone`; times in a DST gap or overlap are rejected.

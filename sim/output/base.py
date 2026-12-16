@@ -2,10 +2,13 @@
 
 from __future__ import annotations
 
+import platform
 import re
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from typing import Any, Literal, Protocol
+
+import numpy as np
 
 RUN_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$")
 RunStatus = Literal["running", "completed", "stopped", "failed"]
@@ -34,6 +37,11 @@ def check_run_id(run_id: str) -> str:
             f"invalid run id {run_id!r}: use 1-64 of A-Z a-z 0-9 _ . - (starting alphanumeric)"
         )
     return run_id
+
+
+def runtime_versions() -> dict[str, str]:
+    """Python and numpy versions of this process: the output for a seed depends on both."""
+    return {"python": platform.python_version(), "numpy": np.__version__}
 
 
 def utc_now() -> datetime:
@@ -70,11 +78,16 @@ class RunInfo:
         return tuple(getattr(self, c) for c in RUN_COLUMNS)  # no astuple: it deep-copies tzinfo
 
     def event(self, name: str | None = None) -> dict[str, Any]:
-        """sim.run.v1 event; the name defaults to the status (run_started while running)."""
+        """sim.run.v1 event; the name defaults to the status (run_started while running).
+
+        run_started also carries ``runtime`` (Python and numpy versions; see runtime_versions).
+        """
         d = {c: getattr(self, c) for c in RUN_COLUMNS}
         d["event"] = name or (f"run_{self.status}" if self.status != "running" else "run_started")
         d["start_utc"] = self.start_utc.isoformat()
         d["event_time"] = (self.event_time or utc_now()).isoformat(timespec="milliseconds")
+        if d["event"] == "run_started":
+            d["runtime"] = runtime_versions()
         return d
 
 
