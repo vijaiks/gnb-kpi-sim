@@ -117,9 +117,13 @@ numpy below 2.5 (`numpy>=2.4.6,<2.5`), and `uv.lock` resolves one version for ev
 `run_started` event on `sim.run.v1` records the versions used (`runtime.python`,
 `runtime.numpy`).
 
+The same seed, config and `uv.lock` give identical output on x86_64 and ARM64: the golden
+checksum (`tests/golden/scn1-1d.json`) was generated on ARM64 and the CI job `golden` reproduces
+it on x86_64 runners.
+
 Moving to numpy 2.5 is a deliberate change: in the same PR, regenerate the goldens
-(`tests/data/phase2_checksums.json`) and add a CHANGELOG note that runs made before it are not
-reproducible on the new version.
+(`tests/data/phase2_checksums.json`, `make golden-update`) and add a CHANGELOG note that runs
+made before it are not reproducible on the new version.
 
 ### End-to-end check (`make e2e`)
 

@@ -177,6 +177,18 @@ def fault_cells(fid: str) -> list[str]:
     return [f"gnb{f['gnb_id']}-c{i:03d}" for i in range(1, 51)]
 
 
+def untouched(cells: list[str], lo: int) -> list[str]:
+    """cells minus those within two hops of a cell fault that starts before minute lo: the
+    target and its spillover neighbours have their own random path from the fault on, and
+    their neighbours see that path as interference (SINR)."""
+    touched = set()
+    for f in FAULTS:
+        if "cell_id" in f and WINDOWS[f["fault_id"]][0] < lo:
+            hop1 = {f["cell_id"], *neighbours(f["cell_id"])}
+            touched |= hop1 | {n for c in hop1 for n in neighbours(c)}
+    return [c for c in cells if c not in touched]
+
+
 def neighbours(cell_id: str) -> list[str]:
     topo = build_topology(scenario([]))
     return list(topo.by_id()[cell_id].neighbours)
@@ -197,7 +209,11 @@ def test_fault_signature(runs, fid: str, ftype: str) -> None:
     table = SIGNATURES[ftype]
     targets = fault_cells(fid)
     for name, op in table["target"].items():
-        check(op, name, targets, faulted, base, lo, hi)
+        # "=": only cells no earlier fault touched. A fault changes the random path of the
+        # cells it touches from its start on (L7), so after f-out those cells (and, through
+        # interference, their neighbours) differ from the baseline even at the same mean load.
+        cells = untouched(targets, lo) if op == "=" else targets
+        check(op, name, cells, faulted, base, lo, hi)
     for name, op in table.get("neighbours", {}).items():
         check(op, name, neighbours(targets[0]), faulted, base, lo, hi)
     for name, op in table.get("gnb", {}).items():

@@ -96,12 +96,13 @@ def test_outage_start_bursts(day) -> None:
     base = DayPipeline(scenario([]), build_topology(scenario([]))).day(0)
     by_id = topo.by_id()
     o = by_id["gnb1001-c010"].pos
-    # abnormal releases at the outage start minute: the DRBs active the minute it went down
-    pre_active = base.traffic.active_ues[o, 600]
+    # abnormal releases at the outage start minute: the DRBs of the UEs active (sampled, L7)
+    # in the minute before it went down
+    pre_active = d.ue_traffic.active_ues[o, 599]
     assert d.results[o].cu.drb_rel_act[600] == int(np.rint(pre_active * m.drbs_per_context))
     assert d.results[o].cu.drb_rel_act[601:720].sum() == 0  # nothing left to release
     # re-establishments on the neighbours, split equally (deterministic part)
-    total = int(np.rint(m.reestab_outage_share * pre_active * base.traffic.conn_ratio[o, 600]))
+    total = int(np.rint(m.reestab_outage_share * pre_active * d.ue_traffic.conn_ratio[o, 599]))
     nbrs = [by_id[n].pos for n in by_id["gnb1001-c010"].neighbours]
     burst = sum(
         d.results[j].cu.reestab_att[600] - base.results[j].cu.reestab_att[600] for j in nbrs

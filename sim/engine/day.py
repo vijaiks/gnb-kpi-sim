@@ -22,6 +22,7 @@ from sim.faults.apply import DayFaults
 from sim.rng import Purpose, cell_stream
 from sim.topology.build import Topology
 from sim.topology.variation import CellVariation, cell_variations
+from sim.traffic.active_ues import ActiveUeMinutes
 from sim.traffic.generate import TrafficDay
 
 
@@ -88,14 +89,19 @@ class Engine:
         return self.day_with_gnbs(t, faults, pre)[0]
 
     def day_with_gnbs(
-        self, t: TrafficDay, faults: DayFaults | None = None, pre: TrafficDay | None = None
+        self,
+        t: TrafficDay,
+        faults: DayFaults | None = None,
+        pre: TrafficDay | None = None,
+        ues: list[ActiveUeMinutes] | None = None,
     ) -> tuple[list[CellMinutes], list[GnbMinutes]]:
         """Cell results (NRCellDU / NRCellCU) and gNB results (GNBCUUPFunction / PEE), in
         topology and config order.
 
         faults: the day's fault effects; a cell in outage adds no interference to its
         neighbours, a sleeping cell (no traffic) still radiates its idle common channels.
-        pre: the traffic before fault effects (after events), for the outage-start bursts."""
+        pre: the traffic before fault effects (after events), for the outage-start bursts.
+        ues: per-cell statistics of the integer active-UE samples (t.active_ues is their mean)."""
         m = self._scn.engine.model
         coupling = self._scn.engine.interference_coupling
         u0 = [nominal_utilisation(t.offered_dl_mbps[i], r, m) for i, r in enumerate(self._radios)]
@@ -122,6 +128,7 @@ class Engine:
                 t.conn_ratio[i],
                 self._rngs_p3[i],
                 fx,
+                ues[i] if ues is not None else None,
             )
             # per-second power of the cell's radio unit; the samples are not kept (memory)
             power_s[self._gnb_of[i]] += cell_power_s(res.prb_samples, res.outage, self._power[i])
@@ -188,11 +195,15 @@ class Engine:
             self._rngs_ho,
         )
         if faults is not None and faults.outage.any():
+            # UEs of the minute before each start (sampled, L7); at the day's first minute the
+            # previous day is gone, so the pre-fault mean of that minute stands in
+            before = np.concatenate([pre.active_ues[:, :1], t.active_ues[:, :-1]], axis=1)
+            ratio = np.concatenate([pre.conn_ratio[:, :1], t.conn_ratio[:, :-1]], axis=1)
             rel, reest = outage_bursts(
                 faults.faults,
                 faults.day * n,
-                pre.active_ues,
-                pre.active_ues * pre.conn_ratio,
+                before,
+                before * ratio,
                 self._nbrs,
                 outage,
                 sleeping,

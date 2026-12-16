@@ -115,6 +115,7 @@ class ModelConfig(Strict):
     harq_residual_exponent: float = Field(3, gt=0)
     # Phase 3 counters (ASSUMPTIONS.md C13-C20)
     ul_active_ue_ratio: float = Field(0.6, gt=0, le=1)
+    active_session_s: float = Field(20, gt=0)  # mean active (data) session length, L7
     active_max_z: float = Field(2.0, ge=0)
     prb_second_sd: float = Field(0.08, ge=0, lt=1)
     queue_rho_max: float = Field(0.95, gt=0, lt=1)

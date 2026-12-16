@@ -34,6 +34,14 @@ Data from runs made before 0.1.0 is not supported: regenerate it from the seed a
     strict, ids resolved and content checked at start). Unset, records carry only
     `schema.sha256` and one warning is logged; validation against the local schema files is the
     same. `output.kafka.topics.event` is required.
+- **Active UEs are integers (model change).** The traffic model's mean active UEs drive a
+  per-second M/M/∞ process per cell (sessions of mean `engine.model.active_session_s` = 20 s);
+  `DRB.MeanActiveUeDl/Ul` are means of 60 integer samples (0 only when all are 0) and
+  `DRB.MaxActiveUeDl/Ul` their maxima. Offered load, connections and RRC attempts follow the
+  sampled UEs, so quiet cells have truly silent minutes (0 UEs, 0 RRC attempts). Every counter
+  that depends on active UEs changes: runs made before are not comparable; the goldens
+  (`tests/data/phase2_checksums.json`, `tests/golden/scn1-1d.json`) are regenerated. Outage-start
+  DRB releases use the sampled UEs of the minute before. ASSUMPTIONS L7, C16, C27.
 - **numpy is kept below 2.5 (`numpy>=2.4.6,<2.5`).** `uv.lock` resolved numpy 2.4.6 on
   Python 3.11 but 2.5.5 on 3.12, which samples some distributions differently, so the same seed
   gave other values on 3.12. Reproducibility means the same seed, config and `uv.lock`; moving to
