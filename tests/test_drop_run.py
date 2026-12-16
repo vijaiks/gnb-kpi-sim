@@ -20,23 +20,32 @@ SCRIPT = REPO_ROOT / "deploy/scripts/drop-run.sh"
 GROUPS = ("clickhouse-pm", "clickhouse-sim-run", "clickhouse-ran-event")
 
 FAKE_KUBECTL = r"""#!/usr/bin/env bash
-# lag_<group>: one lag value per line, the first is used and dropped on each read (last stays)
+# lag_<group>: one lag value per line, the first is used and dropped on each read (last stays).
+# assigned: what system.kafka_consumers reports (table, partitions held); one partition per topic.
 args="$*"
 if [[ "$args" == *kafka-consumer-groups.sh* ]]; then
-  g="${args##*--group }"; g="${g%% *}"
-  f="$FAKE_DIR/lag_$g"
-  v="$(head -n 1 "$f")"
-  if [ "$(wc -l < "$f")" -gt 1 ]; then tail -n +2 "$f" > "$f.tmp" && mv "$f.tmp" "$f"; fi
   echo "GROUP TOPIC PARTITION CURRENT-OFFSET LOG-END-OFFSET LAG CONSUMER-ID HOST CLIENT-ID"
-  echo "$g t 0 10 10 $v - - -"
+  rest="$args"
+  while [[ "$rest" == *"--group "* ]]; do
+    rest="${rest#*--group }"; g="${rest%% *}"
+    case "$g" in
+      clickhouse-pm) t=ran.pm.v1 ;; clickhouse-sim-run) t=sim.run.v1 ;; *) t=ran.event.v1 ;;
+    esac
+    f="$FAKE_DIR/lag_$g"
+    v="$(head -n 1 "$f")"
+    if [ "$(wc -l < "$f")" -gt 1 ]; then tail -n +2 "$f" > "$f.tmp" && mv "$f.tmp" "$f"; fi
+    echo "$g $t 0 10 10 $v - - -"
+  done
 elif [[ "$args" == *clickhouse-0* ]]; then
   sql="$(cat)"
   if [[ "$sql" == *"DROP PARTITION"* ]]; then echo "$sql" >> "$FAKE_DIR/dropped"
+  elif [[ "$sql" == *"system.kafka_consumers"* ]]; then cat "$FAKE_DIR/assigned"
   else cat "$FAKE_DIR/status"; fi
 else
   exit 2
 fi
 """
+ASSIGNED_ALL = "pm_kafka\t1\nsim_run_kafka\t1\nran_event_kafka\t1\n"
 
 
 @pytest.fixture
@@ -49,8 +58,11 @@ def fake(tmp_path: Path):
     k.write_text(FAKE_KUBECTL)
     k.chmod(k.stat().st_mode | stat.S_IEXEC)
 
-    def run(status: str, lags: dict[str, list[int]], timeout: int = 0):
+    def run(
+        status: str, lags: dict[str, list[int]], timeout: int = 0, assigned: str = ASSIGNED_ALL
+    ):
         (tmp_path / "status").write_text(status + "\n")
+        (tmp_path / "assigned").write_text(assigned)
         for g in GROUPS:
             (tmp_path / f"lag_{g}").write_text("".join(f"{v}\n" for v in lags.get(g, [0])))
         env = dict(
@@ -76,6 +88,19 @@ def test_refused_while_a_consumer_group_lags(fake) -> None:
     assert p.returncode == 1 and not dropped
     assert "refused: not dropping run r1" in p.stderr
     assert "consumer group clickhouse-ran-event lag 3 (needs 0)" in p.stderr
+
+
+def test_names_a_stuck_consumer_group_and_the_repair(fake) -> None:
+    """Lag > 0 while the ClickHouse Kafka table holds no partition (lost after a broker restart):
+    waiting cannot help, so the message names the group, the table and make kafka-reattach."""
+    p, dropped = fake(
+        "running", {"clickhouse-sim-run": [1]}, assigned="pm_kafka\t1\nran_event_kafka\t1\n"
+    )
+    assert p.returncode == 1 and not dropped
+    assert (
+        "consumer group clickhouse-sim-run is stuck: lag 1, ClickHouse table sim_run_kafka "
+        "holds 0 of 1 partitions (repair: make kafka-reattach)"
+    ) in p.stderr
 
 
 def test_refused_while_the_run_is_not_finished(fake) -> None:

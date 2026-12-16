@@ -56,11 +56,10 @@ is expected to be picked up.
 
 - **ClickHouse Kafka consumers can lose their partition assignment.** After a short broker
   outage (2026-12-16, during the `p4-90d` run) the `sim_run_kafka` consumer kept polling with no
-  partition assigned, so `sim.run.v1` lag stayed at 1 and the run looked unfinished until
-  `DETACH TABLE` / `ATTACH TABLE default.sim_run_kafka`. `make verify-run` and `wait-ingested`
-  caught it (lag ≠ 0), but nothing repairs it. Add a check (consumer with lag > 0 and no
-  assignment in `system.kafka_consumers`) to `pipeline-check`, and a `make kafka-reattach`
-  target; consider `kafka_num_consumers` and librdkafka reconnect settings.
+  partition assigned. Detection (`kafka-consumers.sh`: wait-ingested, verify-run and
+  pipeline-check name the stuck group) and the manual repair (`make kafka-reattach`) are done.
+  Still open: repair it automatically, or avoid it with `kafka_num_consumers` or librdkafka
+  reconnect settings.
 
 ## Before the public release
 

@@ -28,6 +28,9 @@ echo "== consumer lag (ran.pm.v1, group clickhouse-pm) =="
   --bootstrap-server localhost:9092 --describe --group clickhouse-pm 2>/dev/null |
   awk 'NR==1 || /ran.pm.v1/ {print} /ran.pm.v1/ {lag += $6} END {print "TOTAL LAG:", lag+0}'
 
+echo "== ClickHouse Kafka consumers (state stuck/unassigned: make kafka-reattach) =="
+"$(dirname "$0")/kafka-consumers.sh" "$CONTEXT" "$NS" | column -t -s $'\t'
+
 if [ "$OPTIMIZE" = "optimize" ]; then
   echo "== OPTIMIZE TABLE pm_1m PARTITION '$RUN_ID' FINAL =="
   ch --query "OPTIMIZE TABLE default.pm_1m PARTITION {run:String} FINAL"

@@ -69,6 +69,8 @@ make test-integration                      # pytest -m clickhouse against the de
 # Phase 3: faults, labels, gNB records, all KPIs
 make verify-run RUN_ID=x                   # also: every fault has start + end labels, active_faults = labels
 make drop-run RUN_ID=x TIMEOUT=120         # waits for the run end + lag 0 on all ClickHouse groups, else refuses
+make kafka-consumers                       # lag and partitions per ClickHouse consumer group (ok, stuck, ...)
+make kafka-reattach                        # repair consumers that lost their partitions (see Troubleshooting)
 uv run python dashboards/gen_faults_over_kpis.py   # regenerate the Faults over KPIs dashboard JSON
 
 # End-to-end and golden checks
@@ -172,6 +174,29 @@ table. Messages that really are malformed fail again and stay listed.
 `default.pm_kafka_error_counts` splits the errors per run into `parse_errors` (bad data) and
 `server_errors` (memory limit, timeout: the message may be fine). `make verify-run` fails when the
 run has any error rows; `make replay-errors` re-ingests only the server-class ones.
+
+### Troubleshooting
+
+**A run never finishes ingesting after a Kafka broker restart.**
+
+- **Symptoms.** `make verify-run`, `make drop-run` (wait-ingested) or `make e2e` report a
+  consumer group as `stuck` or `unassigned`, for example:
+
+      consumer group clickhouse-sim-run is stuck: lag 1, ClickHouse table sim_run_kafka holds 0 of 1 partitions (repair: make kafka-reattach)
+
+  Other signs: `sim_runs` shows the run as `running` long after the simulator finished, or
+  `pm_1m` stops growing.
+- **Cause.** After a broker restart, a ClickHouse Kafka engine consumer can keep polling with
+  no partition assigned. Its lag never falls, so waiting does not help.
+- **Check.** `make kafka-consumers` shows lag, the topic's partitions and the partitions
+  ClickHouse holds for each group.
+- **Repair.** Run `make kafka-reattach`. It re-attaches (`DETACH TABLE` / `ATTACH TABLE`) only
+  the Kafka tables that are `stuck` or `unassigned`, waits until every partition is assigned
+  again, and is a no-op when nothing is wrong. To force particular tables, set
+  `TABLES="pm_kafka sim_run_kafka ran_event_kafka"`.
+- **After the repair.** Consumption resumes from the committed offsets. A block that was
+  written but not committed is read again, and FINAL removes the copies (`pm_1m`, `sim_runs`
+  and `ran_events` are ReplacingMergeTree). Then run `make verify-run RUN_ID=...` again.
 
 ### What protects what
 

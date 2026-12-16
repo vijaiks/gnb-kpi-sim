@@ -42,6 +42,12 @@ Data from runs made before 0.1.0 is not supported: regenerate it from the seed a
   that depends on active UEs changes: runs made before are not comparable; the goldens
   (`tests/data/phase2_checksums.json`, `tests/golden/scn1-1d.json`) are regenerated. Outage-start
   DRB releases use the sampled UEs of the minute before. ASSUMPTIONS L7, C16, C27.
+- **Lower night floor for rural, residential and business (config).** Local hours 01–05 of
+  `diurnal_profile` are scaled by 0.5 (rural), 0.4 (residential) and 0.2 (business); transport
+  hub, stadium and all other hours are unchanged. Healthy quiet cells now have silent streaks of
+  5 minutes or more (per 1,000 cell-days: rural about 86, residential about 10, business about 2),
+  which the old floor never produced. Night load, PRB and energy fall. Calibrated with the new
+  `python -m sim.tools.calibrate_night_floor`; ASSUMPTIONS T3a and "Calibration: night floor".
 - **numpy is kept below 2.5 (`numpy>=2.4.6,<2.5`).** `uv.lock` resolved numpy 2.4.6 on
   Python 3.11 but 2.5.5 on 3.12, which samples some distributions differently, so the same seed
   gave other values on 3.12. Reproducibility means the same seed, config and `uv.lock`; moving to

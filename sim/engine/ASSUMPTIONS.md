@@ -46,6 +46,7 @@ protect the physics: ranges, success <= attempts, distributions, energy identiti
 | T1 | `run.start_time` is local wall-clock time in `run.timezone`. | 2026-01-05 00:00 America/Los_Angeles = 08:00 UTC | `run.start_time`, `run.timezone` |
 | T2 | A run is N × 1440 consecutive **UTC** minutes. On DST days the local day has 23 or 25 hours, but the record count stays exact. | `--days N` gives N × 1440 ROPs | `run.rop_seconds` (= `pm.granularity_sec`) |
 | T3 | Each hourly profile value is the level at the centre of its hour (k:30). Values are interpolated linearly per minute and wrap around midnight, so the average of each hour reproduces the configured value. | `np.interp(local_hour, k+0.5, profile, period=24)` | `personas.*.diurnal_profile` |
+| T3a | The night floor (local hours 01–05 of `diurnal_profile`) is set per persona so that quiet cells have healthy silent periods: with integer UEs (L7) a cell is silent for a minute with P = exp(−λ(1 + 60/τ)), so the floor, not τ, sets how often a healthy cell goes quiet. Targets and results are in "Calibration: night floor". Hours 00 and 06 are unchanged; because of the interpolation (T3) the level ramps linearly between hour centres, so there is no step at 01:00 or 06:00. The profile is not normalised to a daily total: lowering the night values changes no other hour. | `python -m sim.tools.calibrate_night_floor` | `personas.*.diurnal_profile[1..5]` |
 | T4 | Day type comes from the **local** date. Saturday, Sunday and listed holidays use `weekend_factor`; the switch happens at local midnight. | factor = `weekend_factor` if weekend/holiday else 1 | `personas.*.weekend_factor`, `calendar.*` |
 | T5 | Time zones load from the pinned `tzdata` package, not the host OS, so DST rules are the same everywhere. | `sim/timeutil.py` | `uv.lock` (tzdata) |
 
@@ -212,6 +213,62 @@ For comparison, sd 2 dB with a 55% median gives 73% in 40–80% and 8.7% hot.
 
 Hot cells are mostly cells with a large negative SINR offset (−4 to −11 dB) or a high load
 multiplier (1.4–1.7). Individual minutes can reach 100% because of the noise; the cap handles them.
+
+### Calibration: night floor
+
+Why: with integer active UEs (L7, τ = 20 s) a healthy cell is silent (0 UEs, 0 RRC attempts) only
+when its mean λ is near 1 or below. With the schema 2.3 night values, rural cells never went below
+about 1.1 mean active UEs at 02:00–05:00 and business cells never went below about 8. So silent
+streaks of 5 minutes or more never happened on healthy cells, and a sleeping-cell detector would
+have nothing to tell apart from a fault. τ stays at 20 s (realistic active-burst length); the
+night floor (T3a) is the calibrated quantity.
+
+Targets (healthy silent streaks ≥ 5 min per 1,000 cell-days, mostly 02:00–04:00 local):
+
+| persona | target |
+|---|---|
+| rural | common: tens to hundreds |
+| residential | occasional |
+| business | rare but not zero |
+| transport_hub, stadium | unchanged (no silent streaks) |
+
+Method: scale local hours 01–05 of the persona's profile by f, run the traffic model and the
+integer-UE sampler for 14 days on that persona's cells (no faults or events, seed 42), and count
+silent minutes and streaks. Reproduce with:
+
+    uv run python -m sim.tools.calibrate_night_floor --persona rural --scale 1 0.5   # any factors
+    uv run python -m sim.tools.calibrate_night_floor                                  # current config
+
+f is relative to the schema 2.3 values (the "f = 1" rows); the chosen rows (**bold**) are the
+values in the config now. λ = mean active UEs 02:00–05:00; "at night" = streaks starting
+02:00–05:00.
+
+| persona | f | hours 01–05 | λ | silent cell-min | streaks / 1,000 cell-days | at night | longest |
+|---|---|---|---|---|---|---|---|
+| rural | 1.0 | .12 .10 .10 .10 .15 | 1.14 | 0.29% | 0 | 0 | 4 min |
+| rural | 0.6 | .072 .06 .06 .06 .09 | 0.68 | 1.32% | 19 | 17 | 7 min |
+| **rural** | **0.5** | **.06 .05 .05 .05 .075** | **0.57** | **1.99%** | **86** | **69** | **11 min** |
+| rural | 0.4 | .048 .04 .04 .04 .06 | 0.45 | 3.01% | 288 | 252 | 9 min |
+| rural | 0.25 | .03 .025 .025 .025 .0375 | 0.28 | 5.69% | 1,891 | 1,583 | 13 min |
+| residential | 1.0 | .15 .10 .08 .08 .10 | 5.79 | 0.016% | 0 | 0 | 2 min |
+| residential | 0.5 | .075 .05 .04 .04 .05 | 2.90 | 0.24% | 1.3 | 1.3 | 5 min |
+| **residential** | **0.4** | **.06 .04 .032 .032 .04** | **2.32** | **0.43%** | **10** | **10** | **5 min** |
+| residential | 0.35 | .0525 .035 .028 .028 .035 | 2.03 | 0.59% | 27 | 23 | 8 min |
+| residential | 0.3 | .045 .03 .024 .024 .03 | 1.74 | 0.81% | 65 | 56 | 8 min |
+| residential | 0.2 | .03 .02 .016 .016 .02 | 1.16 | 1.58% | 327 | 287 | 11 min |
+| business | 1.0 | .06 .05 .05 .05 .08 | 8.49 | 0 | 0 | 0 | 0 |
+| business | 0.5 | .03 .025 .025 .025 .04 | 4.25 | 0.011% | 0 | 0 | 2 min |
+| business | 0.3 | .018 .015 .015 .015 .024 | 2.55 | 0.099% | 0 | 0 | 3 min |
+| **business** | **0.2** | **.012 .01 .01 .01 .016** | **1.70** | **0.34%** | **2.0** | **2.0** | **5 min** |
+| business | 0.1 | .006 .005 .005 .005 .008 | 0.85 | 1.46% | 247 | 200 | 11 min |
+| transport_hub | 1.0 | .05 .04 .04 .08 .25 | 5.94 | 0 | 0 | 0 | 0 |
+| stadium | 1.0 | .04 .03 .03 .03 .04 | 38.3 | 0 | 0 | 0 | 0 |
+
+Business 2.0 per 1,000 cell-days is one streak in 490 cell-days; a 90-day run (3,150 business
+cell-days) should show about 6–7. Busy-hour calibration (above) is unaffected: hours 06–00 are
+unchanged. Night PRB, volume and energy fall with the floors. Through C3 the RRC connected/active
+ratio at night rises a little (the shape term 1 − profile/max goes from about 0.88 to 0.94 for
+rural).
 
 ## Not modelled
 
