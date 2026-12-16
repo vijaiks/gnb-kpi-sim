@@ -66,6 +66,8 @@ jobs:
         with:
           version: ${{ env.UV_VERSION }}
       - run: uv sync --locked
+      - name: Floating-point probe (CPU, numpy SIMD features, ufunc hashes)
+        run: uv run --locked python -m sim.tools.fp_probe
       # Same as make golden-check, but keeps the Parquet files so a mismatch can be diffed
       # against a local run (artifact golden-output, uploaded only on failure).
       - run: uv run --locked python -m sim.tools.golden check --out golden-out
@@ -75,6 +77,24 @@ jobs:
           name: golden-output-${{ runner.arch }}
           path: golden-out/
           retention-days: 7
+
+  fp-probe:
+    # TEMPORARY: sample runner hardware for the floating-point probe (remove before merge).
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-latest, ubuntu-latest, ubuntu-latest, ubuntu-latest, ubuntu-latest, ubuntu-latest, ubuntu-24.04-arm]
+        n: [0]
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v5
+      - name: Load pinned versions
+        run: grep -E '^[A-Z_]+=' deploy/versions.env >> "$GITHUB_ENV"
+      - uses: astral-sh/setup-uv@v7
+        with:
+          version: ${{ env.UV_VERSION }}
+      - run: uv sync --locked
+      - run: uv run --locked python -m sim.tools.fp_probe
 
   integration:
     # Record parser, dedup, rollup and KPI views against a real ClickHouse (pinned image).
