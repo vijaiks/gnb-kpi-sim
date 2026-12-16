@@ -121,7 +121,11 @@ numpy below 2.5 (`numpy>=2.4.6,<2.5`), and `uv.lock` resolves one version for ev
 
 The same seed, config and `uv.lock` give identical output on x86_64 and ARM64: the golden
 checksum (`tests/golden/scn1-1d.json`) was generated on ARM64 and the CI job `golden` reproduces
-it on x86_64 runners.
+it on x86_64 runners, with and without AVX-512. numpy chooses SIMD versions of `exp` and `log`
+per CPU, and its AVX-512 versions are not bit-identical to the others, so the `sim` package turns
+them off when it is imported (`NPY_DISABLE_CPU_FEATURES`, x86_64 only) and refuses to generate
+data if numpy was imported first. `python -m sim.tools.fp_probe` shows a machine's CPU, numpy's
+SIMD features and whether its `exp`/`log1p`/`log10`/`sqrt` match the reference bit for bit.
 
 Moving to numpy 2.5 is a deliberate change: in the same PR, regenerate the goldens
 (`tests/data/phase2_checksums.json`, `make golden-update`) and add a CHANGELOG note that runs

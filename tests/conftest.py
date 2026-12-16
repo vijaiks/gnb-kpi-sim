@@ -4,6 +4,8 @@ from typing import Any
 
 import pytest
 
+import sim  # first: sets NPY_DISABLE_CPU_FEATURES before numpy is imported (sim/__init__.py)
+
 REPO_ROOT = Path(__file__).resolve().parents[1]
 
 
@@ -25,3 +27,7 @@ def pm_schema() -> dict[str, Any]:
 def pm_sample() -> dict[str, Any]:
     # Function scope: tests may mutate their copy.
     return _load_json("schemas/samples/pm-record.sample.json")
+
+
+def pytest_configure(config: pytest.Config) -> None:
+    sim.require_reproducible_numpy()  # goldens must not depend on the CPU's SIMD features

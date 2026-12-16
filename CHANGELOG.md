@@ -48,6 +48,12 @@ Data from runs made before 0.1.0 is not supported: regenerate it from the seed a
   5 minutes or more (per 1,000 cell-days over 90 days: rural 84, residential 9.9, business 6.0),
   which the old floor never produced. Night load, PRB and energy fall. Calibrated with the new
   `python -m sim.tools.calibrate_night_floor`; ASSUMPTIONS T3a and "Calibration: night floor".
+- **Same output on AVX-512 CPUs.** numpy's AVX-512 versions of `exp`/`log`/`log1p`/`log10` are
+  not bit-identical to the AVX2 and ARM64 ones, so the same seed gave other output on AVX-512
+  machines (found when the CI `golden` job landed on AMD EPYC 9V45 and Intel Xeon 8573C runners).
+  `import sim` now turns those numpy dispatch targets off (`NPY_DISABLE_CPU_FEATURES`, x86_64
+  only) and data generation stops if numpy was imported before `sim`. Output on AVX2 x86_64 and
+  ARM64 is unchanged. New `python -m sim.tools.fp_probe`; ASSUMPTIONS T5a.
 - **numpy is kept below 2.5 (`numpy>=2.4.6,<2.5`).** `uv.lock` resolved numpy 2.4.6 on
   Python 3.11 but 2.5.5 on 3.12, which samples some distributions differently, so the same seed
   gave other values on 3.12. Reproducibility means the same seed, config and `uv.lock`; moving to
