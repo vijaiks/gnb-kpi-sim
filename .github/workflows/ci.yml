@@ -78,25 +78,6 @@ jobs:
           path: golden-out/
           retention-days: 7
 
-  fp-probe:
-    # TEMPORARY: sample runner hardware for the floating-point probe (remove before merge).
-    strategy:
-      fail-fast: false
-      matrix:
-        runner: [ubuntu-latest, ubuntu-latest, ubuntu-latest, ubuntu-latest, ubuntu-latest, ubuntu-latest, ubuntu-24.04-arm]
-        n: [0]
-    runs-on: ${{ matrix.runner }}
-    steps:
-      - uses: actions/checkout@v5
-      - name: Load pinned versions
-        run: grep -E '^[A-Z_]+=' deploy/versions.env >> "$GITHUB_ENV"
-      - uses: astral-sh/setup-uv@v7
-        with:
-          version: ${{ env.UV_VERSION }}
-      - run: uv sync --locked
-      - run: uv run --locked python -m sim.tools.fp_probe
-      - run: uv run --locked python -m sim.tools.golden check
-
   integration:
     # Record parser, dedup, rollup and KPI views against a real ClickHouse (pinned image).
     runs-on: ubuntu-latest
