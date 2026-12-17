@@ -41,7 +41,7 @@ flowchart LR
         reg["Apicurio<br/>schema registry"]
         kafka[("Kafka<br/>ran.pm.v1 · ran.event.v1<br/>ran.topology.v1 · sim.run.v1")]
         ch[("ClickHouse<br/>pm_1m → pm_15m / pm_1h<br/>TS 28.554 KPI views")]
-        redis[("Redis<br/>latest record per cell")]
+        redis[("Redis<br/>latest record per managed object")]
         graf["Grafana"]
         sim -- "PM records, fault labels" --> kafka
         sim -. "schema ids" .- reg
