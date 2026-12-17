@@ -15,91 +15,6 @@ with the fault periods. `make e2e` builds the whole platform on a throwaway kind
 verifies a 7-day run; the same seed, config and `uv.lock` give bit-identical output on x86_64
 (with or without AVX-512) and ARM64.
 
-### Breaking changes
-
-Data from runs made before 0.1.0 is not supported: regenerate it from the seed and config.
-
-- **Counter names follow TS 28.552 V18.6.0 (Phase 3).**
-  - `TB.ErrTotalNbrDl` is now `TB.ErrTotNbrDl` (5.1.1.7.4), and `TB.ErrTotalNbrUl` is now
-    `TB.ErrTotNbrUl` (5.1.1.7.9). The spec defines `.X` sub-counters per MCS index; the
-    simulator reports the total over X under the base name.
-  - `CellUnavailableTime` (not a TS 28.552 measurement) is replaced by `CellAvailNRCellDU`
-    (5.1.4.1.4, % of the ROP). Cell availability over a period = sum / ROP count.
-  - `DRB.PdcpSduVolumeDL/UL` move from GNBCUUPFunction to NRCellCU (5.1.2.1.1.1 / 5.1.2.1.2.1).
-  - `RRU.PrbTotDl/Ul` are now `RRU.PrbDl/Ul` (5.1.1.2.1/2; earlier releases used the "Tot"
-    names). `RRU.PrbTotDlDist` (5.1.1.2.3) keeps its name.
-- **Rollups (Phase 3).** `pm_15m` / `pm_1h` values are `Nullable(Float64)`: `ratio_of_sums` and
-  the new `weighted_avg` rule give NULL (was NaN) when the denominator is 0. `RRU.PrbDl/Ul` roll
-  up weighted by PRBs available, so outage minutes drop out.
-- **Record schemas and Kafka headers (Phase 3).**
-  - The JSON schemas use draft-07 (was 2020-12): Apicurio 3.x cannot run compatibility checks
-    on 2020-12 schemas. PM schema version 2: vendor_ext keys must start with `VS.`.
-  - `schemas/registry.json` pins the registered version of each schema (pm 2, event 1,
-    topology 2, run 3); `make register-schemas` creates missing versions, refuses a changed file
-    under a registered version, and enables the BACKWARD compatibility rule on every artifact.
-  - Kafka headers follow the Apicurio 3.x serde names: `apicurio.value.globalId` (8-byte
-    big-endian long) and `apicurio.value.version` are new; Java consumers set
-    `apicurio.registry.use-id=globalId`.
-  - The Kafka output reads the registry from `SCHEMA_REGISTRY_URL` (set by the Helm chart:
-    strict, ids resolved and content checked at start). Unset, records carry only
-    `schema.sha256` and one warning is logged; validation against the local schema files is the
-    same. `output.kafka.topics.event` is required.
-- **Active UEs are integers (model change).** The traffic model's mean active UEs drive a
-  per-second M/M/∞ process per cell (sessions of mean `engine.model.active_session_s` = 20 s);
-  `DRB.MeanActiveUeDl/Ul` are means of 60 integer samples (0 only when all are 0) and
-  `DRB.MaxActiveUeDl/Ul` their maxima. Offered load, connections and RRC attempts follow the
-  sampled UEs, so quiet cells have truly silent minutes (0 UEs, 0 RRC attempts). Every counter
-  that depends on active UEs changes: runs made before are not comparable; the goldens
-  (`tests/data/phase2_checksums.json`, `tests/golden/scn1-1d.json`) are regenerated. Outage-start
-  DRB releases use the sampled UEs of the minute before. ASSUMPTIONS L7, C16, C27.
-- **Lower night floor for rural, residential and business (config).** Local hours 01–05 of
-  `diurnal_profile` are scaled by 0.5 (rural), 0.4 (residential) and 0.2 (business); transport
-  hub, stadium and all other hours are unchanged. Healthy quiet cells now have silent streaks of
-  5 minutes or more (per 1,000 cell-days over 90 days: rural 84, residential 9.9, business 6.0),
-  which the old floor never produced. Night load, PRB and energy fall. Calibrated with the new
-  `python -m sim.tools.calibrate_night_floor`; ASSUMPTIONS T3a and "Calibration: night floor".
-- **Same output on AVX-512 CPUs.** numpy's AVX-512 versions of `exp`/`log`/`log1p`/`log10` are
-  not bit-identical to the AVX2 and ARM64 ones, so the same seed gave other output on AVX-512
-  machines (found when the CI `golden` job landed on AMD EPYC 9V45 and Intel Xeon 8573C runners).
-  `import sim` now turns those numpy dispatch targets off (`NPY_DISABLE_CPU_FEATURES`, x86_64
-  only) and data generation stops if numpy was imported before `sim`. Output on AVX2 x86_64 and
-  ARM64 is unchanged. New `python -m sim.tools.fp_probe`; ASSUMPTIONS T5a.
-- **numpy is kept below 2.5 (`numpy>=2.4.6,<2.5`).** `uv.lock` resolved numpy 2.4.6 on
-  Python 3.11 but 2.5.5 on 3.12, which samples some distributions differently, so the same seed
-  gave other values on 3.12. Reproducibility means the same seed, config and `uv.lock`; moving to
-  numpy 2.5 must regenerate the goldens in the same PR. `run_started` on `sim.run.v1` now
-  carries `runtime` (Python and numpy versions); run-event schema version 4.
-- **Config `schema_version` is now 2.3 (Phase 3).**
-  - `faults` and `events` are typed and validated. Scheduled fault times without an offset are
-    local time in `run.timezone`; times in a DST gap or overlap are rejected.
-  - New aggregation rule `weighted_avg` (with `weight`); distributions declare `bin_count`;
-    MCS distributions declare their TS 38.214 MCS table.
-  - KPIs have a `level` (cell or gnb); a factor can divide by the ROP count (`per_rop`).
-  - KPIs can also be a sum of weighted means (`terms`) or a share of distribution samples
-    (`bin_share`). `kpi_catalog` has a new `level` column.
-  - The `RRU.PrbAvailDl/Ul` rollup is now the mean over the period (was the last value).
-  - `data_energy_efficiency` is in bit/J (TS 28.554 6.7.1), was Mbit/kWh.
-- **KPI and rollup views now take parameters (Phase 2).** `pm_15m`, `pm_1h`, `kpi_15m` and `kpi_1h`
-  are parameterized views. Every query must pass `run_id`, `from` and `to`:
-
-  ```sql
-  SELECT * FROM default.kpi_15m(run_id = 'scn1-90d', from = '2026-02-01 08:00:00', to = '2026-02-02 08:00:00');
-  ```
-
-  `from` is inclusive and `to` exclusive, on `begin_time` (UTC). A query without the
-  parameters fails. The filters are applied to `pm_1m`, so a 1-day query for 150 cells reads
-  about 0.71M of 38.9M rows instead of 14.8M.
-- **Existing dev clusters must be recreated with `make down` and then `make up-dev` (Phase 2).**
-  The ClickHouse disk grew to 20Gi, and Kafka (Strimzi) and its CRDs were added.
-- **`pm_1m` was rebuilt (Phase 2).**
-  - It is now a ReplacingMergeTree sorted by `(run_id, meas_obj_class, meas_obj_ldn, begin_time)`.
-  - It has 512-row granules and a minmax index on `begin_time`.
-  - Phase 1 rows are not migrated; they can be regenerated from the seed and config.
-- **Config `schema_version` is now 2.2 (Phase 2).**
-  - `rrc_conn_per_active_ue` moved from the engine model to each persona.
-  - Every counter has an aggregation rule.
-  - KPIs have structured factors.
-
 ### Added
 
 - **Open-source release files:** Apache-2.0 `LICENSE` and `NOTICE`, `SECURITY.md`,
@@ -186,3 +101,90 @@ Data from runs made before 0.1.0 is not supported: regenerate it from the seed a
     chart).
   - All versions pinned in `deploy/versions.env`; Secrets created in the cluster.
   - Make targets `up-dev`, `migrate`, `verify-dev` and `down`.
+
+### Changes during development (before the first public release)
+
+These changes were made between internal development phases. They matter only for data,
+clusters or code from development snapshots; if you start with 0.1.0 you can skip this section.
+Data from runs made before 0.1.0 is not supported: regenerate it from the seed and config.
+
+- **Counter names follow TS 28.552 V18.6.0 (Phase 3).**
+  - `TB.ErrTotalNbrDl` is now `TB.ErrTotNbrDl` (5.1.1.7.4), and `TB.ErrTotalNbrUl` is now
+    `TB.ErrTotNbrUl` (5.1.1.7.9). The spec defines `.X` sub-counters per MCS index; the
+    simulator reports the total over X under the base name.
+  - `CellUnavailableTime` (not a TS 28.552 measurement) is replaced by `CellAvailNRCellDU`
+    (5.1.4.1.4, % of the ROP). Cell availability over a period = sum / ROP count.
+  - `DRB.PdcpSduVolumeDL/UL` move from GNBCUUPFunction to NRCellCU (5.1.2.1.1.1 / 5.1.2.1.2.1).
+  - `RRU.PrbTotDl/Ul` are now `RRU.PrbDl/Ul` (5.1.1.2.1/2; earlier releases used the "Tot"
+    names). `RRU.PrbTotDlDist` (5.1.1.2.3) keeps its name.
+- **Rollups (Phase 3).** `pm_15m` / `pm_1h` values are `Nullable(Float64)`: `ratio_of_sums` and
+  the new `weighted_avg` rule give NULL (was NaN) when the denominator is 0. `RRU.PrbDl/Ul` roll
+  up weighted by PRBs available, so outage minutes drop out.
+- **Record schemas and Kafka headers (Phase 3).**
+  - The JSON schemas use draft-07 (was 2020-12): Apicurio 3.x cannot run compatibility checks
+    on 2020-12 schemas. PM schema version 2: vendor_ext keys must start with `VS.`.
+  - `schemas/registry.json` pins the registered version of each schema (pm 2, event 1,
+    topology 2, run 3); `make register-schemas` creates missing versions, refuses a changed file
+    under a registered version, and enables the BACKWARD compatibility rule on every artifact.
+  - Kafka headers follow the Apicurio 3.x serde names: `apicurio.value.globalId` (8-byte
+    big-endian long) and `apicurio.value.version` are new; Java consumers set
+    `apicurio.registry.use-id=globalId`.
+  - The Kafka output reads the registry from `SCHEMA_REGISTRY_URL` (set by the Helm chart:
+    strict, ids resolved and content checked at start). Unset, records carry only
+    `schema.sha256` and one warning is logged; validation against the local schema files is the
+    same. `output.kafka.topics.event` is required.
+- **Active UEs are integers (model change).** The traffic model's mean active UEs drive a
+  per-second M/M/∞ process per cell (sessions of mean `engine.model.active_session_s` = 20 s);
+  `DRB.MeanActiveUeDl/Ul` are means of 60 integer samples (0 only when all are 0) and
+  `DRB.MaxActiveUeDl/Ul` their maxima. Offered load, connections and RRC attempts follow the
+  sampled UEs, so quiet cells have truly silent minutes (0 UEs, 0 RRC attempts). Every counter
+  that depends on active UEs changes: runs made before are not comparable; the goldens
+  (`tests/data/phase2_checksums.json`, `tests/golden/scn1-1d.json`) are regenerated. Outage-start
+  DRB releases use the sampled UEs of the minute before. ASSUMPTIONS L7, C16, C27.
+- **Lower night floor for rural, residential and business (config).** Local hours 01–05 of
+  `diurnal_profile` are scaled by 0.5 (rural), 0.4 (residential) and 0.2 (business); transport
+  hub, stadium and all other hours are unchanged. Healthy quiet cells now have silent streaks of
+  5 minutes or more (per 1,000 cell-days over 90 days: rural 84, residential 9.9, business 6.0),
+  which the old floor never produced. Night load, PRB and energy fall. Calibrated with the new
+  `python -m sim.tools.calibrate_night_floor`; ASSUMPTIONS T3a and "Calibration: night floor".
+- **Same output on AVX-512 CPUs.** numpy's AVX-512 versions of `exp`/`log`/`log1p`/`log10` are
+  not bit-identical to the AVX2 and ARM64 ones, so the same seed gave other output on AVX-512
+  machines (found when the CI `golden` job landed on AMD EPYC 9V45 and Intel Xeon 8573C runners).
+  `import sim` now turns those numpy dispatch targets off (`NPY_DISABLE_CPU_FEATURES`, x86_64
+  only) and data generation stops if numpy was imported before `sim`. Output on AVX2 x86_64 and
+  ARM64 is unchanged. New `python -m sim.tools.fp_probe`; ASSUMPTIONS T5a.
+- **numpy is kept below 2.5 (`numpy>=2.4.6,<2.5`).** `uv.lock` resolved numpy 2.4.6 on
+  Python 3.11 but 2.5.5 on 3.12, which samples some distributions differently, so the same seed
+  gave other values on 3.12. Reproducibility means the same seed, config and `uv.lock`; moving to
+  numpy 2.5 must regenerate the goldens in the same PR. `run_started` on `sim.run.v1` now
+  carries `runtime` (Python and numpy versions); run-event schema version 4.
+- **Config `schema_version` is now 2.3 (Phase 3).**
+  - `faults` and `events` are typed and validated. Scheduled fault times without an offset are
+    local time in `run.timezone`; times in a DST gap or overlap are rejected.
+  - New aggregation rule `weighted_avg` (with `weight`); distributions declare `bin_count`;
+    MCS distributions declare their TS 38.214 MCS table.
+  - KPIs have a `level` (cell or gnb); a factor can divide by the ROP count (`per_rop`).
+  - KPIs can also be a sum of weighted means (`terms`) or a share of distribution samples
+    (`bin_share`). `kpi_catalog` has a new `level` column.
+  - The `RRU.PrbAvailDl/Ul` rollup is now the mean over the period (was the last value).
+  - `data_energy_efficiency` is in bit/J (TS 28.554 6.7.1), was Mbit/kWh.
+- **KPI and rollup views now take parameters (Phase 2).** `pm_15m`, `pm_1h`, `kpi_15m` and `kpi_1h`
+  are parameterized views. Every query must pass `run_id`, `from` and `to`:
+
+  ```sql
+  SELECT * FROM default.kpi_15m(run_id = 'scn1-90d', from = '2026-02-01 08:00:00', to = '2026-02-02 08:00:00');
+  ```
+
+  `from` is inclusive and `to` exclusive, on `begin_time` (UTC). A query without the
+  parameters fails. The filters are applied to `pm_1m`, so a 1-day query for 150 cells reads
+  about 0.71M of 38.9M rows instead of 14.8M.
+- **Existing dev clusters must be recreated with `make down` and then `make up-dev` (Phase 2).**
+  The ClickHouse disk grew to 20Gi, and Kafka (Strimzi) and its CRDs were added.
+- **`pm_1m` was rebuilt (Phase 2).**
+  - It is now a ReplacingMergeTree sorted by `(run_id, meas_obj_class, meas_obj_ldn, begin_time)`.
+  - It has 512-row granules and a minmax index on `begin_time`.
+  - Phase 1 rows are not migrated; they can be regenerated from the seed and config.
+- **Config `schema_version` is now 2.2 (Phase 2).**
+  - `rrc_conn_per_active_ue` moved from the engine model to each persona.
+  - Every counter has an aggregation rule.
+  - KPIs have structured factors.

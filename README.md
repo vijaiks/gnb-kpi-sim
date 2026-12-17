@@ -394,8 +394,7 @@ for how to contribute and [CHANGELOG.md](CHANGELOG.md) for changes.
 
 ## Author
 
-Vijai Kumar ([@vijaiks](https://github.com/vijaiks)). I write about this project and related
-work on my blog: [vijaik.hashnode.dev](https://vijaik.hashnode.dev).
+Vijai Kumar ([@vijaiks](https://github.com/vijaiks)).
 
 If you use the software or its data, please cite it ([CITATION.cff](CITATION.cff)).
 
