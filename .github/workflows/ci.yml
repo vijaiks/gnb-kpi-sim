@@ -148,3 +148,20 @@ jobs:
         run: |
           base="${{ github.event.pull_request.base.sha || github.event.before }}"
           deploy/scripts/schema-compat.sh http://localhost:8080 "$base"
+
+  secrets:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0  # scan every commit, not only the tip
+      - name: Load pinned versions
+        run: grep -E '^[A-Z_]+=' deploy/versions.env >> "$GITHUB_ENV"
+      - name: gitleaks over the git history
+        run: >
+          docker run --rm -v "$PWD:/repo:ro" "$GITLEAKS_IMAGE"
+          git /repo --redact --no-banner --exit-code 1
+      - name: gitleaks over the working tree
+        run: >
+          docker run --rm -v "$PWD:/repo:ro" "$GITLEAKS_IMAGE"
+          dir /repo --redact --no-banner --exit-code 1

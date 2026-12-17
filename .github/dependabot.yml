@@ -1,0 +1,26 @@
+# Image, chart and tool versions live in deploy/versions.env (project rule) and are updated by
+# hand: Dependabot cannot read that file, and sim/Dockerfile takes its base images only as
+# build arguments from it, so there is no "docker" entry here.
+version: 2
+updates:
+  - package-ecosystem: "uv"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    open-pull-requests-limit: 5
+    groups:
+      python-minor-and-patch:
+        update-types: ["minor", "patch"]
+    ignore:
+      # numpy stays below 2.5: a numpy minor version can change how a distribution is sampled,
+      # so the same seed would give other output. Moving is a deliberate change that
+      # regenerates the goldens in the same PR (README, "Reproducibility").
+      - dependency-name: "numpy"
+        versions: [">=2.5"]
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    groups:
+      actions:
+        patterns: ["*"]
