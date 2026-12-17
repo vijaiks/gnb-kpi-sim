@@ -10,7 +10,7 @@ Settings → Rules → Rulesets (or Branches → Branch protection rule), target
 - [ ] Require a pull request before merging (0 approvals needed: one maintainer)
 - [ ] Require status checks to pass, branch up to date before merging. Required checks:
       `lint`, `test (3.11)`, `test (3.12)`, `golden`, `integration`, `schema-compat`,
-      `docker`, `secrets`
+      `docker`, `secrets`, `links`
 - [ ] Require linear history: off (merge commits are used)
 - [ ] Block force pushes
 - [ ] Block deletion of `main`

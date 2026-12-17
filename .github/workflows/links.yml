@@ -1,0 +1,29 @@
+name: links
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    - cron: "17 6 * * 1"  # Mondays: also check external URLs
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  links:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - name: Load pinned versions
+        run: grep -E '^[A-Z_]+=' deploy/versions.env >> "$GITHUB_ENV"
+      - name: Local files and anchors (offline)
+        run: >
+          docker run --rm -v "$PWD:/input:ro" -w /input "$LYCHEE_IMAGE"
+          --config lychee.toml --offline './**/*.md'
+      - name: External URLs (weekly and on demand)
+        if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+        run: >
+          docker run --rm -v "$PWD:/input:ro" -w /input "$LYCHEE_IMAGE"
+          --config lychee.toml './**/*.md'
