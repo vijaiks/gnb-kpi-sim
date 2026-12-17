@@ -46,8 +46,10 @@ protect the physics: ranges, success <= attempts, distributions, energy identiti
 | T1 | `run.start_time` is local wall-clock time in `run.timezone`. | 2026-01-05 00:00 America/Los_Angeles = 08:00 UTC | `run.start_time`, `run.timezone` |
 | T2 | A run is N × 1440 consecutive **UTC** minutes. On DST days the local day has 23 or 25 hours, but the record count stays exact. | `--days N` gives N × 1440 ROPs | `run.rop_seconds` (= `pm.granularity_sec`) |
 | T3 | Each hourly profile value is the level at the centre of its hour (k:30). Values are interpolated linearly per minute and wrap around midnight, so the average of each hour reproduces the configured value. | `np.interp(local_hour, k+0.5, profile, period=24)` | `personas.*.diurnal_profile` |
+| T3a | The night floor (local hours 01–05 of `diurnal_profile`) is set per persona so that quiet cells have healthy silent periods: with integer UEs (L7) a cell is silent for a minute with P = exp(−λ(1 + 60/τ)), so the floor, not τ, sets how often a healthy cell goes quiet. Targets and results are in "Calibration: night floor". Hours 00 and 06 are unchanged; because of the interpolation (T3) the level ramps linearly between hour centres, so there is no step at 01:00 or 06:00. The profile is not normalised to a daily total: lowering the night values changes no other hour. | `python -m sim.tools.calibrate_night_floor` | `personas.*.diurnal_profile[1..5]` |
 | T4 | Day type comes from the **local** date. Saturday, Sunday and listed holidays use `weekend_factor`; the switch happens at local midnight. | factor = `weekend_factor` if weekend/holiday else 1 | `personas.*.weekend_factor`, `calendar.*` |
 | T5 | Time zones load from the pinned `tzdata` package, not the host OS, so DST rules are the same everywhere. | `sim/timeutil.py` | `uv.lock` (tzdata) |
+| T5a | Floating point is the same on every CPU: numpy's AVX-512 SIMD versions of `exp`, `log`, `log1p`, `log10` (dispatch targets `X86_V4`, `AVX512_ICL`, `AVX512_SPR`) differ in the last bit from the versions used on AVX2 x86_64 and ARM64, so `import sim` turns them off before numpy loads, and data generation stops if numpy was imported first. | `sim/__init__.py`, `python -m sim.tools.fp_probe` | `NPY_DISABLE_CPU_FEATURES` (set by `sim`) |
 
 ## Traffic
 
@@ -59,6 +61,7 @@ protect the physics: ranges, success <= attempts, distributions, energy identiti
 | L4 | Noise is AR(1) on the log scale, so minutes are correlated (about 20 minutes at φ = 0.95). The innovations are scaled so the stationary std is σ. The multiplier is exp(z − σ²/2), which has mean 1. | `z[t] = φ z[t−1] + ε`, `ε ~ N(0, σ√(1−φ²))` | `engine.noise.sigma`, `engine.model.ar1_phi` |
 | L5 | Each cell has independent RNG streams from `SeedSequence(run.seed, spawn_key=(gnb_id, index, purpose))`, with separate streams for traffic, engine, the fixed per-cell offsets and the RRC ratio noise. Other cells never affect a cell's random numbers. | `sim/rng.py` | `run.seed` |
 | L6 | Each cell has a fixed load multiplier for the whole run, on top of its group's `load_scale` (hot spots and quiet cells in the same group). Lognormal with mean 1. Drawn once from the cell's `CELL_STATIC` stream (first draw). | `cell_load_mult = exp(σ·Z − σ²/2)`, σ = 0.25 | `engine.cell_variation.load_sigma` |
+| L7 | Active UEs are integers. The traffic model gives the mean active DL UEs of a minute (λ, L1, after events and faults); an M/M/∞ process per cell turns it into whole UEs: sessions arrive at λ / τ per second (Poisson count per minute, uniform offset) and last Exp(τ) s, so the stationary mean is λ (Little's law). The process is sampled at every second (a session counts at second s when start ≤ s < end): `DRB.MeanActiveUeDl` = mean of the 60 samples (0 only when all are 0), `DRB.MaxActiveUeDl` = their max; UL: Binomial(N_s, `ul_active_ue_ratio`) per second, mean and max likewise. The engine then works with the sampled mean m instead of λ: offered DL / UL load × m / λ (demand per UE unchanged), connected UEs = m × conn ratio, RRC attempts ~ Poisson(connected × 60 / `rrc_session_s`); a minute with m = 0 has no traffic, no connection and no RRC attempt. Quiet cells therefore have truly silent minutes: P(silent minute) = exp(−λ (1 + 60 / τ)) at steady load. A minute with λ = 0 (outage, sleeping cell) ends every session at its start. Each run day starts from a stationary draw (Poisson(λ) sessions, Exp(τ) residual lifetimes), so a day never depends on the one before. Streams per cell and day: counts, times (offset and lifetime, by inverse CDF) and UL are separate, so a change of λ from some minute on never changes earlier minutes; from that minute on the cell (and, through interference, its neighbours) follows a different random path. τ = 20 s is a modelling choice (bursty data sessions), not a measured value. | `sim/traffic/active_ues.py` | `engine.model.active_session_s` (20), `ul_active_ue_ratio` |
 
 ## Radio
 
@@ -97,7 +100,7 @@ protect the physics: ranges, success <= attempts, distributions, energy identiti
 | C13 | Phase 3 counters draw from their own per-cell stream (`ENGINE_P3`) in a fixed order: UL TB errors, UL residuals, PDSCH MCS, PUSCH MCS, PRB samples. Phase 2 counters keep their stream and draws, so with no faults and events they are bit-identical to Phase 2 (tests/test_regression_phase2.py). | `sim/engine/model.py::simulate_cell` | `run.seed` |
 | C14 | `CARR.PDSCHMCSDist` / `PUSCHMCSDist`: one bin per MCS index of the TS 38.214 table of the carrier's SE model (256QAM: Table 5.1.3.1-2, 28 bins). Every TB of the minute is one sample (n = `TB.TotNbrDl` / `TB.TotNbrUl`). The SINR threshold of MCS k is its spectral efficiency (Qm × R / 1024) mapped onto the CQI SE → SINR thresholds (R4) by linear interpolation; rank and table sub-bins are not split. UL uses the UL SINR (R8). | `Multinomial(n, P(MCS))` | `pm.phase_v1_ran.*.mcs_table`, `bin_count` |
 | C15 | `RRU.PrbTotDlDist` (10 bins of 10%): 60 one-second samples per available minute. Samples are util + α·y with y ~ N(0, sd) centred per minute and α ≤ 1 chosen so samples stay in [0, 1]; the sample mean equals `RRU.PrbDl` exactly before binning (invariant), so the bin-midpoint mean is within 5 points of it. No samples while the cell is out of service. | `sim/engine/model.py::prb_second_samples` | `engine.model.prb_second_sd` (0.08) |
-| C16 | `DRB.MeanActiveUeUl` = DL active UEs × ratio; `DRB.MaxActiveUeDl/Ul` = Poisson-like peak, as C4. | `active_ul = active × r`; `max = ceil(mean + z√mean)` | `engine.model.ul_active_ue_ratio` (0.6), `active_max_z` (2) |
+| C16 | `DRB.MeanActiveUeUl` and `DRB.MaxActiveUeDl/Ul` come from the per-second integer samples (L7): UL = Binomial(N_s, ratio) per second; mean and max over the minute. Without the samples (engine unit tests only) the fallback is UL = DL × ratio and max = ceil(mean + z√mean), as C4. | `sim/traffic/active_ues.py::minute_stats` | `engine.model.ul_active_ue_ratio` (0.6), `active_max_z` (2, fallback only) |
 | C17 | `DRB.RlcSduDelayDl` (0.1 ms): queueing in the DU on the DL PRB load, ρ limited to 0.95 so the delay stays finite (max 20 × base). | `10 × base / (1 − min(u, ρ_max))` | `engine.model.rlc_delay_base_ms` (2 ms), `queue_rho_max` (0.95) |
 | C18 | `DRB.AirIfDelayDl` (0.1 ms): the first transmission plus HARQ retransmissions at the initial BLER, in slots of the carrier numerology (0.5 ms at 30 kHz, 1 ms at 15 kHz). | `10 × slot_ms × (air_if_delay_slots + bler × harq_rtt_slots)` | `engine.model.air_if_delay_slots` (2), `harq_rtt_slots` (8) |
 | C19 | `TB.TotNbrUl`, `TB.ErrTotNbrUl`, `TB.ResidualErrNbrUl`: as C7–C9 on the UL (UL slots, UL active UEs, UL SINR). `TB.TotNbr*` and `TB.ErrTotNbr*` are the totals over the `.X` (MCS) sub-counters of TS 28.552, reported under the base name. | — | — |
@@ -108,7 +111,7 @@ protect the physics: ranges, success <= attempts, distributions, energy identiti
 | C24 | UE context and DRB setup follow RRC setup: UECNTX attempts ~ Binomial(RRC setups, 0.9), successes ~ Binomial(att, 1 − fail); DRB attempts = UECNTX successes + Binomial(UECNTX successes, DRBs per context − 1); DRB success ~ Binomial(att, (1 − base fail) × (1 − congestion)), with the same PRB-load congestion term as RRC (C6). | `sim/engine/cu.py::cell_cu` | `uecntx_per_rrc_setup`, `uecntx_fail`, `drbs_per_context`, `drb_fail_base` |
 | C25 | `DRB.SessionTime` = active UEs × DRBs per context × 60 s per minute. Abnormal releases with data in the buffer (`DRB.RelActNbr`) ~ Poisson(session seconds × (base + low-SINR extra × w)), w = the RRC failure sigmoid of C6 (0..1, high at low SINR). | `cell_cu` | `drb_drop_per_session_s`, `drb_drop_low_sinr_extra_per_s` |
 | C26 | Radio link failures ~ Poisson(connected UEs × (base + low-SINR extra × w) / 60) per minute, each one an `RRC.ReEstabAtt`; successes ~ Binomial(att, 0.9), split with / without UE context 85 / 15, so with + without ≤ attempts. | `cell_cu` | `rlf_per_conn_hour`, `rlf_low_sinr_extra_per_conn_hour`, `reestab_success`, `reestab_with_context_share` |
-| C27 | Outage start (deterministic): in the first outage minute the cell releases all DRBs active in the minute before (`DRB.RelActNbr` += rint(active × DRBs per context)), and rint(0.6 × connected UEs) re-establishment attempts land on its neighbours that are neither in outage nor sleeping, split equally (remainder to the first neighbours in list order). No other abnormal releases are counted during the outage (no traffic). | `outage_bursts` | `reestab_outage_share` |
+| C27 | Outage start (deterministic): in the first outage minute the cell releases all DRBs active in the minute before (`DRB.RelActNbr` += rint(active × DRBs per context), active = the sampled UEs of that minute, L7; at a day's first minute the modelled mean), and rint(0.6 × connected UEs) re-establishment attempts land on its neighbours that are neither in outage nor sleeping, split equally (remainder to the first neighbours in list order). No other abnormal releases are counted during the outage (no traffic). | `outage_bursts` | `reestab_outage_share` |
 | C28 | Handovers: per source cell and minute, attempts ~ Poisson(connected UEs × rate / 60), rate by persona mobility (low 0.5, medium 2, high 6 per connected UE-hour); Binomial(attempts, 0.1) are inter-gNB (to cells outside the scenario), the rest go to a neighbour chosen with equal probability among neighbours not in outage. With no eligible neighbour the UE stays (no attempt). Failure probability = base + load term of the target (0 below 80 % DL PRB, linear to 0.1 at 100 %) + low-SINR extra × w(source); a handover to a **sleeping** target always fails. Counters are on the source: `MM.HoExeIntraReq/Succ`, `MM.HoExeInterReq/Succ`. Per minute, Σ outgoing intra-gNB attempts = Σ incoming over all cells (checked). | `sim/engine/cu.py::handovers` | `ho_rate_per_conn_hour`, `ho_inter_gnb_share`, `ho_fail_*` |
 | C29 | Inter-gNB handovers into the scenario come from outside at the same rate as they leave: incoming external ~ Poisson(λ × inter share) per cell. Contention-free random access is used by Binomial(incoming intra + external, 0.8) handovers. | `handovers` | `ho_cfra_share` |
 | C30 | RACH preambles: the standard counters `RACH.PreambleACell/BCell/DedCell` keep the spec's integer per-second mean over the ROP, = rint(count / 60), so they are 0 whenever fewer than 30 preambles arrive in a minute (DedCell in every minute of scenario 1). The raw counts per ROP are vendor counters `VS.RACH.PreambleACellCnt/BCellCnt/DedCellCnt` (rollup: sum), so rates roll up without rounding loss. Every record: standard = rint(VS count / 60). Counts: A + B = rint(RRC attempts × 1.1), B = rint(that × 0.1); Ded = contention-free incoming handovers. PDCP SDU volume (`DRB.PdcpSduVolumeDL/UL`, NRCellCU) = rint(served kbit / 1000) Mbit. | `simulate_cell`, `cell_cu` | `rach_preambles_per_attempt`, `rach_group_b_share`, `pm.vendor_ext` |
@@ -211,6 +214,77 @@ For comparison, sd 2 dB with a 55% median gives 73% in 40–80% and 8.7% hot.
 
 Hot cells are mostly cells with a large negative SINR offset (−4 to −11 dB) or a high load
 multiplier (1.4–1.7). Individual minutes can reach 100% because of the noise; the cap handles them.
+
+### Calibration: night floor
+
+Why: with integer active UEs (L7, τ = 20 s) a healthy cell is silent (0 UEs, 0 RRC attempts) only
+when its mean λ is near 1 or below. With the schema 2.3 night values, rural cells never went below
+about 1.1 mean active UEs at 02:00–05:00 and business cells never went below about 8. So silent
+streaks of 5 minutes or more never happened on healthy cells, and a sleeping-cell detector would
+have nothing to tell apart from a fault. τ stays at 20 s (realistic active-burst length); the
+night floor (T3a) is the calibrated quantity.
+
+Targets (healthy silent streaks ≥ 5 min per 1,000 cell-days, mostly 02:00–04:00 local):
+
+| persona | target |
+|---|---|
+| rural | common: tens to hundreds |
+| residential | occasional |
+| business | rare but not zero |
+| transport_hub, stadium | unchanged (no silent streaks) |
+
+Method: scale local hours 01–05 of the persona's profile by f, run the traffic model and the
+integer-UE sampler for 14 days on that persona's cells (no faults or events, seed 42), and count
+silent minutes and streaks. Reproduce with:
+
+    uv run python -m sim.tools.calibrate_night_floor --persona rural --scale 1 0.5   # any factors
+    uv run python -m sim.tools.calibrate_night_floor                                  # current config
+
+f is relative to the schema 2.3 values (the "f = 1" rows); the chosen rows (**bold**) are the
+values in the config now. λ = mean active UEs 02:00–05:00; "at night" = streaks starting
+02:00–05:00.
+
+| persona | f | hours 01–05 | λ | silent cell-min | streaks / 1,000 cell-days | at night | longest |
+|---|---|---|---|---|---|---|---|
+| rural | 1.0 | .12 .10 .10 .10 .15 | 1.14 | 0.29% | 0 | 0 | 4 min |
+| rural | 0.6 | .072 .06 .06 .06 .09 | 0.68 | 1.32% | 19 | 17 | 7 min |
+| **rural** | **0.5** | **.06 .05 .05 .05 .075** | **0.57** | **1.99%** | **86** | **69** | **11 min** |
+| rural | 0.4 | .048 .04 .04 .04 .06 | 0.45 | 3.01% | 288 | 252 | 9 min |
+| rural | 0.25 | .03 .025 .025 .025 .0375 | 0.28 | 5.69% | 1,891 | 1,583 | 13 min |
+| residential | 1.0 | .15 .10 .08 .08 .10 | 5.79 | 0.016% | 0 | 0 | 2 min |
+| residential | 0.5 | .075 .05 .04 .04 .05 | 2.90 | 0.24% | 1.3 | 1.3 | 5 min |
+| **residential** | **0.4** | **.06 .04 .032 .032 .04** | **2.32** | **0.43%** | **10** | **10** | **5 min** |
+| residential | 0.35 | .0525 .035 .028 .028 .035 | 2.03 | 0.59% | 27 | 23 | 8 min |
+| residential | 0.3 | .045 .03 .024 .024 .03 | 1.74 | 0.81% | 65 | 56 | 8 min |
+| residential | 0.2 | .03 .02 .016 .016 .02 | 1.16 | 1.58% | 327 | 287 | 11 min |
+| business | 1.0 | .06 .05 .05 .05 .08 | 8.49 | 0 | 0 | 0 | 0 |
+| business | 0.5 | .03 .025 .025 .025 .04 | 4.25 | 0.011% | 0 | 0 | 2 min |
+| business | 0.3 | .018 .015 .015 .015 .024 | 2.55 | 0.099% | 0 | 0 | 3 min |
+| **business** | **0.2** | **.012 .01 .01 .01 .016** | **1.70** | **0.34%** | **2.0** | **2.0** | **5 min** |
+| business | 0.1 | .006 .005 .005 .005 .008 | 0.85 | 1.46% | 247 | 200 | 11 min |
+| transport_hub | 1.0 | .05 .04 .04 .08 .25 | 5.94 | 0 | 0 | 0 | 0 |
+| stadium | 1.0 | .04 .03 .03 .03 .04 | 38.3 | 0 | 0 | 0 | 0 |
+
+Result of the full 90-day run `p4-90d` (seed 42, faults and events on; healthy = 0 active UEs,
+0 RRC attempts, 100% availability and no active fault or event on the cell):
+
+| persona | silent cell-min | streaks ≥ 5 min | per 1,000 cell-days | starting 02:00–05:00 | longest |
+|---|---|---|---|---|---|
+| rural | 2.01% | 227 | 84.1 | 205 | 11 min |
+| residential | 0.43% | 49 | 9.9 | 47 | 8 min |
+| business | 0.35% | 19 | 6.0 | 16 | 7 min |
+| transport_hub | 0.00% (8 min) | 0 | 0 | 0 | 1 min |
+| stadium | 0 | 0 | 0 | 0 | 0 |
+
+Business streaks happen only on weekend and holiday nights (`weekend_factor` 0.35 lowers λ to
+about 0.6); on weekdays there are none. The 14-day sweep had only 4 weekend days and found one
+business streak, too few to estimate business: its 2.0 is a noisy estimate, the 90-day run gives
+6.0 (19 streaks). No healthy silence lasts a whole 15-minute bucket, so NULL 15-minute KPIs still
+come from faults only.
+
+Busy-hour calibration (above) is unaffected: hours 06–00 are unchanged. Night PRB, volume and
+energy fall with the floors. Side effect: through C3 the night RRC connected/active ratio rises a
+little, because the shape term 1 − profile/max grows (rural from about 0.88 to 0.94).
 
 ## Not modelled
 

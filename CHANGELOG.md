@@ -34,6 +34,26 @@ Data from runs made before 0.1.0 is not supported: regenerate it from the seed a
     strict, ids resolved and content checked at start). Unset, records carry only
     `schema.sha256` and one warning is logged; validation against the local schema files is the
     same. `output.kafka.topics.event` is required.
+- **Active UEs are integers (model change).** The traffic model's mean active UEs drive a
+  per-second M/M/∞ process per cell (sessions of mean `engine.model.active_session_s` = 20 s);
+  `DRB.MeanActiveUeDl/Ul` are means of 60 integer samples (0 only when all are 0) and
+  `DRB.MaxActiveUeDl/Ul` their maxima. Offered load, connections and RRC attempts follow the
+  sampled UEs, so quiet cells have truly silent minutes (0 UEs, 0 RRC attempts). Every counter
+  that depends on active UEs changes: runs made before are not comparable; the goldens
+  (`tests/data/phase2_checksums.json`, `tests/golden/scn1-1d.json`) are regenerated. Outage-start
+  DRB releases use the sampled UEs of the minute before. ASSUMPTIONS L7, C16, C27.
+- **Lower night floor for rural, residential and business (config).** Local hours 01–05 of
+  `diurnal_profile` are scaled by 0.5 (rural), 0.4 (residential) and 0.2 (business); transport
+  hub, stadium and all other hours are unchanged. Healthy quiet cells now have silent streaks of
+  5 minutes or more (per 1,000 cell-days over 90 days: rural 84, residential 9.9, business 6.0),
+  which the old floor never produced. Night load, PRB and energy fall. Calibrated with the new
+  `python -m sim.tools.calibrate_night_floor`; ASSUMPTIONS T3a and "Calibration: night floor".
+- **Same output on AVX-512 CPUs.** numpy's AVX-512 versions of `exp`/`log`/`log1p`/`log10` are
+  not bit-identical to the AVX2 and ARM64 ones, so the same seed gave other output on AVX-512
+  machines (found when the CI `golden` job landed on AMD EPYC 9V45 and Intel Xeon 8573C runners).
+  `import sim` now turns those numpy dispatch targets off (`NPY_DISABLE_CPU_FEATURES`, x86_64
+  only) and data generation stops if numpy was imported before `sim`. Output on AVX2 x86_64 and
+  ARM64 is unchanged. New `python -m sim.tools.fp_probe`; ASSUMPTIONS T5a.
 - **numpy is kept below 2.5 (`numpy>=2.4.6,<2.5`).** `uv.lock` resolved numpy 2.4.6 on
   Python 3.11 but 2.5.5 on 3.12, which samples some distributions differently, so the same seed
   gave other values on 3.12. Reproducibility means the same seed, config and `uv.lock`; moving to

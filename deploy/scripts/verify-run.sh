@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # PASS/FAIL check of one run's ingestion (exit 1 on any failure):
 #   sim_runs status completed|stopped, pm_1m FINAL rows = rows the producer delivered,
-#   no duplicate keys, a complete LDN x ROP grid, consumer lag 0 on the three ClickHouse groups,
+#   no duplicate keys, a complete LDN x ROP grid, consumer lag 0 on the three ClickHouse groups
+#   (a group whose ClickHouse Kafka table lost its partitions is named, with the repair),
 #   no pm_kafka_errors rows for the run (parse or server errors), and the fault labels:
 #   every fault / scenario event has a start and an end label (the end is the planned end, or
 #   the stop time when truncated; fault_periods.label_status = 'ok'), and pm_1m active_faults
@@ -18,12 +19,6 @@ if ! [[ "$RUN_ID" =~ ^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$ ]]; then
   exit 2
 fi
 K=(kubectl --context "$CONTEXT" -n "$NS")
-
-lag() {
-  "${K[@]}" exec ran-kafka-dual-role-0 -c kafka -- bin/kafka-consumer-groups.sh \
-    --bootstrap-server localhost:9092 --describe --group "$1" 2>/dev/null |
-    awk '$6 ~ /^[0-9]+$/ {s += $6; n++} END {print (n ? s : "unknown")}'
-}
 
 # shellcheck disable=SC2016  # $CLICKHOUSE_* must expand inside the pod, not locally
 read -r status sim_rows rows_final unique_keys grid parse_err server_err unattributed \
@@ -53,9 +48,7 @@ SELECT
 SETTINGS optimize_aggregation_in_order = 1, max_threads = 4
 SQL
 )
-lag_pm="$(lag clickhouse-pm)"
-lag_run="$(lag clickhouse-sim-run)"
-lag_event="$(lag clickhouse-ran-event)"
+consumers="$("$(dirname "$0")/kafka-consumers.sh" "$CONTEXT" "$NS")"
 
 fails=0
 check() { # name, ok (0/1), detail
@@ -73,9 +66,16 @@ check "sim_runs status" "$status_ok" "$status"
 check "rows FINAL = delivered" "$(ok test "$rows_final" = "$sim_rows")" "$rows_final / $sim_rows"
 check "no duplicate keys" "$(ok test "$unique_keys" = "$rows_final")" "unique $unique_keys"
 check "complete LDN x ROP grid" "$(ok test "$grid" = "$rows_final")" "grid $grid"
-check "lag clickhouse-pm" "$(ok test "$lag_pm" = 0)" "$lag_pm"
-check "lag clickhouse-sim-run" "$(ok test "$lag_run" = 0)" "$lag_run"
-check "lag clickhouse-ran-event" "$(ok test "$lag_event" = 0)" "$lag_event"
+while IFS=$'\t' read -r g table _ l parts got state; do
+  detail="$l ($state: $table holds $got of $parts partitions)"
+  case "$state" in
+    stuck | unassigned) detail="$detail; consumer lost its assignment, repair: make kafka-reattach" ;;
+  esac
+  check "lag $g" "$(ok test "$l" = 0)" "$detail"
+  if [ "$state" = unassigned ]; then
+    echo "  WARN  $g has lag 0 but $table holds $got of $parts partitions: new records will not be read (make kafka-reattach)"
+  fi
+done <<<"$consumers"
 check "pm_kafka_errors for run" "$(ok test "$errors" = 0)" \
   "parse $parse_err, server $server_err$hint"
 check "labels: start + end each" "$(ok test "$bad_labels" = 0)" \

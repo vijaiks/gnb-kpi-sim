@@ -22,6 +22,9 @@ class Purpose(IntEnum):
     ENGINE_P3 = 5  # Phase 3 counters (UL TBs, MCS, PRB samples), separate from ENGINE draws
     CU = 6  # NRCellCU Phase 3 counters (UE context, DRB, re-establishment)
     MOBILITY = 7  # handovers: attempts and outcomes of the source cell, then CFRA at the target
+    ACTIVE_UES = 8  # active-UE session counts (initial, arrivals per minute), per cell and day
+    ACTIVE_UES_UL = 9  # UL-active share of the per-second samples
+    ACTIVE_UES_TIMES = 10  # arrival offsets and lifetimes of those sessions
 
 
 def cell_stream(seed: int, gnb_id: int, index: int, purpose: Purpose) -> np.random.Generator:

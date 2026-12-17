@@ -67,7 +67,7 @@ SIM_ARGS := $(SIM_RELEASE) deploy/helm/sim \
 
 .PHONY: help install lock lint format test versions check-context template up-dev migrate verify-dev \
 	grafana-port-forward down docker-build kind-load ch-port-forward backfill-local pm-check \
-	backfill-dev dashboards gen-sql register-schemas schema-check sim-up sim-ctl pipeline-check drop-run replay-errors verify-run \
+	backfill-dev dashboards gen-sql register-schemas schema-check sim-up sim-ctl pipeline-check drop-run replay-errors verify-run kafka-consumers kafka-reattach \
 	test-integration e2e golden-check golden-update
 
 help: ## List targets
@@ -201,6 +201,12 @@ pipeline-check: check-context ## Done check for RUN_ID: rows, FINAL, unique keys
 
 verify-run: check-context ## PASS/FAIL check of RUN_ID (status, FINAL = delivered, no dups, grid, lag 0, no errors, fault labels); exit 1 on failure
 	deploy/scripts/verify-run.sh $(EXPECTED_CONTEXT) $(CH_NS) $(RUN_ID)
+
+kafka-consumers: check-context ## State of the ClickHouse Kafka consumers: lag, partitions assigned, ok|catching-up|stuck|unassigned
+	@deploy/scripts/kafka-consumers.sh $(EXPECTED_CONTEXT) $(CH_NS) | column -t -s "$$(printf '\t')"
+
+kafka-reattach: check-context ## Repair consumers that lost their partitions (after a broker restart): DETACH/ATTACH; TABLES="..." forces
+	deploy/scripts/kafka-reattach.sh $(EXPECTED_CONTEXT) $(CH_NS) $(TABLES)
 
 replay-errors: check-context ## Re-ingest ran.pm.v1 server-class errors (memory/timeout) from pm_kafka_errors into pm_1m
 	deploy/scripts/replay-errors.sh $(EXPECTED_CONTEXT) $(CH_NS)

@@ -14,6 +14,7 @@ from datetime import datetime, timedelta
 
 import numpy as np
 
+from sim import require_reproducible_numpy
 from sim.config.models import Scenario
 from sim.rng import Purpose, cell_stream
 from sim.timeutil import local_start_to_utc
@@ -45,6 +46,7 @@ class TrafficGenerator:
         start_utc: datetime | None = None,
     ) -> None:
         """start_utc: first ROP (aware UTC, whole minute); default run.start_time (local)."""
+        require_reproducible_numpy()
         self._scn = scn
         self._topo = topo
         self._var = variations if variations is not None else cell_variations(scn, topo)

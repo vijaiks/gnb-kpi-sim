@@ -66,7 +66,17 @@ jobs:
         with:
           version: ${{ env.UV_VERSION }}
       - run: uv sync --locked
-      - run: make golden-check
+      - name: Floating-point probe (CPU, numpy SIMD features, ufunc hashes)
+        run: uv run --locked python -m sim.tools.fp_probe
+      # Same as make golden-check, but keeps the Parquet files so a mismatch can be diffed
+      # against a local run (artifact golden-output, uploaded only on failure).
+      - run: uv run --locked python -m sim.tools.golden check --out golden-out
+      - if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: golden-output-${{ runner.arch }}
+          path: golden-out/
+          retention-days: 7
 
   integration:
     # Record parser, dedup, rollup and KPI views against a real ClickHouse (pinned image).

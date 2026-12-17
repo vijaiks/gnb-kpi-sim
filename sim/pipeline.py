@@ -1,4 +1,4 @@
-"""One run day end to end: traffic -> scenario events -> faults -> engine.
+"""One run day end to end: traffic -> scenario events -> faults -> integer UEs -> engine.
 
 Used by sim.run and the tests, so the order of the stages exists in one place only.
 """
@@ -18,13 +18,15 @@ from sim.faults.schedule import MINUTES_PER_DAY, FaultSchedule
 from sim.faults.traffic import Spill, apply_events, apply_faults
 from sim.topology.build import Topology
 from sim.topology.variation import CellVariation, cell_variations
+from sim.traffic.active_ues import ActiveUeSampler
 from sim.traffic.generate import TrafficDay, TrafficGenerator
 
 
 @dataclass(frozen=True)
 class SimDay:
     index: int
-    traffic: TrafficDay  # after events and faults: what the engine sees
+    traffic: TrafficDay  # after events and faults: mean active UEs and offered load
+    ue_traffic: TrafficDay  # after integer UE sampling (L7): what the engine sees
     faults: DayFaults
     crowd: tuple[Occurrence, ...]  # crowd occurrences active during the day
     spills: tuple[Spill, ...]
@@ -47,6 +49,7 @@ class DayPipeline:
         self.engine = Engine(scn, topo, var)
         self.faults = FaultSchedule(scn, topo, self.start_utc)
         self.events = ScenarioEvents(scn, topo, self.start_utc)
+        self.ues = ActiveUeSampler(scn, topo)
         self._topo = topo
         self._has_spillover = any(e.type == "spillover" for e in scn.events)
 
@@ -69,10 +72,12 @@ class DayPipeline:
             if self._has_spillover
             else ()
         )
-        results, gnbs = self.engine.day_with_gnbs(t, eff, pre)
+        t_ue, ues = self.ues.day(t, index)
+        results, gnbs = self.engine.day_with_gnbs(t_ue, eff, pre, ues)
         return SimDay(
             index=index,
             traffic=t,
+            ue_traffic=t_ue,
             faults=eff,
             crowd=tuple(crowd),
             spills=tuple(spills),

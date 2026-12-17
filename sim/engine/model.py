@@ -6,12 +6,16 @@ All arrays are per minute, shape (T,). See sim/engine/ASSUMPTIONS.md for every f
 from __future__ import annotations
 
 from dataclasses import dataclass
+from typing import TYPE_CHECKING
 
 import numpy as np
 
 from sim.config.models import Carrier, ModelConfig, Persona
 from sim.engine import radio
 from sim.engine.cu import CellCu
+
+if TYPE_CHECKING:
+    from sim.traffic.active_ues import ActiveUeMinutes
 
 
 @dataclass(frozen=True)
@@ -239,12 +243,15 @@ def simulate_cell(
     conn_ratio: np.ndarray | float,
     rng_p3: np.random.Generator,
     faults: CellFaults | None = None,
+    ues: ActiveUeMinutes | None = None,
 ) -> CellMinutes:
     """Engine for one cell. Random draws happen in a fixed order from the cell's own streams:
     the Phase 2 counters from `rng` (unchanged), the Phase 3 counters from `rng_p3`.
 
     Faults: SINR - sinr_drop_db; transport cap: served load <= cap x capacity (PRB use follows
     the served load, UE throughput uses the capped capacity); outage: every radio counter 0.
+    ues: per-second integer samples behind active_ues (sim/traffic/active_ues.py): UL active
+    UEs and the maxima come from them; without it (unit tests) the C-model formulas apply.
     """
     n = len(active_ues)
     fx = faults if faults is not None else CellFaults.none(n)
@@ -284,7 +291,7 @@ def simulate_cell(
 
     # --- Phase 3 counters: own stream, fixed order: UL errors, UL residuals, PDSCH MCS,
     # PUSCH MCS, PRB samples.
-    active_ul = active_ues * m.ul_active_ue_ratio
+    active_ul = ues.mean_ul if ues is not None else active_ues * m.ul_active_ue_ratio
     ul_slots_per_min = radio.slots_per_second(r.scs_khz) * 60.0 * r.ul_fraction
     tb_tot_ul = np.rint(
         util_ul * ul_slots_per_min * np.minimum(active_ul, m.max_ue_per_slot)
@@ -327,8 +334,8 @@ def simulate_cell(
         outage=out,
         cell_avail_pct=np.where(out, 0.0, 100.0),
         active_ues_ul=active_ul,
-        max_active_dl=conn_max(active_ues, m.active_max_z),
-        max_active_ul=conn_max(active_ul, m.active_max_z),
+        max_active_dl=ues.max_dl if ues is not None else conn_max(active_ues, m.active_max_z),
+        max_active_ul=ues.max_ul if ues is not None else conn_max(active_ul, m.active_max_z),
         tb_tot_ul=tb_tot_ul,
         tb_err_ul=err_ul,
         tb_resid_ul=resid_ul,
