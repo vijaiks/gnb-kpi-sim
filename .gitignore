@@ -7,3 +7,11 @@ data/
 *.parquet
 mlruns/
 CLAUDE.local.md
+
+# Local outputs
+out/
+golden-out/
+dist/
+
+# Personal Claude Code settings
+.claude/settings.local.json

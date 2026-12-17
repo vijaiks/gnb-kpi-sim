@@ -1,0 +1,21 @@
+name: Feature request
+description: Suggest a new counter, KPI, fault type, rApp interface or other improvement
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What would you like to do that you cannot do now?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed change
+      description: >
+        For new counters or KPIs, name the 3GPP spec and clause (TS 28.552 / TS 28.554).
+        Values without a 3GPP name go in vendor_ext with a VS. prefix.
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives you considered

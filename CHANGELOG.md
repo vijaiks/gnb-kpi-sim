@@ -3,10 +3,109 @@
 All notable changes to this project are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [Unreleased]
+
 ## [0.1.0] - Unreleased
 
-### Breaking changes
+First public release. A statistical simulator produces 3GPP TS 28.552 PM counters for
+3 gNBs × 50 NR cells (306 records per minute) from a persona-based 24-hour traffic model, with
+random and scheduled faults whose labels are published alongside the data. Kafka carries the
+records into ClickHouse, where rollups and TS 28.554 KPIs are SQL views and Grafana shows KPIs
+with the fault periods. `make e2e` builds the whole platform on a throwaway kind cluster and
+verifies a 7-day run; the same seed, config and `uv.lock` give bit-identical output on x86_64
+(with or without AVX-512) and ARM64.
 
+### Added
+
+- **Open-source release files:** Apache-2.0 `LICENSE` and `NOTICE`, `SECURITY.md`,
+  `CONTRIBUTING.md`, `CITATION.cff`; a public README (architecture, quick start, 3GPP scope and
+  known deviations, roadmap). The history was imported from the private development repo.
+- **Stuck Kafka consumer detection:** `make kafka-consumers` shows lag and assigned partitions
+  per ClickHouse consumer group; `wait-ingested`, `verify-run` and `pipeline-check` name a stuck
+  or unassigned group, and `make kafka-reattach` repairs it (README, Troubleshooting).
+- **`make e2e`:** from zero on a throwaway kind cluster (`kind-e2e`) to a verified 7-day run
+  (3,084,480 rows, `verify-run` including labels) and back (`make down`, cluster deleted); refuses
+  while the dev cluster runs unless `STOP_DEV=1`; prints step times, total time, peak RAM and disk.
+- **CI job `golden` and `--output parquet`:** a 1-day Parquet run, schema-validated, read back
+  and compared by canonical checksum with `tests/golden/scn1-1d.json` (`make golden-check`,
+  `make golden-update`).
+- **`make down` no longer hangs on Kafka topics:** they are deleted while the topic operator
+  still runs, and any left-over Strimzi finalizers are cleared before the CRDs are deleted.
+- **Phase 3: faults, scenario events and the remaining NR cell counters.**
+  - Fault injector (random and scheduled faults) and scenario events (stadium match, outage
+    spillover); fault effects on traffic and on the radio engine.
+  - NRCellDU: MCS, PRB and CQI distributions, UL TB counters, active UE max, RLC and air-interface
+    delays, cell availability, RACH preambles (including `RACH.PreambleDedCell`).
+  - NRCellCU: UE context and DRB setup, DRB releases and session time, RRC re-establishment,
+    intra- and inter-gNB handovers, PDCP SDU volume.
+  - KPI views `total_drb_accessibility`, `drb_retainability`, `ho_success_rate`,
+    `cell_availability`, `ul_residual_bler`.
+  - Vendor counters `VS.RACH.PreambleACellCnt/BCellCnt/DedCellCnt`: raw preamble counts per ROP
+    behind the integer per-second means `RACH.Preamble*Cell`.
+  - GNBCUUPFunction records (`DRB.PdcpSduDelayDl`, vendor `VS.PdcpSduNbrDl`) and PEE records
+    (`PEE.AvgPower/MinPower/MaxPower/Energy`) per gNB: 306 records per ROP in scenario 1
+    (was 300).
+  - Fault and scenario labels on `ran.event.v1` (start / end, truncated at the stop time) and
+    `active_faults` in every PM record.
+  - CI job `schema-compat`: schema changes vs the base under BACKWARD in a throwaway Apicurio,
+    with a negative test; `make schema-check` runs the same locally.
+  - ClickHouse `ran_events` (from `ran.event.v1`), the parameterized views `fault_periods` and
+    `fault_label_mismatch`, and label checks in `make verify-run` (start + end per fault,
+    `active_faults` = labels).
+  - KPI views `dl_delay_du` (28.554 6.3.1.3.1) and `high_load_ratio` (6.4.10) per cell, and
+    the gNB-level views `kpi_gnb_15m` / `kpi_gnb_1h` with `integrated_dl_delay` (6.3.1.2.1)
+    and `data_energy_efficiency` (6.7.1). Every configured KPI is now available.
+  - Grafana dashboard "Faults over KPIs": KPI panels per cell and gNB on the parameterized
+    views, fault periods as region annotations coloured by type, fault table with
+    `label_status`, Run → gNB → Cell variables and a "Run span" link.
+  - One-cell KPI views `kpi_cell_15m` / `kpi_cell_1h` (parameters `du_ldn`, `cu_ldn`): a 1-day
+    query for one cell reads 5,120 rows instead of 709,632.
+  - `make drop-run` waits for the run to finish (sim.run.v1 end record in `sim_runs`) and for
+    lag 0 on all three ClickHouse consumer groups (`TIMEOUT`, default 120 s), else refuses.
+- **Phase 2: streaming pipeline.**
+  - **Kafka:** 4.3.2 in KRaft mode, run by Strimzi 1.3.1. Topics: `ran.pm.v1` (6 partitions,
+    key `meas_obj_ldn`), `ran.topology.v1`, `sim.run.v1`, `ran.event.v1`, `ran.forecast.v1`
+    and `rapp.action.v1`.
+  - **Apicurio 3.3.6:** a schema registry that stores its data in Kafka. It holds the
+    pm-record, topology-record and run-event schemas.
+  - **Redis 8.12.2:** holds the latest record per DN in realtime mode.
+  - **Kafka producer:** idempotent, `acks=all`, zstd compression. Run lifecycle events,
+    including `speed_changed`, are published on `sim.run.v1`.
+  - **ClickHouse ingestion:** a Kafka engine table feeds `pm_1m`. Messages that can't be read
+    go to the error table `pm_kafka_errors`, classified as parse or server errors (counts in
+    `pm_kafka_error_counts`). `sim_runs` is filled from `sim.run.v1`.
+  - **Rollups and KPI views:** `pm_15m` and `pm_1h` roll up each counter by its aggregation
+    rule. `kpi_15m` and `kpi_1h` compute KPIs as ratios of sums. All four are generated from
+    the config. UE throughput is computed exactly as volume over time, using the vendor
+    counters `VS.ThpVol*` and `VS.ThpTime*`.
+  - **Control API** (FastAPI): start, stop, status, speed, seed and run_id; modes backfill,
+    accelerated and realtime.
+  - **Make targets:**
+    - simulator service: `sim-up`, `sim-ctl`;
+    - checks: `verify-run` (PASS/FAIL), `pipeline-check`;
+    - maintenance: `replay-errors`, `drop-run`, `register-schemas`, `gen-sql`,
+      `test-integration`.
+  - **CI:** an integration job runs the tests against a real ClickHouse.
+- **Phase 1: simulator MVP.**
+  - A statistical traffic and radio model for 150 NR cells (5 personas). It produces
+    TS 28.552 counters for NRCellDU and NRCellCU at 1-minute granularity.
+  - Per-cell variation drawn from the seed, so cells in the same group differ.
+  - A calibrated busy-hour PRB spread, with assumptions documented in
+    `sim/engine/ASSUMPTIONS.md`.
+  - Record validation against `schemas/pm-record.schema.json`.
+  - A ClickHouse writer and `sim_runs` with a config hash per run.
+  - A backfill Job and a Grafana PRB dashboard.
+- **Phase 0: project skeleton.**
+  - Python 3.11 with uv, ruff and pytest; GitHub Actions CI.
+  - A dev cluster on kind with ClickHouse (project-owned chart) and Grafana (grafana-community
+    chart).
+  - All versions pinned in `deploy/versions.env`; Secrets created in the cluster.
+  - Make targets `up-dev`, `migrate`, `verify-dev` and `down`.
+
+### Changes during development (before the first public release)
+
+These changes were made between internal development phases. They matter only for data,
+clusters or code from development snapshots; if you start with 0.1.0 you can skip this section.
 Data from runs made before 0.1.0 is not supported: regenerate it from the seed and config.
 
 - **Counter names follow TS 28.552 V18.6.0 (Phase 3).**
@@ -89,84 +188,3 @@ Data from runs made before 0.1.0 is not supported: regenerate it from the seed a
   - `rrc_conn_per_active_ue` moved from the engine model to each persona.
   - Every counter has an aggregation rule.
   - KPIs have structured factors.
-
-### Added
-
-- **`make e2e`:** from zero on a throwaway kind cluster (`kind-e2e`) to a verified 7-day run
-  (3,084,480 rows, `verify-run` including labels) and back (`make down`, cluster deleted); refuses
-  while the dev cluster runs unless `STOP_DEV=1`; prints step times, total time, peak RAM and disk.
-- **CI job `golden` and `--output parquet`:** a 1-day Parquet run, schema-validated, read back
-  and compared by canonical checksum with `tests/golden/scn1-1d.json` (`make golden-check`,
-  `make golden-update`).
-- **`make down` no longer hangs on Kafka topics:** they are deleted while the topic operator
-  still runs, and any left-over Strimzi finalizers are cleared before the CRDs are deleted.
-- **Phase 3: faults, scenario events and the remaining NR cell counters.**
-  - Fault injector (random and scheduled faults) and scenario events (stadium match, outage
-    spillover); fault effects on traffic and on the radio engine.
-  - NRCellDU: MCS, PRB and CQI distributions, UL TB counters, active UE max, RLC and air-interface
-    delays, cell availability, RACH preambles (including `RACH.PreambleDedCell`).
-  - NRCellCU: UE context and DRB setup, DRB releases and session time, RRC re-establishment,
-    intra- and inter-gNB handovers, PDCP SDU volume.
-  - KPI views `total_drb_accessibility`, `drb_retainability`, `ho_success_rate`,
-    `cell_availability`, `ul_residual_bler`.
-  - Vendor counters `VS.RACH.PreambleACellCnt/BCellCnt/DedCellCnt`: raw preamble counts per ROP
-    behind the integer per-second means `RACH.Preamble*Cell`.
-  - GNBCUUPFunction records (`DRB.PdcpSduDelayDl`, vendor `VS.PdcpSduNbrDl`) and PEE records
-    (`PEE.AvgPower/MinPower/MaxPower/Energy`) per gNB: 306 records per ROP in scenario 1
-    (was 300).
-  - Fault and scenario labels on `ran.event.v1` (start / end, truncated at the stop time) and
-    `active_faults` in every PM record.
-  - CI job `schema-compat`: schema changes vs the base under BACKWARD in a throwaway Apicurio,
-    with a negative test; `make schema-check` runs the same locally.
-  - ClickHouse `ran_events` (from `ran.event.v1`), the parameterized views `fault_periods` and
-    `fault_label_mismatch`, and label checks in `make verify-run` (start + end per fault,
-    `active_faults` = labels).
-  - KPI views `dl_delay_du` (28.554 6.3.1.3.1) and `high_load_ratio` (6.4.10) per cell, and
-    the gNB-level views `kpi_gnb_15m` / `kpi_gnb_1h` with `integrated_dl_delay` (6.3.1.2.1)
-    and `data_energy_efficiency` (6.7.1). Every configured KPI is now available.
-  - Grafana dashboard "Faults over KPIs": KPI panels per cell and gNB on the parameterized
-    views, fault periods as region annotations coloured by type, fault table with
-    `label_status`, Run → gNB → Cell variables and a "Run span" link.
-  - One-cell KPI views `kpi_cell_15m` / `kpi_cell_1h` (parameters `du_ldn`, `cu_ldn`): a 1-day
-    query for one cell reads 5,120 rows instead of 709,632.
-  - `make drop-run` waits for the run to finish (sim.run.v1 end record in `sim_runs`) and for
-    lag 0 on all three ClickHouse consumer groups (`TIMEOUT`, default 120 s), else refuses.
-- **Phase 2: streaming pipeline.**
-  - **Kafka:** 4.3.2 in KRaft mode, run by Strimzi 1.3.1. Topics: `ran.pm.v1` (6 partitions,
-    key `meas_obj_ldn`), `ran.topology.v1`, `sim.run.v1`, `ran.event.v1`, `ran.forecast.v1`
-    and `rapp.action.v1`.
-  - **Apicurio 3.3.6:** a schema registry that stores its data in Kafka. It holds the
-    pm-record, topology-record and run-event schemas.
-  - **Redis 8.12.2:** holds the latest record per DN in realtime mode.
-  - **Kafka producer:** idempotent, `acks=all`, zstd compression. Run lifecycle events,
-    including `speed_changed`, are published on `sim.run.v1`.
-  - **ClickHouse ingestion:** a Kafka engine table feeds `pm_1m`. Messages that can't be read
-    go to the error table `pm_kafka_errors`, classified as parse or server errors (counts in
-    `pm_kafka_error_counts`). `sim_runs` is filled from `sim.run.v1`.
-  - **Rollups and KPI views:** `pm_15m` and `pm_1h` roll up each counter by its aggregation
-    rule. `kpi_15m` and `kpi_1h` compute KPIs as ratios of sums. All four are generated from
-    the config. UE throughput is computed exactly as volume over time, using the vendor
-    counters `VS.ThpVol*` and `VS.ThpTime*`.
-  - **Control API** (FastAPI): start, stop, status, speed, seed and run_id; modes backfill,
-    accelerated and realtime.
-  - **Make targets:**
-    - simulator service: `sim-up`, `sim-ctl`;
-    - checks: `verify-run` (PASS/FAIL), `pipeline-check`;
-    - maintenance: `replay-errors`, `drop-run`, `register-schemas`, `gen-sql`,
-      `test-integration`.
-  - **CI:** an integration job runs the tests against a real ClickHouse.
-- **Phase 1: simulator MVP.**
-  - A statistical traffic and radio model for 150 NR cells (5 personas). It produces
-    TS 28.552 counters for NRCellDU and NRCellCU at 1-minute granularity.
-  - Per-cell variation drawn from the seed, so cells in the same group differ.
-  - A calibrated busy-hour PRB spread, with assumptions documented in
-    `sim/engine/ASSUMPTIONS.md`.
-  - Record validation against `schemas/pm-record.schema.json`.
-  - A ClickHouse writer and `sim_runs` with a config hash per run.
-  - A backfill Job and a Grafana PRB dashboard.
-- **Phase 0: project skeleton.**
-  - Python 3.11 with uv, ruff and pytest; GitHub Actions CI.
-  - A dev cluster on kind with ClickHouse (project-owned chart) and Grafana (grafana-community
-    chart).
-  - All versions pinned in `deploy/versions.env`; Secrets created in the cluster.
-  - Make targets `up-dev`, `migrate`, `verify-dev` and `down`.
