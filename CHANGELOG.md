@@ -20,6 +20,11 @@ verifies a 7-day run; the same seed, config and `uv.lock` give bit-identical out
 - **Open-source release files:** Apache-2.0 `LICENSE` and `NOTICE`, `SECURITY.md`,
   `CONTRIBUTING.md`, `CITATION.cff`; a public README (architecture, quick start, 3GPP scope and
   known deviations, roadmap). The history was imported from the private development repo.
+- **`make cluster-dev` and `make wait-ingested`:** create the kind dev cluster from
+  `deploy/kind/dev.yaml` with the pinned node image (no-op if it exists), and wait until a run
+  has finished and is fully ingested. The README quick start uses both.
+- **CI workflow `links`:** lychee (pinned in `deploy/versions.env`) checks every Markdown link,
+  file and anchor offline on each PR and push, and external URLs weekly.
 - **Stuck Kafka consumer detection:** `make kafka-consumers` shows lag and assigned partitions
   per ClickHouse consumer group; `wait-ingested`, `verify-run` and `pipeline-check` name a stuck
   or unassigned group, and `make kafka-reattach` repairs it (docs/operations.md, Troubleshooting).
