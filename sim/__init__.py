@@ -37,8 +37,8 @@ def require_reproducible_numpy() -> None:
     if active:
         raise RuntimeError(
             f"numpy uses AVX-512 code paths here ({' '.join(active)}), so output would differ "
-            "from other machines for the same seed. numpy was imported before the sim package: "
-            "import sim first, or set NPY_DISABLE_CPU_FEATURES='"
-            + " ".join(NUMPY_DISABLED_SIMD)
-            + "' in the environment."
+            "from other machines for the same seed, because numpy was imported before the sim "
+            "package. Fix: set NPY_DISABLE_CPU_FEATURES before starting Python, e.g. "
+            f"NPY_DISABLE_CPU_FEATURES='{' '.join(NUMPY_DISABLED_SIMD)}' python ..., "
+            "or import sim before numpy (or anything that imports numpy)."
         )
