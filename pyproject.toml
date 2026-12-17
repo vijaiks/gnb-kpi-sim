@@ -7,6 +7,9 @@ name = "gnb-kpi-sim"
 version = "0.1.0"
 description = "Synthetic 5G NR gNB PM data (3GPP TS 28.552 counters) for rApps and forecasting"
 readme = "README.md"
+license = "Apache-2.0"
+license-files = ["LICENSE", "NOTICE"]
+authors = [{ name = "Vijai Kumar" }]
 requires-python = ">=3.11"
 dependencies = [
     "fastapi",

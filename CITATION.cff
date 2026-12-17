@@ -1,0 +1,27 @@
+cff-version: 1.2.0
+message: "If you use this software or its data, please cite it as below."
+type: software
+title: "gnb-kpi-sim: synthetic 5G NR gNB performance data (3GPP TS 28.552 / TS 28.554)"
+abstract: >-
+  A simulator platform that generates reproducible synthetic 5G NR gNB performance
+  measurement data (3GPP TS 28.552 counters) from a 24-hour traffic model, with labelled
+  faults, streamed through Kafka into ClickHouse where TS 28.554 KPIs are computed. Intended
+  for developing and testing rApps and forecasting models.
+authors:
+  - given-names: Vijai
+    family-names: Kumar
+    alias: vijaiks
+version: 0.1.0
+license: Apache-2.0
+repository-code: "https://github.com/vijaiks/gnb-kpi-sim"
+url: "https://github.com/vijaiks/gnb-kpi-sim"
+keywords:
+  - 5G
+  - RAN
+  - 3GPP
+  - O-RAN
+  - rApp
+  - synthetic data
+  - performance management
+  - KPI
+  - simulator

@@ -1,0 +1,10 @@
+gnb-kpi-sim
+Copyright 2026 Vijai Kumar
+
+This product is licensed under the Apache License, Version 2.0 (see LICENSE).
+
+It generates synthetic data only. Measurement and KPI names and formulas follow 3GPP
+TS 28.552 and TS 28.554; no text of those specifications is included. This project is not
+affiliated with or endorsed by 3GPP, ETSI or the O-RAN Alliance. 3GPP is a trademark of ETSI
+registered for the benefit of its Organizational Partners; O-RAN is a trademark of the
+O-RAN Alliance.
