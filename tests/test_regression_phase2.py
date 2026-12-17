@@ -1,10 +1,11 @@
 """Regression: with faults and scenario events disabled, the Phase 2 counters are unchanged.
 
 The golden values in tests/data/phase2_checksums.json pin the Phase 2 counters of the first days
-with faults and events off. They were first produced on main at the Phase 2 merge (6f2216c), with
-renamed counters mapped to their Phase 3 names (TB.ErrTotalNbrDl -> TB.ErrTotNbrDl,
-RRU.PrbTotDl/Ul -> RRU.PrbDl/Ul), and regenerated once for v0.1.0 when active UEs became integer
-per-second samples (ASSUMPTIONS.md L7), which changes every counter that depends on them.
+with faults and events off. They were first produced at the Phase 2 merge (PR #3 in the
+development repo), with renamed counters mapped to their Phase 3 names
+(TB.ErrTotalNbrDl -> TB.ErrTotNbrDl, RRU.PrbTotDl/Ul -> RRU.PrbDl/Ul), and regenerated once
+for v0.1.0 when active UEs became integer per-second samples (ASSUMPTIONS.md L7), which
+changes every counter that depends on them.
 New Phase 3 counters and the gNB records (GNBCUUPFunction, PEE) are excluded from the hash;
 the new counters draw from their own RNG streams.
 """

@@ -14,7 +14,7 @@ import os
 import platform
 import sys
 
-__version__ = "0.0.1"
+__version__ = "0.1.0"
 
 NUMPY_DISABLED_SIMD = ("X86_V4", "AVX512_ICL", "AVX512_SPR")
 _X86 = platform.machine().lower() in {"x86_64", "amd64"}

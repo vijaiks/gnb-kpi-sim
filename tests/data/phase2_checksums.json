@@ -1,6 +1,6 @@
 {
   "source": "integer active UEs (ASSUMPTIONS L7) and night floor (T3a), v0.1.0; config/scenario-1.v2.json seed 42, run_id 'p2', faults and events off",
-  "previous_source": "main @ 6f2216c (Phase 2), config/scenario-1.v2.json seed 42, run_id 'p2'",
+  "previous_source": "the Phase 2 merge (PR #3 in the development repo), config/scenario-1.v2.json seed 42, run_id 'p2'",
   "renames": {
     "TB.ErrTotalNbrDl": "TB.ErrTotNbrDl",
     "RRU.PrbTotDl": "RRU.PrbDl",
