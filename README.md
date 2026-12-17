@@ -119,9 +119,10 @@ numpy below 2.5 (`numpy>=2.4.6,<2.5`), and `uv.lock` resolves one version for ev
 `run_started` event on `sim.run.v1` records the versions used (`runtime.python`,
 `runtime.numpy`).
 
-The same seed, config and `uv.lock` give identical output on x86_64 and ARM64: the golden
+The same seed, config and `uv.lock` give bit-identical output on all CPUs tested in CI (x86_64
+with/without AVX-512, ARM64); run `python -m sim.tools.fp_probe` to check yours. The golden
 checksum (`tests/golden/scn1-1d.json`) was generated on ARM64 and the CI job `golden` reproduces
-it on x86_64 runners, with and without AVX-512. numpy chooses SIMD versions of `exp` and `log`
+it on x86_64 runners. numpy chooses SIMD versions of `exp` and `log`
 per CPU, and its AVX-512 versions are not bit-identical to the others, so the `sim` package turns
 them off when it is imported (`NPY_DISABLE_CPU_FEATURES`, x86_64 only) and refuses to generate
 data if numpy was imported first. `python -m sim.tools.fp_probe` shows a machine's CPU, numpy's
