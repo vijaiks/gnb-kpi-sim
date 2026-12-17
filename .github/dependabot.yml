@@ -14,7 +14,7 @@ updates:
     ignore:
       # numpy stays below 2.5: a numpy minor version can change how a distribution is sampled,
       # so the same seed would give other output. Moving is a deliberate change that
-      # regenerates the goldens in the same PR (README, "Reproducibility").
+      # regenerates the goldens in the same PR (docs/reproducibility.md).
       - dependency-name: "numpy"
         versions: [">=2.5"]
   - package-ecosystem: "github-actions"

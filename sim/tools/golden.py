@@ -15,7 +15,7 @@ phase), without ``published_at`` (wall clock of publishing, not simulated data);
 JSON with sorted keys, no spaces, begin_time as ISO 8601 UTC, and every
 float written as format(x, ".17g") (a string, so the JSON float formatting never matters);
 one line per row, SHA-256 over all lines. The output for a seed depends on the numpy version
-(README, Reproducibility): moving to another numpy minor version means running ``update`` in
+(docs/reproducibility.md): moving to another numpy minor version means running ``update`` in
 the same PR.
 """
 

@@ -1,6 +1,6 @@
 """gNB KPI simulator package.
 
-Reproducibility across CPUs (README "Reproducibility", ASSUMPTIONS T5a): numpy chooses SIMD
+Reproducibility across CPUs (docs/reproducibility.md, ASSUMPTIONS T5a): numpy chooses SIMD
 implementations of exp, log, log1p and log10 per CPU when it is imported. Its AVX-512 versions
 (dispatch targets X86_V4, AVX512_ICL, AVX512_SPR) are not bit-identical to the ones used on AVX2
 x86_64 and on ARM64, so the same seed gave other output on AVX-512 machines. Importing this
