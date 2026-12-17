@@ -22,7 +22,7 @@ verifies a 7-day run; the same seed, config and `uv.lock` give bit-identical out
   known deviations, roadmap). The history was imported from the private development repo.
 - **Stuck Kafka consumer detection:** `make kafka-consumers` shows lag and assigned partitions
   per ClickHouse consumer group; `wait-ingested`, `verify-run` and `pipeline-check` name a stuck
-  or unassigned group, and `make kafka-reattach` repairs it (README, Troubleshooting).
+  or unassigned group, and `make kafka-reattach` repairs it (docs/operations.md, Troubleshooting).
 - **`make e2e`:** from zero on a throwaway kind cluster (`kind-e2e`) to a verified 7-day run
   (3,084,480 rows, `verify-run` including labels) and back (`make down`, cluster deleted); refuses
   while the dev cluster runs unless `STOP_DEV=1`; prints step times, total time, peak RAM and disk.

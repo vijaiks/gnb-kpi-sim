@@ -9,7 +9,7 @@
 #
 # One command, exit 1 on any failure, per-step and total times at the end. While it runs it
 # samples RAM (kind node containers, and the VM's used memory) every 10 s and disk (/var of each
-# node: images, PVs, logs) every 60 s, and prints the peaks (README: resources for make e2e).
+# node: images, PVs, logs) every 60 s, and prints the peaks (docs/e2e.md: measured resources).
 #
 # The dev cluster is never touched silently: if it is running, e2e refuses unless STOP_DEV=1,
 # which stops dev's node containers for the run and starts them again at the end (data kept).

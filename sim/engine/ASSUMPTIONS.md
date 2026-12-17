@@ -23,7 +23,7 @@ not schedule individual slots or UEs.
 
 Every random draw comes from a numpy `Generator` seeded per object and purpose
 (`sim/rng.py`). The output for a seed therefore also depends on the numpy version:
-reproducibility means the same seed, config and `uv.lock` (README, Reproducibility). numpy is
+reproducibility means the same seed, config and `uv.lock` (docs/reproducibility.md). numpy is
 kept below 2.5, and moving to 2.5 means regenerating the goldens in the same PR.
 
 ## Which check protects what

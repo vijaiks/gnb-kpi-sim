@@ -32,7 +32,20 @@ The same seed, config and `uv.lock` must give bit-identical output. Two goldens 
   regenerate both goldens in the same PR (`make golden-update`), say so in the PR description,
   and add a CHANGELOG note that runs made before the change are not reproducible after it.
 
-numpy is capped below 2.5 on purpose (README, "Reproducibility").
+numpy is capped below 2.5 on purpose ([docs/reproducibility.md](docs/reproducibility.md)).
+
+## What protects what
+
+Three checks protect three different things. **Apicurio** (BACKWARD rule, CI job
+`schema-compat`, `make schema-check`) protects the *record structure*: required fields, types and
+allowed keys of the JSON schemas in `schemas/`, so consumers can still read old records. It does
+not see counter names or values: `measurements` is an open map, so a renamed counter or a changed
+formula passes it. Those are protected by the **Phase 2 regression goldens**
+(`tests/test_regression_phase2.py`: the Phase 2 counters of six days hash to the committed values
+with faults and events off) and by **`gen_sql --check`** (the committed rollup and KPI SQL equals
+what the config generates, so every produced counter has its rollup rule and every KPI its
+formula). The **engine invariants** (`engine.consistency_checks`, every value of every record)
+protect the physics: ranges, success <= attempts, distributions, energy identities.
 
 ## Project rules
 
