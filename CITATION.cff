@@ -11,6 +11,7 @@ authors:
   - given-names: Vijai
     family-names: Kumar
     alias: vijaiks
+    website: "https://radiotocloud.com"
 version: 0.1.0
 license: Apache-2.0
 repository-code: "https://github.com/vijaiks/gnb-kpi-sim"
