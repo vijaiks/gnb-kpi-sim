@@ -208,5 +208,4 @@ Apache License 2.0; see [LICENSE](LICENSE) and [NOTICE](NOTICE). Security issues
 
 ## Author
 
-Vijai Kumar ([@vijaiks](https://github.com/vijaiks)). Blog:
-[vijaik.hashnode.dev](https://vijaik.hashnode.dev).
+Vijai Kumar ([@vijaiks](https://github.com/vijaiks)).
