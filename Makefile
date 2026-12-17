@@ -68,7 +68,7 @@ SIM_ARGS := $(SIM_RELEASE) deploy/helm/sim \
 .PHONY: help install lock lint format test versions check-context template up-dev migrate verify-dev \
 	grafana-port-forward down docker-build kind-load ch-port-forward backfill-local pm-check \
 	backfill-dev dashboards gen-sql register-schemas schema-check sim-up sim-ctl pipeline-check drop-run replay-errors verify-run kafka-consumers kafka-reattach \
-	test-integration e2e golden-check golden-update
+	test-integration e2e golden-check golden-update cluster-dev wait-ingested
 
 help: ## List targets
 	@grep -hE '^[a-z0-9-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-22s %s\n", $$1, $$2}'
@@ -105,6 +105,16 @@ template: ## Render all releases locally (no cluster changes)
 	$(HELM) template $(APICURIO_ARGS)
 	$(HELM) template $(REDIS_ARGS)
 	$(HELM) template $(SIM_ARGS)
+
+cluster-dev: ## Create the kind cluster KIND_CLUSTER (default dev, context kind-dev) from deploy/kind/dev.yaml; no-op if it exists
+	@if kind get clusters 2>/dev/null | grep -qx '$(KIND_CLUSTER)'; then \
+		echo "keep   kind cluster $(KIND_CLUSTER) (exists)"; \
+	else \
+		kind create cluster --name '$(KIND_CLUSTER)' --image '$(KIND_NODE_IMAGE)' \
+			--config deploy/kind/dev.yaml --wait 5m; \
+	fi
+	@kubectl config use-context 'kind-$(KIND_CLUSTER)' >/dev/null
+	@echo "context kind-$(KIND_CLUSTER)"
 
 up-dev: check-context ## Install Strimzi+Kafka, Apicurio, Redis, ClickHouse (ns data) and Grafana (ns obs); idempotent
 	deploy/scripts/ensure-secrets.sh $(EXPECTED_CONTEXT) $(CH_NS) $(OBS_NS) $(SIM_NS)
@@ -210,6 +220,9 @@ kafka-reattach: check-context ## Repair consumers that lost their partitions (af
 
 replay-errors: check-context ## Re-ingest ran.pm.v1 server-class errors (memory/timeout) from pm_kafka_errors into pm_1m
 	deploy/scripts/replay-errors.sh $(EXPECTED_CONTEXT) $(CH_NS)
+
+wait-ingested: check-context ## Wait until RUN_ID has finished and is fully ingested (lag 0 on every ClickHouse group); TIMEOUT s, default 900
+	deploy/scripts/wait-ingested.sh $(EXPECTED_CONTEXT) $(CH_NS) $(RUN_ID) $(or $(TIMEOUT),900)
 
 drop-run: check-context ## Delete RUN_ID (pm_1m, sim_runs, ran_events); waits for run end + lag 0 (TIMEOUT s, default 120), else refuses
 	deploy/scripts/drop-run.sh $(EXPECTED_CONTEXT) $(CH_NS) $(RUN_ID) $(TIMEOUT)

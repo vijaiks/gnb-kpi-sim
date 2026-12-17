@@ -25,7 +25,7 @@ realistic, labelled, standards-named PM data and the pipeline around it.
   bottlenecks, with start and end labels on their own Kafka topic and the active faults on
   every record, ready for training and scoring detectors.
 - **Streaming pipeline:** Kafka (Strimzi, KRaft) with an Apicurio schema registry into
-  ClickHouse: 1-minute data, 15-minute and 1-hour rollups, 16 KPIs per cell and per gNB.
+  ClickHouse: 1-minute data, 15-minute and 1-hour rollups, 16 KPIs at cell and gNB level.
 - **Reproducible:** same seed, config and `uv.lock` give bit-identical output on x86_64 (with
   or without AVX-512) and ARM64, checked in CI against a golden checksum.
 - **Verified end to end:** `make verify-run` proves a run arrived complete and consistent;
@@ -72,21 +72,20 @@ NULL while it is out of service). More in [docs/dashboards.md](docs/dashboards.m
 - **Tools:** Docker, [kind](https://kind.sigs.k8s.io/), kubectl, helm and
   [uv](https://docs.astral.sh/uv/) (uv installs Python 3.11 itself). Pinned versions of
   everything deployed are in [`deploy/versions.env`](deploy/versions.env).
-- **Tested on:** kind v0.33.0 with Docker Desktop on Windows (WSL2), 12 CPUs, x86_64 and ARM64.
-  Native Linux and macOS are untested; reports are welcome.
+- **Tested on:** `make e2e` on Windows (WSL2), ARM64 (kind v0.33.0, Docker Desktop, 12 CPUs);
+  simulator output also verified bit-identical on x86_64 CI runners. Native Linux, macOS and
+  x86_64 clusters are untested; reports welcome.
 
 ## Quick start
 
 ```bash
 git clone https://github.com/vijaiks/gnb-kpi-sim.git && cd gnb-kpi-sim
-kind create cluster --name dev --config deploy/kind/e2e.yaml \
-    --image "$(sed -n 's/^KIND_NODE_IMAGE=//p' deploy/versions.env)"     # kubectl context kind-dev
-make install up-dev migrate register-schemas sim-up                     # about 15 min the first time
-make sim-ctl ARGS="start --run-id demo-7d --mode accelerated --speed max --days 7" \
-  && make sim-ctl ARGS="wait --timeout 1800" \
-  && deploy/scripts/wait-ingested.sh kind-dev data demo-7d 900 \
-  && make verify-run RUN_ID=demo-7d                                     # PASS on every check
-make grafana-port-forward   # open http://localhost:3000, dashboard "Faults over KPIs", run demo-7d
+make cluster-dev                                     # kind cluster "dev", context kind-dev
+make install up-dev migrate register-schemas sim-up  # about 15 min the first time
+make sim-ctl ARGS="start --run-id demo-7d --mode accelerated --speed max --days 7"
+make wait-ingested RUN_ID=demo-7d                    # run finished and fully in ClickHouse
+make verify-run RUN_ID=demo-7d                       # PASS on every check
+make grafana-port-forward    # http://localhost:3000, dashboard "Faults over KPIs", run demo-7d
 ```
 
 `make grafana-port-forward` prints how to read the admin password from the cluster.
@@ -143,8 +142,8 @@ pinned below 2.5 because a numpy minor version can change sampling. Details:
   throughput formula, so rollups can compute throughput exactly).
 - **KPIs:** TS 28.554 (V20.3.0 for the formulas cited in `sim/engine/ASSUMPTIONS.md`),
   computed in ClickHouse views; `kpi_catalog` lists each KPI with its clause and formula.
-  Six operator KPIs (BLER, RRC setup success rate, PRB utilisation) are built from TS 28.552
-  counters and marked as such.
+  Six operator KPIs are built from TS 28.552 counters and marked as such: DL and UL residual
+  BLER, DL initial BLER, RRC setup success rate, and mean DL and UL PRB utilisation.
 - **Records:** one JSON record per managed object and ROP, with a 3GPP-style DN
   (`ManagedElement=…,GNBDUFunction=…,NRCellDU=…`), validated against
   `schemas/pm-record.schema.json`. This is not the TS 32.432 XML file format.
@@ -181,15 +180,16 @@ Known deviations (details and reasons in
 | Version | Content |
 |---|---|
 | 0.1.0 (this release) | Simulator, faults and labels, Kafka → ClickHouse pipeline, KPIs, dashboards, `make e2e` |
-| 0.2.0 | rApp interface: a DME-like data API, an energy-saving rApp that puts cells to sleep through the simulator, an anomaly rApp scored against the fault labels |
-| later | Forecasting (dataset builder, models tracked in MLflow, a forecast topic); observability and hardening (Prometheus, Loki, Tempo, alerts, an umbrella chart) |
+| 0.2.0 | A DME-like data API; a sleeping-cell detection rApp scored against the fault labels; an energy-saving rApp with a simulator action handler (cells put to sleep and woken) |
+| later | Anomaly rApp; forecasting (models tracked in MLflow, a forecast topic); O-RAN SC Non-RT RIC integration (R1); observability and hardening (Prometheus, Loki, Tempo, alerts, an umbrella chart) |
 
 ## Development
 
-See [CONTRIBUTING.md](CONTRIBUTING.md) for setup, checks and project rules. The project was
-built phase by phase with an AI coding assistant (Claude Code): [CLAUDE.md](CLAUDE.md) holds the
-rules it follows and [docs/phase-prompts.md](docs/phase-prompts.md) the prompt for each phase;
-[docs/backlog.md](docs/backlog.md) lists known follow-ups.
+Architecture, design and reviews by the author; implementation phase by phase with Claude Code.
+[CLAUDE.md](CLAUDE.md) holds the project rules the assistant follows and
+[docs/phase-prompts.md](docs/phase-prompts.md) the prompt for each phase;
+[docs/backlog.md](docs/backlog.md) lists known follow-ups. See [CONTRIBUTING.md](CONTRIBUTING.md)
+for setup, checks and project rules.
 
 History imported from the private development repo; PR numbers refer to it.
 

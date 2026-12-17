@@ -1,0 +1,8 @@
+# Link check (CI workflow links.yml; image pinned in deploy/versions.env as LYCHEE_IMAGE).
+# PRs and pushes run offline: local files and #anchors only, so the result does not depend on
+# other websites. The weekly run also checks external URLs.
+include_fragments = "anchor-only"
+no_progress = true
+max_concurrency = 4
+exclude_loopback = true
+exclude_path = ['(^|/)\.venv/', '(^|/)out/', '(^|/)golden-out/']
