@@ -1,23 +1,69 @@
 # gnb-kpi-sim
 
-5G NR gNB KPI simulator platform: 24-hour traffic model -> 3GPP TS 28.552 counters -> Kafka -> ClickHouse (TS 28.554 KPIs) -> rApps and forecasting models, on a local k3s cluster.
+Synthetic 5G NR RAN performance data for developing and testing rApps and forecasting models.
+A statistical simulator turns a 24-hour, persona-based traffic model into 3GPP TS 28.552
+performance measurement (PM) counters for 150 NR cells, injects labelled faults, and streams the
+records through Kafka into ClickHouse, where TS 28.554 KPIs are computed as SQL views. The whole
+platform runs on a local Kubernetes cluster (kind or k3s), and every run is bit-for-bit
+reproducible from its seed and config.
 
-- Project rules for Claude Code: `CLAUDE.md`
-- Phase-by-phase prompts: `docs/phase-prompts.md`
-- Scenario 1 (3 gNBs x 50 cells): `config/scenario-1.v2.json`
-- PM record contract: `schemas/pm-record.schema.json`
+> **Disclaimers.** All data produced by this project is **synthetic**: it comes from a
+> statistical model, not from a real network or real subscribers, and is not a benchmark of
+> any vendor's equipment. This project is **not affiliated with or endorsed by 3GPP, ETSI or
+> the O-RAN Alliance**; their names are used only to say which specifications the data follows.
 
-Status: Phase 3 (faults and the full counter set).
+## What you get
 
-- **Simulator:** 150 cells, 306 PM records per minute: NRCellDU and NRCellCU per cell,
-  GNBCUUPFunction and PEE per gNB, with every TS 28.552 counter of `pm.phase_v1_ran`.
-- **Faults and events:** random and scheduled faults, a stadium match and outage spillover.
-  Labels go on `ran.event.v1`, and every record lists its active faults.
-- **Pipeline:** Kafka → ClickHouse (`pm_1m`, rollups, TS 28.554 KPI views, `ran_events`).
-- **Dashboards:** Grafana dashboards, including "Faults over KPIs".
-- **Docs:** modelling assumptions are in
-  [`sim/engine/ASSUMPTIONS.md`](sim/engine/ASSUMPTIONS.md); changes are in
-  [`CHANGELOG.md`](CHANGELOG.md).
+- **Simulator:** 3 gNBs × 50 cells (n78 TDD 100 MHz and n28 FDD 20 MHz carriers), five traffic
+  personas (business, residential, transport hub, stadium, rural), 1-minute ROPs.
+  306 PM records per minute: NRCellDU and NRCellCU per cell, GNBCUUPFunction and PEE per gNB,
+  with 52 TS 28.552 counters (plus `VS.` vendor counters).
+- **Faults and events:** random and scheduled faults (cell outage, sleeping cell, interference,
+  gradual degradation, transport bottleneck), a stadium match and outage spillover. Fault
+  labels go to their own Kafka topic (`ran.event.v1`), and every PM record lists the faults
+  active on it, so the data can be used to train and score anomaly detectors.
+- **Pipeline:** Kafka (Strimzi, KRaft) with an Apicurio schema registry → ClickHouse
+  (`pm_1m`, 15-minute and 1-hour rollups, 16 KPIs per cell and per gNB: 10 from TS 28.554
+  and 6 operator KPIs such as BLER and PRB utilisation).
+- **Dashboards:** Grafana, including "Faults over KPIs" (KPIs with fault periods shaded).
+- **Checks:** `make verify-run` proves a run arrived complete (row counts, no duplicates,
+  labels consistent with records); `make e2e` does it from an empty machine.
+
+## Architecture
+
+```mermaid
+flowchart LR
+    cfg["config/scenario-1.v2.json<br/>topology, personas, faults"] --> sim
+    subgraph k8s["Kubernetes (kind / k3s)"]
+        sim["Simulator<br/>traffic model → TS 28.552 counters<br/>control API"]
+        reg["Apicurio<br/>schema registry"]
+        kafka[("Kafka<br/>ran.pm.v1 · ran.event.v1<br/>ran.topology.v1 · sim.run.v1")]
+        ch[("ClickHouse<br/>pm_1m → pm_15m / pm_1h<br/>TS 28.554 KPI views")]
+        redis[("Redis<br/>latest record per cell")]
+        graf["Grafana"]
+        sim -- "PM records, fault labels" --> kafka
+        sim -. "schema ids" .- reg
+        sim -- "realtime mode" --> redis
+        kafka --> ch
+        ch --> graf
+    end
+    ch --> consumers["rApps, ML models<br/>(roadmap)"]
+    kafka --> consumers
+```
+
+The simulator only produces data. Consumers read it from Kafka topics or ClickHouse and never
+call into the simulator, except through its control API (start, stop, speed, seed).
+
+## Screenshots
+
+"Faults over KPIs" dashboard. Outage on cell gnb1003-c023 (red; the cell's KPIs are NULL while
+it is out of service):
+
+![Faults over KPIs: cell outage](docs/images/faults-over-kpis-outage.png)
+
+Transport bottleneck on gNB 1001 (blue; the CU-UP PDCP delay hits its 20 ms limit):
+
+![Faults over KPIs: transport bottleneck](docs/images/faults-over-kpis-transport.png)
 
 ## Requirements
 
@@ -29,7 +75,98 @@ Status: Phase 3 (faults and the full counter set).
   nothing from the throwaway cluster, so they take about as long.
 - Docker, kind, kubectl, helm, uv; tested with kind v0.33.0 on Docker Desktop (WSL2), 12 CPUs.
 
-## Quickstart
+## Quick start
+
+You need Docker, [kind](https://kind.sigs.k8s.io/), kubectl, helm and
+[uv](https://docs.astral.sh/uv/) (uv installs Python 3.11 itself if needed).
+
+**No cluster: generate a day of data to Parquet (about 4 minutes)**
+
+```bash
+make install       # uv sync --locked
+uv run python -m sim.run --config config/scenario-1.v2.json --days 1 --run-id demo \
+    --output parquet --out out/
+```
+
+**Whole platform, from zero to a verified 7-day run (20–25 minutes)**
+
+```bash
+make e2e           # throwaway kind cluster kind-e2e: deploy, 7-day run, verify-run, then delete
+```
+
+**A dev cluster to keep and explore**
+
+```bash
+kind create cluster --name dev --config deploy/kind/e2e.yaml \
+    --image "$(sed -n 's/^KIND_NODE_IMAGE=//p' deploy/versions.env)"   # context kind-dev
+make up-dev        # Kafka, Apicurio, Redis, ClickHouse (ns data); Grafana (ns obs)
+make migrate register-schemas sim-up
+make sim-ctl ARGS="start --run-id demo --mode backfill --speed max --days 7"
+make verify-run RUN_ID=demo
+make grafana-port-forward   # http://localhost:3000, dashboard "Faults over KPIs"
+make down          # remove everything up-dev created (then: kind delete cluster --name dev)
+```
+
+The [command reference](#command-reference) below lists every target.
+
+## Reproducibility
+
+A run is reproducible from **the same seed, the same config and the same `uv.lock`**. The
+random draws come from numpy, and numpy releases can change how a distribution is sampled, so
+the same seed gives other values on another numpy version. `pyproject.toml` therefore keeps
+numpy below 2.5 (`numpy>=2.4.6,<2.5`), and `uv.lock` resolves one version for every Python. The
+`run_started` event on `sim.run.v1` records the versions used (`runtime.python`,
+`runtime.numpy`).
+
+The same seed, config and `uv.lock` give bit-identical output on all CPUs tested in CI (x86_64
+with/without AVX-512, ARM64); run `python -m sim.tools.fp_probe` to check yours. The golden
+checksum (`tests/golden/scn1-1d.json`) was generated on ARM64 and the CI job `golden` reproduces
+it on x86_64 runners. numpy chooses SIMD versions of `exp` and `log`
+per CPU, and its AVX-512 versions are not bit-identical to the others, so the `sim` package turns
+them off when it is imported (`NPY_DISABLE_CPU_FEATURES`, x86_64 only) and refuses to generate
+data if numpy was imported first. `python -m sim.tools.fp_probe` shows a machine's CPU, numpy's
+SIMD features and whether its `exp`/`log1p`/`log10`/`sqrt` match the reference bit for bit.
+
+Moving to numpy 2.5 is a deliberate change: in the same PR, regenerate the goldens
+(`tests/data/phase2_checksums.json`, `make golden-update`) and add a CHANGELOG note that runs
+made before it are not reproducible on the new version.
+
+## 3GPP scope and known deviations
+
+- **Measurements:** 3GPP TS 28.552 V18.6.0 names, exactly as listed in
+  `config/scenario-1.v2.json` (`pm.phase_v1_ran`). Values the spec does not define go in
+  `vendor_ext` with a `VS.` prefix (for example `VS.ThpVolDl`, the volume term of the
+  throughput formula, so rollups can compute throughput exactly).
+- **KPIs:** TS 28.554 (V20.3.0 for the formulas cited in `sim/engine/ASSUMPTIONS.md`),
+  computed in ClickHouse views; `kpi_catalog` lists each KPI with its clause and formula.
+  Six operator KPIs (BLER, RRC setup success rate, PRB utilisation) are built from TS 28.552
+  counters and marked as such.
+- **Records:** one JSON record per managed object and ROP, with a 3GPP-style DN
+  (`ManagedElement=…,GNBDUFunction=…,NRCellDU=…`), validated against
+  `schemas/pm-record.schema.json`. This is not the TS 32.432 XML file format.
+
+Known deviations (details and reasons in
+[`sim/engine/ASSUMPTIONS.md`](sim/engine/ASSUMPTIONS.md), "Not modelled"):
+
+- The engine is statistical (per-minute averages); there is no slot-level scheduler.
+- Only the totals of sub-counters (per QoS, S-NSSAI, cause, MCS index `.X`) are reported,
+  under the base name.
+- Some counters are not produced: `DRB.PdcpF1Delay` (taken as 0 in the integrated DL delay
+  KPI), `DRB.RlcSduLatencyDl`, and the F1-U / Xn-U / X2-U volumes of the split-gNB energy
+  efficiency form. PDCP packet drops are not modelled.
+- Active UEs come from the traffic model only (they do not grow when a fault slows a cell), and
+  UL load does not change radio-unit power.
+- 5G Core counters are not implemented.
+
+## Roadmap
+
+| Version | Content |
+|---|---|
+| 0.1.0 (this release) | Simulator, faults and labels, Kafka → ClickHouse pipeline, KPIs, dashboards, `make e2e` |
+| 0.2.0 | rApp interface: a DME-like data API, an energy-saving rApp that puts cells to sleep through the simulator, an anomaly rApp scored against the fault labels |
+| later | Forecasting (dataset builder, models tracked in MLflow, a forecast topic); observability and hardening (Prometheus, Loki, Tempo, alerts, an umbrella chart) |
+
+## Command reference
 
 ```bash
 # Requires uv (https://docs.astral.sh/uv/); it installs Python 3.11 itself if needed
@@ -109,28 +246,6 @@ in `active_faults`.
 
 The model of each fault and event (what changes, in which order, and which records are labelled)
 is in ASSUMPTIONS F1–F7 and E1–E4.
-
-### Reproducibility
-
-A run is reproducible from **the same seed, the same config and the same `uv.lock`**. The
-random draws come from numpy, and numpy releases can change how a distribution is sampled, so
-the same seed gives other values on another numpy version. `pyproject.toml` therefore keeps
-numpy below 2.5 (`numpy>=2.4.6,<2.5`), and `uv.lock` resolves one version for every Python. The
-`run_started` event on `sim.run.v1` records the versions used (`runtime.python`,
-`runtime.numpy`).
-
-The same seed, config and `uv.lock` give bit-identical output on all CPUs tested in CI (x86_64
-with/without AVX-512, ARM64); run `python -m sim.tools.fp_probe` to check yours. The golden
-checksum (`tests/golden/scn1-1d.json`) was generated on ARM64 and the CI job `golden` reproduces
-it on x86_64 runners. numpy chooses SIMD versions of `exp` and `log`
-per CPU, and its AVX-512 versions are not bit-identical to the others, so the `sim` package turns
-them off when it is imported (`NPY_DISABLE_CPU_FEATURES`, x86_64 only) and refuses to generate
-data if numpy was imported first. `python -m sim.tools.fp_probe` shows a machine's CPU, numpy's
-SIMD features and whether its `exp`/`log1p`/`log10`/`sqrt` match the reference bit for bit.
-
-Moving to numpy 2.5 is a deliberate change: in the same PR, regenerate the goldens
-(`tests/data/phase2_checksums.json`, `make golden-update`) and add a CHANGELOG note that runs
-made before it are not reproducible on the new version.
 
 ### End-to-end check (`make e2e`)
 
@@ -266,10 +381,25 @@ SELECT problem, count() FROM default.fault_label_mismatch(run_id = 'r') GROUP BY
   the range to the selected run (start to last ROP). Cell panels read `kpi_cell_*`. The JSON is
   generated by `dashboards/gen_faults_over_kpis.py` (a test fails if it is stale).
 
-Outage on cell gnb1003-c023 (red; the cell's KPIs are NULL while it is out of service):
+Screenshots of this dashboard are at the top of this README.
 
-![Faults over KPIs: cell outage](docs/images/faults-over-kpis-outage.png)
+## Development
 
-Transport bottleneck on gNB 1001 (blue; the CU-UP PDCP delay hits its 20 ms limit):
+History imported from the private development repo; PR numbers refer to it.
 
-![Faults over KPIs: transport bottleneck](docs/images/faults-over-kpis-transport.png)
+The project was built phase by phase with an AI coding assistant (Claude Code):
+`CLAUDE.md` holds the project rules it follows, and `docs/phase-prompts.md` the prompt for
+each phase. `docs/backlog.md` lists known follow-ups. See [CONTRIBUTING.md](CONTRIBUTING.md)
+for how to contribute and [CHANGELOG.md](CHANGELOG.md) for changes.
+
+## Author
+
+Vijai Kumar ([@vijaiks](https://github.com/vijaiks)). I write about this project and related
+work on my blog: [vijaik.hashnode.dev](https://vijaik.hashnode.dev).
+
+If you use the software or its data, please cite it ([CITATION.cff](CITATION.cff)).
+
+## License
+
+Apache License 2.0; see [LICENSE](LICENSE) and [NOTICE](NOTICE). Security issues: see
+[SECURITY.md](SECURITY.md).
