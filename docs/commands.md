@@ -22,8 +22,7 @@ uv run python -m sim.tools.fp_probe   # does this CPU reproduce the reference fl
 ## Cluster lifecycle
 
 ```bash
-kind create cluster --name dev --config deploy/kind/e2e.yaml \
-    --image "$(sed -n 's/^KIND_NODE_IMAGE=//p' deploy/versions.env)"   # context kind-dev
+make cluster-dev         # kind cluster dev (deploy/kind/dev.yaml, pinned node image); no-op if it exists
 make up-dev             # Strimzi + Kafka, Apicurio, Redis, ClickHouse (ns data); Grafana (ns obs); idempotent
 make migrate            # apply clickhouse/migrations/*.sql; applied files are skipped (re-runnable)
 make register-schemas   # schema versions of schemas/registry.json in Apicurio, BACKWARD rule on (re-runnable)
@@ -68,6 +67,7 @@ make verify-run RUN_ID=demo-7d       # PASS/FAIL: status, FINAL = delivered, no 
 make pipeline-check RUN_ID=demo-7d   # rows, FINAL, unique keys, sim_runs, errors, lag, disk (OPTIMIZE=1)
 make pm-check RUN_ID=demo-7d         # rows, completeness, checksum and sim_runs entry of a run
 make drop-run RUN_ID=demo-7d TIMEOUT=120   # delete a run; waits for its end and lag 0, else refuses
+make wait-ingested RUN_ID=demo-7d    # run finished and lag 0 on every ClickHouse group (TIMEOUT, default 900 s)
 make kafka-consumers                 # lag and partitions per ClickHouse consumer group
 make kafka-reattach                  # repair consumers that lost their partitions (docs/operations.md)
 make replay-errors                   # re-ingest server-class errors from pm_kafka_errors

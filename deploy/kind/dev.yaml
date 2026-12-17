@@ -1,0 +1,10 @@
+# Dev cluster for make cluster-dev (context kind-dev): one control plane, two workers, the same
+# layout as deploy/kind/e2e.yaml. No host port mappings: Grafana, ClickHouse and the control API
+# are reached through kubectl port-forward. The node image is pinned in deploy/versions.env
+# (KIND_NODE_IMAGE).
+kind: Cluster
+apiVersion: kind.x-k8s.io/v1alpha4
+nodes:
+  - role: control-plane
+  - role: worker
+  - role: worker
