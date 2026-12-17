@@ -3,7 +3,17 @@
 All notable changes to this project are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [Unreleased]
+
 ## [0.1.0] - Unreleased
+
+First public release. A statistical simulator produces 3GPP TS 28.552 PM counters for
+3 gNBs × 50 NR cells (306 records per minute) from a persona-based 24-hour traffic model, with
+random and scheduled faults whose labels are published alongside the data. Kafka carries the
+records into ClickHouse, where rollups and TS 28.554 KPIs are SQL views and Grafana shows KPIs
+with the fault periods. `make e2e` builds the whole platform on a throwaway kind cluster and
+verifies a 7-day run; the same seed, config and `uv.lock` give bit-identical output on x86_64
+(with or without AVX-512) and ARM64.
 
 ### Breaking changes
 
@@ -92,6 +102,12 @@ Data from runs made before 0.1.0 is not supported: regenerate it from the seed a
 
 ### Added
 
+- **Open-source release files:** Apache-2.0 `LICENSE` and `NOTICE`, `SECURITY.md`,
+  `CONTRIBUTING.md`, `CITATION.cff`; a public README (architecture, quick start, 3GPP scope and
+  known deviations, roadmap). The history was imported from the private development repo.
+- **Stuck Kafka consumer detection:** `make kafka-consumers` shows lag and assigned partitions
+  per ClickHouse consumer group; `wait-ingested`, `verify-run` and `pipeline-check` name a stuck
+  or unassigned group, and `make kafka-reattach` repairs it (README, Troubleshooting).
 - **`make e2e`:** from zero on a throwaway kind cluster (`kind-e2e`) to a verified 7-day run
   (3,084,480 rows, `verify-run` including labels) and back (`make down`, cluster deleted); refuses
   while the dev cluster runs unless `STOP_DEV=1`; prints step times, total time, peak RAM and disk.
