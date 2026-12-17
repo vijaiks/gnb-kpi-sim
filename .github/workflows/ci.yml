@@ -12,7 +12,7 @@ jobs:
   lint:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
       - name: Load pinned versions
         run: grep -E '^[A-Z_]+=' deploy/versions.env >> "$GITHUB_ENV"
       - uses: astral-sh/setup-uv@v7
@@ -30,7 +30,7 @@ jobs:
       matrix:
         python-version: ["3.11", "3.12"]
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
       - name: Load pinned versions
         run: grep -E '^[A-Z_]+=' deploy/versions.env >> "$GITHUB_ENV"
       - uses: astral-sh/setup-uv@v7
@@ -43,7 +43,7 @@ jobs:
   docker:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
       - name: Load pinned versions
         run: grep -E '^[A-Z_]+=' deploy/versions.env >> "$GITHUB_ENV"
       - name: Build simulator image (no push)
@@ -59,7 +59,7 @@ jobs:
     # with the expected schemas and row count, canonical checksum vs tests/golden/scn1-1d.json.
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
       - name: Load pinned versions
         run: grep -E '^[A-Z_]+=' deploy/versions.env >> "$GITHUB_ENV"
       - uses: astral-sh/setup-uv@v7
@@ -72,7 +72,7 @@ jobs:
       # against a local run (artifact golden-output, uploaded only on failure).
       - run: uv run --locked python -m sim.tools.golden check --out golden-out
       - if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: golden-output-${{ runner.arch }}
           path: golden-out/
@@ -82,7 +82,7 @@ jobs:
     # Record parser, dedup, rollup and KPI views against a real ClickHouse (pinned image).
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
       - name: Load pinned versions
         run: grep -E '^[A-Z_]+=' deploy/versions.env >> "$GITHUB_ENV"
       - uses: astral-sh/setup-uv@v7
@@ -106,7 +106,7 @@ jobs:
     # Includes a negative test: a breaking change (meas_obj_ldn dropped) must fail the check.
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0  # the base commit's schemas
       - name: Load pinned versions
@@ -152,7 +152,7 @@ jobs:
   secrets:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0  # scan every commit, not only the tip
       - name: Load pinned versions
