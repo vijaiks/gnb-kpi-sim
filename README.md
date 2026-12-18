@@ -210,4 +210,4 @@ Apache License 2.0; see [LICENSE](LICENSE) and [NOTICE](NOTICE). Security issues
 
 ## Author
 
-Vijai, Radio to Cloud: [https://radiotocloud.com](https://radiotocloud.com)
+Vijai Kumar, Radio to Cloud: [https://radiotocloud.com](https://radiotocloud.com)
