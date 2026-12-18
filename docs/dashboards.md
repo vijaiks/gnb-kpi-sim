@@ -25,4 +25,5 @@ Transport bottleneck on gNB 1001 (blue; the CU-UP PDCP delay hits its 20 ms limi
 ![Faults over KPIs: transport bottleneck](images/faults-over-kpis-transport.png)
 
 Both screenshots: run `p4-90d` (seed 42, 90 days), 2026-01-06 08:00 to 2026-01-07 08:00 UTC,
-15-minute rollup.
+15-minute rollup. That is one local day (00:00 to 00:00) in the scenario's timezone,
+America/Los_Angeles (`run.timezone`); the dashboard shows UTC.
