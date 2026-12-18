@@ -3,6 +3,55 @@
 Ideas and follow-ups that are not part of the current phase. Each item names the phase where it
 is expected to be picked up.
 
+## Phase 4 (v0.2.0)
+
+- **Energy-saving sleep must be distinguishable from the `sleeping_cell` fault.** The
+  energy-saving rApp puts cells to sleep through the simulator action handler. That sleep is an
+  intended, announced state, not a fault: a detector trained on the fault labels must not learn
+  it as one, and the energy-saving rApp must be scored on it separately. Keep the fault type
+  name `sleeping_cell` unchanged (config, `schemas/event-record.schema.json`, labels, dashboard
+  colours), and keep its current model: on air at the idle PRB floor, handovers into it fail
+  (ASSUMPTIONS C28), its traffic is lost rather than spilled (E3), radio at idle power (P1).
+  The energy-saving sleep differs in four ways:
+  - **Never in `active_faults`**, and no label on `ran.event.v1`, which stays the
+    fault-label stream for ML.
+  - **Recorded as an applied action:** the handler publishes each sleep and wake with the
+    minute it took effect and the target DNs. The topic is probably `rapp.action.v1` with an
+    applied status; the Phase 4 plan decides the topic and the ClickHouse table.
+    `make verify-run` checks that every action is applied once, and that sleeps and wakes pair
+    up.
+  - **No handover failures into the sleeping cell:** it stops broadcasting, so neighbours have
+    no handover target there. Treat it as not eligible, like a cell in outage (C28), not as a
+    target that always fails.
+  - **Neighbours absorb its load:** use the same headroom rule as outage spillover (E3), with
+    pro-rata sharing when several cells ask the same neighbour. The radio is at sleep power,
+    as in P1 for an outage.
+
+  Before implementing, check in TS 28.552 / 28.554 how energy-saving time counts in
+  `CellAvailNRCellDU` and in the cell availability KPI (6.11.1), and record the choice in
+  ASSUMPTIONS.md.
+
+  **Acceptance test** (`tests/test_energy_saving_vs_sleeping_cell.py`): same seed, day, cell
+  and minute window in three runs, with random faults off. Run A has a scheduled
+  `sleeping_cell` fault, run B applies an energy-saving sleep and wake at the same minutes, and
+  run C has neither.
+  - **Labels:** in A, the fault id is in `active_faults` of the cell's DU and CU records for
+    exactly the window, with one start and one end label. In B, no record has anything in
+    `active_faults` for the window, there are no `ran.event.v1` labels, and exactly one sleep
+    and one wake action are recorded as applied, at the window's first minute and at its end.
+  - **Target cell:** 0 active UEs and 0 RRC attempts in both A and B, every minute of the
+    window. In A, `RRU.PrbDl` is at the idle floor and the radio at idle power. In B, the cell
+    is off air (no PRBs) and the radio at sleep power, so B's `PEE.Energy` < A's < C's.
+  - **Neighbours (those that list the cell):**
+    - Handover success rate: below C in A. Not below C in B, within a tolerance set from C's
+      day-to-day spread; no handover attempts go to the sleeping cell.
+    - Load: in A, active UEs and DL PRB equal C (nothing spills). In B they are above C, and
+      the absorbed load is at most each neighbour's headroom.
+  - **Both edges, minute by minute,** as in `tests/test_fault_edges.py`: the energy-saving
+    signature appears exactly in the applied window, including a window that crosses midnight.
+  - **No change to existing behaviour:** `tests/test_fault_signatures.py` and the goldens
+    still pass, because runs without actions are unchanged.
+
 ## Phase 6
 
 - **Consider a time-sorted projection on `pm_1m` for cross-cell time-range queries at larger
