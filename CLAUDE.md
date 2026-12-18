@@ -51,9 +51,9 @@ The simulator generates 3GPP TS 28.552 counters from a 24-hour traffic model; Cl
 
 - `sim/` simulator package: `config/`, `topology/`, `traffic/`, `engine/`, `counters/`, `faults/`, `output/`, `api/`
 - `clickhouse/migrations/` numbered SQL files (tables, materialized views, KPI views)
-- `data_api/` DME-like REST API for rApps (phase 4)
-- `rapps/` one folder per rApp (phase 4)
-- `ml/` dataset builder, training, forecast service (phase 5)
+- `data_api/` DME-like REST API for rApps (phase 4; created then)
+- `rapps/` one folder per rApp (phase 4; created then)
+- `ml/` dataset builder, training, forecast service (phase 5; created then)
 - `deploy/helm/` one chart per service + umbrella chart, `values-dev.yaml` and `values-full.yaml`
 - `dashboards/grafana/` dashboard JSON
 - `tests/` mirrors package layout
