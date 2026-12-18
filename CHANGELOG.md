@@ -5,6 +5,12 @@ All notable changes to this project are listed here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- **Faults over KPIs dashboard:** two cell panels, "Active UEs (DRB.MeanActiveUeDl)" and
+  "RRC attempts (RRC.ConnEstabAtt)", from the `pm_15m` / `pm_1h` rollups (Rollup variable) of
+  the cell's DU and CU DN, with the same fault shading. A sleeping cell shows 0 on both.
+
 ## [0.1.0] - 2026-12-17
 
 First public release. A statistical simulator produces 3GPP TS 28.552 PM counters for

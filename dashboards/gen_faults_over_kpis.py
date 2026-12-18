@@ -222,6 +222,12 @@ def pm_gnb(cls, cols):
     return kpi("pm_${res}", cols, f"meas_obj_class = '{cls}' AND gnb_id = ${{gnb}}")
 
 
+def pm_cell(cls, ldn_var, cols):
+    """One managed object of the cell from the pm rollup: the DN filter is pushed down to the
+    pm_1m sort key, so only the object's granules are read (as kpi_cell_*)."""
+    return kpi("pm_${res}", cols, f"meas_obj_class = '{cls}' AND meas_obj_ldn = '${{{ldn_var}}}'")
+
+
 panels = []
 y = 0
 panels.append(
@@ -308,6 +314,34 @@ panels += [
         12,
         y,
         decimals=2,
+    ),
+]
+y += 8
+panels += [
+    ts_panel(
+        14,
+        "Active UEs (DRB.MeanActiveUeDl)",
+        "Mean active DL UEs of the cell (NRCellDU), averaged over the bucket's minutes (pm "
+        "rollup). 0 while the cell is sleeping or out.",
+        pm_cell("NRCellDU", "du_ldn", "counters['DRB.MeanActiveUeDl'] AS \"Active UEs DL\""),
+        "none",
+        0,
+        y,
+        decimals=1,
+        extra={"min": 0},
+    ),
+    ts_panel(
+        15,
+        "RRC attempts (RRC.ConnEstabAtt)",
+        "RRC connection establishment attempts of the cell (NRCellCU), summed over the bucket "
+        "(pm rollup): per 15 min or per hour, by the Rollup variable. 0 while the cell is "
+        "sleeping or out.",
+        pm_cell("NRCellCU", "cu_ldn", "counters['RRC.ConnEstabAtt'] AS \"RRC attempts\""),
+        "none",
+        12,
+        y,
+        decimals=0,
+        extra={"min": 0},
     ),
 ]
 y += 8
