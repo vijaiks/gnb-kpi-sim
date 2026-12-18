@@ -5,7 +5,7 @@ All notable changes to this project are listed here. The format follows
 
 ## [Unreleased]
 
-## [0.1.0] - Unreleased
+## [0.1.0] - 2026-12-17
 
 First public release. A statistical simulator produces 3GPP TS 28.552 PM counters for
 3 gNBs × 50 NR cells (306 records per minute) from a persona-based 24-hour traffic model, with
@@ -193,3 +193,6 @@ Data from runs made before 0.1.0 is not supported: regenerate it from the seed a
   - `rrc_conn_per_active_ue` moved from the engine model to each persona.
   - Every counter has an aggregation rule.
   - KPIs have structured factors.
+
+[Unreleased]: https://github.com/vijaiks/gnb-kpi-sim/compare/v0.1.0...HEAD
+[0.1.0]: https://github.com/vijaiks/gnb-kpi-sim/releases/tag/v0.1.0
