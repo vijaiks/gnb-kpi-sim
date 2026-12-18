@@ -5,6 +5,14 @@ All notable changes to this project are listed here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- **Test: fault edges in non-UTC runs** (`tests/test_fault_edges.py`). In America/Los_Angeles and
+  Asia/Tokyo, a sleeping cell across UTC midnight and an outage across local midnight (the
+  run-day boundary): from 30 minutes before to 30 minutes after each fault, a minute shows the
+  fault's counter effect (UEs, RRC attempts, PRB use, availability) if and only if it is
+  labelled. Test only; output and goldens are unchanged.
+
 ## [0.1.0] - 2026-12-17
 
 First public release. A statistical simulator produces 3GPP TS 28.552 PM counters for
