@@ -59,7 +59,9 @@ call into the simulator, except through its control API (start, stop, speed, see
 ## Screenshot
 
 The "Faults over KPIs" Grafana dashboard during a cell outage (red band; the cell's KPIs are
-NULL while it is out of service). More in [docs/dashboards.md](docs/dashboards.md).
+NULL while it is out of service): run `p4-90d`, 2026-01-06 08:00 to 2026-01-07 08:00 UTC, which
+is one local day (00:00 to 00:00) in the scenario's timezone, America/Los_Angeles. Times on the
+dashboard are UTC. More in [docs/dashboards.md](docs/dashboards.md).
 
 ![Faults over KPIs: cell outage](docs/images/faults-over-kpis-outage.png)
 
@@ -208,4 +210,4 @@ Apache License 2.0; see [LICENSE](LICENSE) and [NOTICE](NOTICE). Security issues
 
 ## Author
 
-Vijai, Radio to Cloud: [https://radiotocloud.com](https://radiotocloud.com)
+Vijai Kumar, Radio to Cloud: [https://radiotocloud.com](https://radiotocloud.com)
