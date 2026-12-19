@@ -31,6 +31,39 @@ realistic, labelled, standards-named PM data and the pipeline around it.
 - **Verified end to end:** `make verify-run` proves a run arrived complete and consistent;
   `make e2e` builds the platform from nothing, runs 7 days and checks them.
 
+## Who it's for
+
+**Solution architects**
+- A working reference architecture for RAN data: simulator → Kafka → ClickHouse → KPIs → rApps.
+- Design choices come with their reasons: every modelling choice in
+  [ASSUMPTIONS.md](sim/engine/ASSUMPTIONS.md), and what the schema registry, golden checksums and
+  pinned versions each protect in [CONTRIBUTING.md](CONTRIBUTING.md#what-protects-what) and
+  [docs/reproducibility.md](docs/reproducibility.md).
+- *Use case:* size and test a RAN analytics pipeline on one machine before proposing it for a
+  real network.
+
+**ML engineers**
+- Generate 90 days of labelled PM data (39.66M records, about 7 GiB) from one seed: every record
+  lists its active faults, and the labels give each fault's start and end time.
+- Realistic daily and weekly patterns, and quiet nights that look like faults, so models face
+  real false alarms.
+- *Use case:* train and score an anomaly detector or a load forecaster, with ground truth
+  you can trust, and reproduce the exact same dataset from its seed.
+
+**Developers**
+- One command (`make e2e`) builds the whole platform on a local Kubernetes cluster and
+  verifies the data.
+- 3GPP-named counters and KPI formulas as plain SQL views you can read and query.
+- *Use case:* learn how TS 28.552 counters become TS 28.554 KPIs, or test a dashboard or
+  data tool against realistic RAN data without access to a live network.
+
+**rApp developers**
+- Standards-named PM data streamed on Kafka, KPIs over SQL, and fault labels for scoring.
+- A planned data API (v0.2.0) shaped like the O-RAN R1 data services, so rApps built here
+  move to a Non-RT RIC with little change.
+- *Use case:* build a sleeping-cell or energy-saving rApp, then measure its precision,
+  recall and detection delay against the labelled faults.
+
 ## Architecture
 
 ```mermaid
