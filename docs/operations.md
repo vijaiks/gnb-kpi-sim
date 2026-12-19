@@ -34,7 +34,7 @@ run has any error rows; `make replay-errors` re-ingests only the server-class on
 - **Repair.** Run `make kafka-reattach`. It re-attaches (`DETACH TABLE` / `ATTACH TABLE`) only
   the Kafka tables that are `stuck` or `unassigned`, waits until every partition is assigned
   again, and is a no-op when nothing is wrong. To force particular tables, set
-  `TABLES="pm_kafka sim_run_kafka ran_event_kafka"`.
+  `TABLES="pm_kafka sim_run_kafka ran_event_kafka topology_kafka rapp_action_kafka"`.
 - **After the repair.** Consumption resumes from the committed offsets. A block that was
   written but not committed is read again, and FINAL removes the copies (`pm_1m`, `sim_runs`
   and `ran_events` are ReplacingMergeTree). Then run `make verify-run RUN_ID=...` again.

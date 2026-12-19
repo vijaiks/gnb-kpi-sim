@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
-# State of the three ClickHouse Kafka consumers, one tab-separated line per consumer group:
+# State of the ClickHouse Kafka consumers, one tab-separated line per consumer group:
 #   group  kafka_table  topic  lag  partitions  assigned  state
 # lag and partitions come from Kafka (kafka-consumer-groups.sh --describe: committed offsets of
-# the group; partitions = partitions the group has offsets for), assigned from ClickHouse
+# the group; partitions = partitions the group has offsets for; a partition that has never held a
+# record shows no committed offset and log end 0, and counts as lag 0), assigned from ClickHouse
 # (system.kafka_consumers: partitions the Kafka table's consumers hold right now). state:
 #   ok           lag 0 and every partition assigned
 #   catching-up  lag > 0, every partition assigned (normal while a run is being ingested)
@@ -18,11 +19,14 @@ set -euo pipefail
 CONTEXT="$1"
 NS="$2"
 K=(kubectl --context "$CONTEXT" -n "$NS")
-# group, Kafka engine table (database default), topic; as in clickhouse/migrations 008, 009, 014
+# group, Kafka engine table (database default), topic; as in clickhouse/migrations 008, 009, 014,
+# 017, 018
 CONSUMERS=(
   "clickhouse-pm pm_kafka ran.pm.v1"
   "clickhouse-sim-run sim_run_kafka sim.run.v1"
   "clickhouse-ran-event ran_event_kafka ran.event.v1"
+  "clickhouse-topology topology_kafka ran.topology.v1"
+  "clickhouse-rapp-action rapp_action_kafka rapp.action.v1"
 )
 
 group_args=()
@@ -45,7 +49,12 @@ SQL
 for c in "${CONSUMERS[@]}"; do
   read -r g table topic <<<"$c"
   read -r lag parts < <(awk -v g="$g" -v t="$topic" '
-    $1 == g && $2 == t && $3 ~ /^[0-9]+$/ { n++; if ($6 ~ /^[0-9]+$/) s += $6; else bad = 1 }
+    $1 == g && $2 == t && $3 ~ /^[0-9]+$/ {
+      n++
+      if ($6 ~ /^[0-9]+$/) s += $6
+      else if ($4 == "-" && $5 == "0") s += 0  # empty partition, nothing committed yet: no lag
+      else bad = 1
+    }
     END { if (!n || bad) print "unknown", n + 0; else print s, n }' <<<"$describe")
   got="$(awk -v t="$table" '$1 == t { print $2 }' <<<"$assigned")"
   if [ -z "$got" ]; then # no consumer row: table detached (0), or ClickHouse not readable

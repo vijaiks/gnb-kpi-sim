@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Wait until one run is fully ingested by ClickHouse: the run is finished (sim_runs status
 # completed, stopped or failed, i.e. its run_completed / run_stopped / run_failed record from
-# sim.run.v1 has been ingested) and the lag of all three ClickHouse consumer groups is 0.
+# sim.run.v1 has been ingested) and the lag of every ClickHouse consumer group is 0.
 # A consumer group that has lag but whose ClickHouse Kafka table holds no (or not all) partitions
 # is named as stuck, with the repair (make kafka-reattach): it would never catch up by waiting.
 # Re-checks every POLL seconds up to TIMEOUT seconds; then exits 1 and says why on stderr.

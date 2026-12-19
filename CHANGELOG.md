@@ -12,12 +12,26 @@ All notable changes to this project are listed here. The format follows
   run-day boundary): from 30 minutes before to 30 minutes after each fault, a minute shows the
   fault's counter effect (UEs, RRC attempts, PRB use, availability) if and only if it is
   labelled. Test only; output and goldens are unchanged.
+- **Phase 4 action contract** (`schemas/rapp-action.schema.json`, registered as
+  `rapp.action.v1-value` version 1 under BACKWARD). One topic, `rapp.action.v1`, with three
+  record types: `alert` (sleeping-cell detected / cleared), `control` (cell sleep / wake) and
+  `control_result` (the simulator's answer: applied or rejected). The ids are deterministic
+  uuid5 values; samples in `schemas/samples/`.
+- **ClickHouse `topology` and `rapp_actions`** (migrations 015–018), fed from
+  `ran.topology.v1` and `rapp.action.v1` by two new consumer groups, `clickhouse-topology` and
+  `clickhouse-rapp-action`. For a repeated `action_id`, `rapp_actions` keeps the first record.
+  `drop-run` also deletes a run's topology and actions, and the consumer checks
+  (`wait-ingested`, `verify-run`, `kafka-reattach`) cover the two new groups.
 - **Faults over KPIs dashboard:** two cell panels, "Active UEs (DRB.MeanActiveUeDl)" and
   "RRC attempts (RRC.ConnEstabAtt)", from the `pm_15m` / `pm_1h` rollups (Rollup variable) of
   the cell's DU and CU DN, with the same fault shading. A sleeping cell shows 0 on both.
 
 ### Changed
 
+- **Consumer lag of an empty topic.** `kafka-consumers.sh` counts a partition that has never
+  held a record (no committed offset, log end 0) as lag 0, instead of unknown. Before this, a
+  topic with no records yet, such as `rapp.action.v1`, made `wait-ingested` and `verify-run`
+  fail.
 - **Docs: faults.** `docs/faults.md` has a fault signature table (KPI signature and detection
   difficulty per fault type), a note on the degradation rate, and a note on how a sleeping cell
   (a fault) differs from the planned energy-saving sleep of v0.2.0. The README says the same in

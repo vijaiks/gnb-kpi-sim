@@ -6,7 +6,7 @@
 # committed before the broker went away is read again; pm_1m, sim_runs and ran_events are
 # ReplacingMergeTree (FINAL removes the copies), so verify-run counts stay exact.
 # Without TABLES it re-attaches only the consumers that are stuck or unassigned (none: no-op),
-# so it is safe to re-run. TABLES="pm_kafka sim_run_kafka ran_event_kafka" forces those.
+# so it is safe to re-run. TABLES="pm_kafka sim_run_kafka ..." forces those.
 # Usage: kafka-reattach.sh <kube-context> <namespace> [table ...]
 set -euo pipefail
 
@@ -15,7 +15,7 @@ NS="$2"
 shift 2
 K=(kubectl --context "$CONTEXT" -n "$NS")
 DIR="$(dirname "$0")"
-KNOWN=(pm_kafka sim_run_kafka ran_event_kafka)
+KNOWN=(pm_kafka sim_run_kafka ran_event_kafka topology_kafka rapp_action_kafka)
 
 report="$("$DIR/kafka-consumers.sh" "$CONTEXT" "$NS")"
 if [ $# -gt 0 ]; then

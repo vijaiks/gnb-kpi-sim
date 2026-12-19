@@ -17,7 +17,13 @@ import pytest
 from .conftest import REPO_ROOT
 
 SCRIPT = REPO_ROOT / "deploy/scripts/drop-run.sh"
-GROUPS = ("clickhouse-pm", "clickhouse-sim-run", "clickhouse-ran-event")
+GROUPS = (
+    "clickhouse-pm",
+    "clickhouse-sim-run",
+    "clickhouse-ran-event",
+    "clickhouse-topology",
+    "clickhouse-rapp-action",
+)
 
 FAKE_KUBECTL = r"""#!/usr/bin/env bash
 # lag_<group>: one lag value per line, the first is used and dropped on each read (last stays).
@@ -29,12 +35,16 @@ if [[ "$args" == *kafka-consumer-groups.sh* ]]; then
   while [[ "$rest" == *"--group "* ]]; do
     rest="${rest#*--group }"; g="${rest%% *}"
     case "$g" in
-      clickhouse-pm) t=ran.pm.v1 ;; clickhouse-sim-run) t=sim.run.v1 ;; *) t=ran.event.v1 ;;
+      clickhouse-pm) t=ran.pm.v1 ;; clickhouse-sim-run) t=sim.run.v1 ;;
+      clickhouse-topology) t=ran.topology.v1 ;; clickhouse-rapp-action) t=rapp.action.v1 ;;
+      *) t=ran.event.v1 ;;
     esac
     f="$FAKE_DIR/lag_$g"
     v="$(head -n 1 "$f")"
     if [ "$(wc -l < "$f")" -gt 1 ]; then tail -n +2 "$f" > "$f.tmp" && mv "$f.tmp" "$f"; fi
-    echo "$g $t 0 10 10 $v - - -"
+    if [ "$v" = empty ]; then echo "$g $t 0 - 0 - - - -"  # never written to: no offsets
+    elif [ "$v" = uncommitted ]; then echo "$g $t 0 - 10 - - - -"
+    else echo "$g $t 0 10 10 $v - - -"; fi
   done
 elif [[ "$args" == *clickhouse-0* ]]; then
   sql="$(cat)"
@@ -45,7 +55,9 @@ else
   exit 2
 fi
 """
-ASSIGNED_ALL = "pm_kafka\t1\nsim_run_kafka\t1\nran_event_kafka\t1\n"
+ASSIGNED_ALL = (
+    "pm_kafka\t1\nsim_run_kafka\t1\nran_event_kafka\t1\ntopology_kafka\t1\nrapp_action_kafka\t1\n"
+)
 
 
 @pytest.fixture
@@ -78,7 +90,8 @@ def fake(tmp_path: Path):
             text=True,
             timeout=60,
         )
-        return p, (tmp_path / "dropped").exists()
+        out = tmp_path / "dropped"
+        return p, out.read_text() if out.exists() else ""  # the drop SQL sent, "" if none
 
     return run
 
@@ -94,7 +107,9 @@ def test_names_a_stuck_consumer_group_and_the_repair(fake) -> None:
     """Lag > 0 while the ClickHouse Kafka table holds no partition (lost after a broker restart):
     waiting cannot help, so the message names the group, the table and make kafka-reattach."""
     p, dropped = fake(
-        "running", {"clickhouse-sim-run": [1]}, assigned="pm_kafka\t1\nran_event_kafka\t1\n"
+        "running",
+        {"clickhouse-sim-run": [1]},
+        assigned=ASSIGNED_ALL.replace("sim_run_kafka\t1\n", ""),
     )
     assert p.returncode == 1 and not dropped
     assert (
@@ -127,3 +142,17 @@ def test_waits_for_the_lag_to_drain_then_drops(fake) -> None:
 def test_drops_a_finished_run_with_no_lag(fake, status) -> None:
     p, dropped = fake(status, {})
     assert p.returncode == 0 and dropped, p.stderr
+    for table in ("sim_runs", "ran_events", "topology", "rapp_actions"):
+        assert f"DELETE FROM default.{table} WHERE run_id = {{run:String}};" in dropped
+
+
+def test_an_empty_topic_with_no_committed_offsets_counts_as_no_lag(fake) -> None:
+    """rapp.action.v1 before any rApp has published: offsets '-' and log end 0, nothing to read."""
+    p, dropped = fake("completed", {"clickhouse-rapp-action": ["empty"]})
+    assert p.returncode == 0 and dropped, p.stderr
+
+
+def test_records_without_a_committed_offset_are_an_unknown_lag(fake) -> None:
+    p, dropped = fake("completed", {"clickhouse-rapp-action": ["uncommitted"]})
+    assert p.returncode == 1 and not dropped
+    assert "clickhouse-rapp-action lag unknown" in p.stderr
