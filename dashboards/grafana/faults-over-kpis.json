@@ -690,6 +690,112 @@
       }
     },
     {
+      "id": 14,
+      "type": "timeseries",
+      "title": "Active UEs (DRB.MeanActiveUeDl)",
+      "description": "Mean active DL UEs of the cell (NRCellDU), averaged over the bucket's minutes (pm rollup). 0 while the cell is sleeping or out.",
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 25
+      },
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "clickhouse"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "clickhouse"
+          },
+          "editorType": "sql",
+          "format": 0,
+          "queryType": "timeseries",
+          "rawSql": "SELECT bucket_start AS time, counters['DRB.MeanActiveUeDl'] AS \"Active UEs DL\"\nFROM default.pm_${res}(run_id = '${run}', from = toStartOfInterval($__fromTime, toIntervalMinute(if('${res}' = '1h', 60, 15))), to = toStartOfInterval($__toTime - INTERVAL 1 SECOND, toIntervalMinute(if('${res}' = '1h', 60, 15))) + toIntervalMinute(if('${res}' = '1h', 60, 15)))\nWHERE meas_obj_class = 'NRCellDU' AND meas_obj_ldn = '${du_ldn}'\nORDER BY time"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "custom": {
+            "lineWidth": 1,
+            "fillOpacity": 10,
+            "spanNulls": false
+          },
+          "decimals": 1,
+          "min": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "none"
+        }
+      }
+    },
+    {
+      "id": 15,
+      "type": "timeseries",
+      "title": "RRC attempts (RRC.ConnEstabAtt)",
+      "description": "RRC connection establishment attempts of the cell (NRCellCU), summed over the bucket (pm rollup): per 15 min or per hour, by the Rollup variable. 0 while the cell is sleeping or out.",
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 25
+      },
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "clickhouse"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "clickhouse"
+          },
+          "editorType": "sql",
+          "format": 0,
+          "queryType": "timeseries",
+          "rawSql": "SELECT bucket_start AS time, counters['RRC.ConnEstabAtt'] AS \"RRC attempts\"\nFROM default.pm_${res}(run_id = '${run}', from = toStartOfInterval($__fromTime, toIntervalMinute(if('${res}' = '1h', 60, 15))), to = toStartOfInterval($__toTime - INTERVAL 1 SECOND, toIntervalMinute(if('${res}' = '1h', 60, 15))) + toIntervalMinute(if('${res}' = '1h', 60, 15)))\nWHERE meas_obj_class = 'NRCellCU' AND meas_obj_ldn = '${cu_ldn}'\nORDER BY time"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "custom": {
+            "lineWidth": 1,
+            "fillOpacity": 10,
+            "spanNulls": false
+          },
+          "decimals": 0,
+          "min": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "none"
+        }
+      }
+    },
+    {
       "id": 101,
       "type": "row",
       "title": "gNB ${gnb}",
@@ -698,7 +804,7 @@
         "h": 1,
         "w": 24,
         "x": 0,
-        "y": 25
+        "y": 33
       },
       "panels": []
     },
@@ -711,7 +817,7 @@
         "h": 8,
         "w": 12,
         "x": 0,
-        "y": 26
+        "y": 34
       },
       "datasource": {
         "type": "grafana-clickhouse-datasource",
@@ -763,7 +869,7 @@
         "h": 8,
         "w": 12,
         "x": 12,
-        "y": 26
+        "y": 34
       },
       "datasource": {
         "type": "grafana-clickhouse-datasource",
@@ -815,7 +921,7 @@
         "h": 8,
         "w": 12,
         "x": 0,
-        "y": 34
+        "y": 42
       },
       "datasource": {
         "type": "grafana-clickhouse-datasource",
@@ -866,7 +972,7 @@
         "h": 8,
         "w": 12,
         "x": 12,
-        "y": 34
+        "y": 42
       },
       "datasource": {
         "type": "grafana-clickhouse-datasource",
@@ -917,7 +1023,7 @@
         "h": 1,
         "w": 24,
         "x": 0,
-        "y": 42
+        "y": 50
       },
       "panels": []
     },
@@ -930,7 +1036,7 @@
         "h": 4,
         "w": 6,
         "x": 0,
-        "y": 43
+        "y": 51
       },
       "datasource": {
         "type": "grafana-clickhouse-datasource",
@@ -989,7 +1095,7 @@
         "h": 4,
         "w": 6,
         "x": 6,
-        "y": 43
+        "y": 51
       },
       "datasource": {
         "type": "grafana-clickhouse-datasource",
@@ -1048,7 +1154,7 @@
         "h": 9,
         "w": 24,
         "x": 0,
-        "y": 47
+        "y": 55
       },
       "datasource": {
         "type": "grafana-clickhouse-datasource",
