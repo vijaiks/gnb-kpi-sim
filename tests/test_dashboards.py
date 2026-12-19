@@ -86,3 +86,18 @@ def test_cell_panels_filter_on_the_cell_dns() -> None:
     for sql in cell:
         assert "du_ldn = '${du_ldn}', cu_ldn = '${cu_ldn}'" in sql
     assert not any("cell_id = '${cell}'" in s for s in sqls(FAULTS))
+    # cell counters from the pm rollup: filtered on the DN (pushed down to the pm_1m sort key)
+    pm_cell = {
+        p["title"]: p["targets"][0]["rawSql"]
+        for p in FAULTS["panels"]
+        if "meas_obj_ldn = '${" in p.get("targets", [{}])[0].get("rawSql", "")
+    }
+    assert pm_cell.keys() == {"Active UEs (DRB.MeanActiveUeDl)", "RRC attempts (RRC.ConnEstabAtt)"}
+    assert (
+        "meas_obj_class = 'NRCellDU' AND meas_obj_ldn = '${du_ldn}'"
+        in pm_cell["Active UEs (DRB.MeanActiveUeDl)"]
+    )
+    assert (
+        "meas_obj_class = 'NRCellCU' AND meas_obj_ldn = '${cu_ldn}'"
+        in pm_cell["RRC attempts (RRC.ConnEstabAtt)"]
+    )

@@ -12,6 +12,9 @@ All notable changes to this project are listed here. The format follows
   run-day boundary): from 30 minutes before to 30 minutes after each fault, a minute shows the
   fault's counter effect (UEs, RRC attempts, PRB use, availability) if and only if it is
   labelled. Test only; output and goldens are unchanged.
+- **Faults over KPIs dashboard:** two cell panels, "Active UEs (DRB.MeanActiveUeDl)" and
+  "RRC attempts (RRC.ConnEstabAtt)", from the `pm_15m` / `pm_1h` rollups (Rollup variable) of
+  the cell's DU and CU DN, with the same fault shading. A sleeping cell shows 0 on both.
 
 ### Changed
 
