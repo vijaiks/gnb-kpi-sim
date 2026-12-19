@@ -31,6 +31,39 @@ realistic, labelled, standards-named PM data and the pipeline around it.
 - **Verified end to end:** `make verify-run` proves a run arrived complete and consistent;
   `make e2e` builds the platform from nothing, runs 7 days and checks them.
 
+## Who it's for
+
+**Solution architects**
+- A working reference architecture for RAN data: simulator → Kafka → ClickHouse → KPIs → rApps.
+- Design choices come with their reasons: every modelling choice in
+  [ASSUMPTIONS.md](sim/engine/ASSUMPTIONS.md), and what the schema registry, golden checksums and
+  pinned versions each protect in [CONTRIBUTING.md](CONTRIBUTING.md#what-protects-what) and
+  [docs/reproducibility.md](docs/reproducibility.md).
+- *Use case:* size and test a RAN analytics pipeline on one machine before proposing it for a
+  real network.
+
+**ML engineers**
+- Generate 90 days of labelled PM data (39.66M records, about 7 GiB) from one seed: every record
+  lists its active faults, and the labels give each fault's start and end time.
+- Realistic daily and weekly patterns, and quiet nights that look like faults, so models face
+  real false alarms.
+- *Use case:* train and score an anomaly detector or a load forecaster, with ground truth
+  you can trust, and reproduce the exact same dataset from its seed.
+
+**Developers**
+- One command (`make e2e`) builds the whole platform on a local Kubernetes cluster and
+  verifies the data.
+- 3GPP-named counters and KPI formulas as plain SQL views you can read and query.
+- *Use case:* learn how TS 28.552 counters become TS 28.554 KPIs, or test a dashboard or
+  data tool against realistic RAN data without access to a live network.
+
+**rApp developers**
+- Standards-named PM data streamed on Kafka, KPIs over SQL, and fault labels for scoring.
+- A planned data API (v0.2.0) shaped like the O-RAN R1 data services, so rApps built here
+  move to a Non-RT RIC with little change.
+- *Use case:* build a sleeping-cell or energy-saving rApp, then measure its precision,
+  recall and detection delay against the labelled faults.
+
 ## Architecture
 
 ```mermaid
@@ -125,7 +158,9 @@ cannot skip the other cells). Other views: `pm_15m`, `pm_1h`, `kpi_1h`, `kpi_cel
 Random faults (per cell or gNB, per day, from the seed) and scheduled ones are set under
 `faults` in the config; a stadium match and outage spillover are scenario events. Each fault gets
 a start and an end label on `ran.event.v1`, and each PM record lists its `active_faults`, so
-labels and data can be checked against each other (`make verify-run` does). Details:
+labels and data can be checked against each other (`make verify-run` does). A sleeping cell
+is a fault: the cell keeps broadcasting but serves nobody, and no alarm is raised. It is not
+energy-saving sleep. Details:
 [docs/faults.md](docs/faults.md); the model of each fault is in
 [ASSUMPTIONS](sim/engine/ASSUMPTIONS.md) F1–F7 and E1–E4.
 
@@ -182,7 +217,7 @@ Known deviations (details and reasons in
 | Version | Content |
 |---|---|
 | 0.1.0 (this release) | Simulator, faults and labels, Kafka → ClickHouse pipeline, KPIs, dashboards, `make e2e` |
-| 0.2.0 | A DME-like data API; a sleeping-cell detection rApp scored against the fault labels; an energy-saving rApp with a simulator action handler (cells put to sleep and woken) |
+| 0.2.0 | A DME-like data API; a sleeping-cell detection rApp scored against the fault labels; an energy-saving rApp with a simulator action handler (planned energy-saving sleep, not the sleeping_cell fault) |
 | later | Anomaly rApp; forecasting (models tracked in MLflow, a forecast topic); O-RAN SC Non-RT RIC integration (R1); observability and hardening (Prometheus, Loki, Tempo, alerts, an umbrella chart) |
 
 ## Development

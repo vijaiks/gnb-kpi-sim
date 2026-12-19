@@ -32,3 +32,28 @@ SELECT fault_id, type, start_time, end_time, truncated, target_dns
 FROM default.fault_periods(run_id = 'demo-7d', from = '2026-01-06 08:00:00', to = '2026-01-07 08:00:00');
 SELECT problem, count() FROM default.fault_label_mismatch(run_id = 'demo-7d') GROUP BY problem;
 ```
+
+## Fault signatures
+
+What each fault type does to the KPIs in scenario 1, and how hard it is to detect. The
+directions are checked against a run without faults in `tests/test_fault_signatures.py`
+(outage, sleeping cell, interference, transport) and in the 90-day reference run (all five).
+
+| Fault | KPI signature | Detection difficulty |
+|---|---|---|
+| Cell outage (e.g. radio unit failure, power loss) | Availability 0 %, all traffic 0; neighbours' load and SINR rise | Easy |
+| Sleeping cell, fault (cell keeps broadcasting but serves nobody, e.g. a software hang; not energy-saving sleep) | 100 % available, but 0 active UEs and 0 RRC attempts; neighbours' handover failures rise | Hard: looks like a quiet night |
+| Interference spike (e.g. external jammer, faulty nearby equipment) | CQI and MCS fall, BLER rises, throughput falls; PRB use and gNB power rise | Medium |
+| Transport bottleneck (e.g. congested or degraded backhaul) | Every cell of one gNB: throughput and PRB use fall; PDCP delay rises (to its 20 ms limit, from about 1–2 ms); SINR normal | Medium: gNB-wide pattern |
+| Gradual degradation (e.g. water in an antenna feeder, an ageing RF component) | SINR worsens a little each day (1.5 dB per day in the simulation; a fault lasts 1–3 days, so up to 4.5 dB); BLER creeps up and throughput falls; recovers when repaired | Hard: no sudden change; needs the cell's own history |
+
+**Degradation rate.** The 1.5 dB per day (`faults.random.gradual_degradation.sinr_drift_db_per_day`)
+is a simulation setting, chosen so the drift shows within a fault's 1–3 days; it is faster than
+most real cases. The configured cap, `sinr_drift_max_db` (9 dB), is not reached with these
+durations.
+
+**Sleeping cell vs energy-saving sleep.** A sleeping cell is a fault: the cell still broadcasts,
+so phones try to use it and handovers into it fail, but no alarm is raised. Energy-saving sleep
+is planned: an rApp switches the cell off on purpose, phones move to the neighbours without
+failures, and the action is logged. The simulator labels only the first as a fault; the
+energy-saving rApp (v0.2.0) uses the second.
