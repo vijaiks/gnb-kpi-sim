@@ -1,0 +1,166 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "rapp.action.v1",
+  "title": "rApp alert, control request or control result (published on rapp.action.v1, key target_dn)",
+  "description": "One topic for everything rApps produce and the simulator's answers to control requests. record_type separates them: 'alert' (a detection; action_type sleeping_cell.detected / .cleared, paired by episode_id), 'control' (a requested change of the RAN; action_type cell_sleep / cell_wake, paired by episode_id; the only records the simulator consumes), 'control_result' (the simulator's answer to one control request: same action_id, status applied with effective_rop, or rejected with reject_reason). The key is target_dn (an NRCellDU DN), so a cell's requests and results stay in order on one partition. action_id is deterministic (uuid5 of rApp, run, target_dn, action_type and a time), so a replay produces the same ids; a repeated action_id is a duplicate and is ignored.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "record_type",
+    "action_id",
+    "action_type",
+    "run_id",
+    "rapp_id",
+    "rapp_version",
+    "producer",
+    "target_dn",
+    "cell_id",
+    "gnb_id",
+    "episode_id",
+    "data_time",
+    "published_at"
+  ],
+  "properties": {
+    "record_type": {
+      "enum": ["alert", "control", "control_result"]
+    },
+    "action_id": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-5[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
+      "description": "uuid5 (lower case) in the namespace uuid5(NAMESPACE_URL, 'gnb-kpi-sim:rapp.action.v1'), of the fields joined by '|' (times as in the record, ISO 8601 UTC). Alert: rapp_id|run_id|target_dn|action_type|episode_start. Control: rapp_id|run_id|target_dn|action_type|data_time. A control_result repeats the action_id of its request."
+    },
+    "action_type": {
+      "enum": ["sleeping_cell.detected", "sleeping_cell.cleared", "cell_sleep", "cell_wake"]
+    },
+    "run_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "rapp_id": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9-]*$",
+      "description": "The rApp that raised the alert or requested the control action (a control_result repeats it)"
+    },
+    "rapp_version": {
+      "type": "string",
+      "minLength": 1
+    },
+    "producer": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9-]*$",
+      "description": "Who published this record: the rApp id for alert and control, 'sim' for control_result"
+    },
+    "target_dn": {
+      "type": "string",
+      "minLength": 1,
+      "description": "NRCellDU DN of the target cell (3GPP-style, as meas_obj_ldn), so O1 could address it"
+    },
+    "cell_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "gnb_id": {
+      "type": "integer"
+    },
+    "episode_id": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-5[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
+      "description": "uuid5 in the same namespace as action_id, of rapp_id|run_id|target_dn|episode|<episode start>, where the episode start is episode_start (alert) or the data_time of the cell_sleep that opened the episode (control). Pairs sleeping_cell.detected with .cleared, and cell_sleep with cell_wake; a control_result repeats it."
+    },
+    "data_time": {
+      "type": "string",
+      "format": "date-time",
+      "description": "begin_time (UTC) of the last ROP the decision used. For a control_result: that of its request."
+    },
+    "published_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "episode_start": {
+      "type": "string",
+      "format": "date-time",
+      "description": "alert: begin_time of the first ROP of the episode"
+    },
+    "confidence": {
+      "enum": ["suspected", "confirmed"],
+      "description": "alert: suspected on the cell's own signal, confirmed with neighbour evidence"
+    },
+    "evidence": {
+      "type": "object",
+      "additionalProperties": {
+        "type": ["number", "string", "boolean", "null"]
+      },
+      "description": "alert / control: the values behind the decision (flat; numbers, strings, booleans)"
+    },
+    "recommended_action": {
+      "enum": ["cell_restart", null],
+      "description": "alert: what an operator could do (a recommendation only; nothing acts on it)"
+    },
+    "reason": {
+      "type": "string",
+      "description": "control: why the rApp asks for it (for example night_low_load, neighbour_load_high, window_end)"
+    },
+    "status": {
+      "enum": ["applied", "rejected"],
+      "description": "control_result"
+    },
+    "effective_rop": {
+      "type": ["string", "null"],
+      "format": "date-time",
+      "description": "control_result: begin_time (UTC) of the first ROP the change applies to; null when rejected"
+    },
+    "reject_reason": {
+      "enum": ["unknown_cell", "already_asleep", "not_asleep", "too_late", "rate_limited", null],
+      "description": "control_result: why a request was rejected; null when applied. Never depends on the cell's faults, so results cannot reveal labels."
+    }
+  },
+  "allOf": [
+    {
+      "if": {"properties": {"record_type": {"const": "alert"}}},
+      "then": {
+        "required": ["episode_start", "confidence", "evidence", "recommended_action"],
+        "properties": {
+          "action_type": {"enum": ["sleeping_cell.detected", "sleeping_cell.cleared"]},
+          "status": false,
+          "effective_rop": false,
+          "reject_reason": false,
+          "reason": false
+        }
+      }
+    },
+    {
+      "if": {"properties": {"record_type": {"const": "control"}}},
+      "then": {
+        "required": ["reason", "evidence"],
+        "properties": {
+          "action_type": {"enum": ["cell_sleep", "cell_wake"]},
+          "status": false,
+          "effective_rop": false,
+          "reject_reason": false,
+          "episode_start": false,
+          "confidence": false,
+          "recommended_action": false
+        }
+      }
+    },
+    {
+      "if": {"properties": {"record_type": {"const": "control_result"}}},
+      "then": {
+        "required": ["status", "effective_rop", "reject_reason"],
+        "properties": {
+          "action_type": {"enum": ["cell_sleep", "cell_wake"]},
+          "producer": {"const": "sim"},
+          "episode_start": false,
+          "confidence": false,
+          "recommended_action": false,
+          "evidence": false,
+          "reason": false
+        },
+        "oneOf": [
+          {"properties": {"status": {"const": "applied"}, "effective_rop": {"type": "string"}, "reject_reason": {"type": "null"}}},
+          {"properties": {"status": {"const": "rejected"}, "effective_rop": {"type": "null"}, "reject_reason": {"type": "string"}}}
+        ]
+      }
+    }
+  ]
+}
