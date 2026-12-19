@@ -13,6 +13,14 @@ All notable changes to this project are listed here. The format follows
   fault's counter effect (UEs, RRC attempts, PRB use, availability) if and only if it is
   labelled. Test only; output and goldens are unchanged.
 
+### Changed
+
+- **Docs: faults.** `docs/faults.md` has a fault signature table (KPI signature and detection
+  difficulty per fault type), a note on the degradation rate, and a note on how a sleeping cell
+  (a fault) differs from the planned energy-saving sleep of v0.2.0. The README says the same in
+  one sentence, and the 0.2.0 roadmap row names the energy-saving sleep. The fault type name
+  `sleeping_cell` is unchanged.
+
 ## [0.1.0] - 2026-12-17
 
 First public release. A statistical simulator produces 3GPP TS 28.552 PM counters for
