@@ -158,7 +158,9 @@ cannot skip the other cells). Other views: `pm_15m`, `pm_1h`, `kpi_1h`, `kpi_cel
 Random faults (per cell or gNB, per day, from the seed) and scheduled ones are set under
 `faults` in the config; a stadium match and outage spillover are scenario events. Each fault gets
 a start and an end label on `ran.event.v1`, and each PM record lists its `active_faults`, so
-labels and data can be checked against each other (`make verify-run` does). Details:
+labels and data can be checked against each other (`make verify-run` does). A sleeping cell
+is a fault: the cell keeps broadcasting but serves nobody, and no alarm is raised. It is not
+energy-saving sleep. Details:
 [docs/faults.md](docs/faults.md); the model of each fault is in
 [ASSUMPTIONS](sim/engine/ASSUMPTIONS.md) F1–F7 and E1–E4.
 
@@ -215,7 +217,7 @@ Known deviations (details and reasons in
 | Version | Content |
 |---|---|
 | 0.1.0 (this release) | Simulator, faults and labels, Kafka → ClickHouse pipeline, KPIs, dashboards, `make e2e` |
-| 0.2.0 | A DME-like data API; a sleeping-cell detection rApp scored against the fault labels; an energy-saving rApp with a simulator action handler (cells put to sleep and woken) |
+| 0.2.0 | A DME-like data API; a sleeping-cell detection rApp scored against the fault labels; an energy-saving rApp with a simulator action handler (planned energy-saving sleep, not the sleeping_cell fault) |
 | later | Anomaly rApp; forecasting (models tracked in MLflow, a forecast topic); O-RAN SC Non-RT RIC integration (R1); observability and hardening (Prometheus, Loki, Tempo, alerts, an umbrella chart) |
 
 ## Development

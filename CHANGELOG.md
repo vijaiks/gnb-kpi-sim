@@ -7,9 +7,22 @@ All notable changes to this project are listed here. The format follows
 
 ### Added
 
+- **Test: fault edges in non-UTC runs** (`tests/test_fault_edges.py`). In America/Los_Angeles and
+  Asia/Tokyo, a sleeping cell across UTC midnight and an outage across local midnight (the
+  run-day boundary): from 30 minutes before to 30 minutes after each fault, a minute shows the
+  fault's counter effect (UEs, RRC attempts, PRB use, availability) if and only if it is
+  labelled. Test only; output and goldens are unchanged.
 - **Faults over KPIs dashboard:** two cell panels, "Active UEs (DRB.MeanActiveUeDl)" and
   "RRC attempts (RRC.ConnEstabAtt)", from the `pm_15m` / `pm_1h` rollups (Rollup variable) of
   the cell's DU and CU DN, with the same fault shading. A sleeping cell shows 0 on both.
+
+### Changed
+
+- **Docs: faults.** `docs/faults.md` has a fault signature table (KPI signature and detection
+  difficulty per fault type), a note on the degradation rate, and a note on how a sleeping cell
+  (a fault) differs from the planned energy-saving sleep of v0.2.0. The README says the same in
+  one sentence, and the 0.2.0 roadmap row names the energy-saving sleep. The fault type name
+  `sleeping_cell` is unchanged.
 
 ## [0.1.0] - 2026-12-17
 
