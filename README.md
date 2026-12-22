@@ -209,6 +209,7 @@ Known deviations (details and reasons in
 | Reproducibility, golden checksum, `fp_probe` | [docs/reproducibility.md](docs/reproducibility.md) |
 | `make e2e` and measured resources | [docs/e2e.md](docs/e2e.md) |
 | Dead letters, replay, troubleshooting | [docs/operations.md](docs/operations.md) |
+| Data API for rApps (in progress for 0.2.0; no auth in dev) | [docs/data-api.md](docs/data-api.md) |
 | Scenario config and record schemas | [config/scenario-1.v2.json](config/scenario-1.v2.json), [schemas/](schemas/) |
 | Changes | [CHANGELOG.md](CHANGELOG.md) |
 
