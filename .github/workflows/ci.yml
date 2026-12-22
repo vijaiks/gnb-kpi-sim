@@ -22,6 +22,8 @@ jobs:
       - run: uv sync --locked
       - run: uv run --locked ruff check .
       - run: uv run --locked ruff format --check .
+      # data_api/openapi.json is committed: fail if it no longer matches the app
+      - run: uv run --locked python -m data_api.openapi --check
 
   test:
     runs-on: ubuntu-latest
