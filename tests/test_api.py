@@ -8,6 +8,7 @@ from fastapi.testclient import TestClient
 from sim.api.app import create_app
 from sim.config import config_hash, load_scenario, read_config
 from sim.output import NullWriter, RecordValidator
+from sim.output.redis_latest import LatestCache
 from sim.run import schema_paths
 from sim.runner import InMemoryBus, Runner
 
@@ -86,3 +87,49 @@ def test_validation_errors(api) -> None:
     assert client.post("/v1/start", json={"run_id": "bad id"}).status_code == 422
     assert client.put("/v1/speed", json={"speed": "fast"}).status_code == 422
     assert client.post("/v1/stop").status_code == 409  # nothing running
+
+
+class _FakeRedis:
+    def __init__(self) -> None:
+        self.store: dict[str, str] = {}
+
+    def pipeline(self, transaction: bool = False):
+        return self
+
+    def set(self, key: str, value: str, ex: int) -> None:
+        self.store[key] = value
+
+    def execute(self) -> None:
+        pass
+
+
+def test_run_started_at_max_speed_writes_latest_once_paced() -> None:
+    """Decision 4 (Phase 4): /v1/pm/latest works in paced accelerated runs, also when the run
+    started at max speed and was slowed down through the control API."""
+    scn = load_scenario(CONFIG)
+    bus = InMemoryBus()
+    caches: list[LatestCache] = []
+
+    def make_cache():
+        caches.append(LatestCache(_FakeRedis(), scn.output.redis.latest_kpi_key, 120))
+        return caches[-1]
+
+    runner = Runner(
+        scn,
+        config_hash(read_config(CONFIG)),
+        bus,
+        make_writer=NullWriter,
+        make_validator=lambda: RecordValidator(schema_paths(REPO_ROOT)["pm"], mode="off"),
+        make_cache=make_cache,
+    )
+    with TestClient(create_app(lambda: (runner, bus))) as client:
+        start = {"run_id": "latest-1", "mode": "accelerated", "speed": "max"}
+        assert client.post("/v1/start", json=start).status_code == 202
+        assert client.put("/v1/speed", json={"speed": "6000"}).status_code == 202
+        end = time.monotonic() + 60
+        while not (caches and caches[0].writes):
+            assert time.monotonic() < end, "no latest record written after the speed change"
+            time.sleep(0.05)
+        client.post("/v1/stop")
+        runner.wait(30)
+    assert len(caches) == 1 and caches[0].writes % 306 == 0

@@ -217,7 +217,9 @@ class Runner:
         writer = None
         try:
             writer = self._make_writer()
-            cache = self._make_cache() if pacer.paced else None
+            # Latest records are written whenever the run is paced; a run started at max speed
+            # can be slowed down later (PUT /v1/speed), so it gets the cache too.
+            cache = self._make_cache() if req.mode != "backfill" else None
             summary = run_simulation(
                 self._scn,
                 req,
