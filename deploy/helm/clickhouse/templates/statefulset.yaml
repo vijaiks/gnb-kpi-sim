@@ -36,6 +36,13 @@ spec:
                   key: {{ .Values.auth.passwordKey }}
             - name: CLICKHOUSE_DEFAULT_ACCESS_MANAGEMENT
               value: "0"
+            {{- if .Values.dataApiUser.enabled }}
+            - name: CLICKHOUSE_DATA_API_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.dataApiUser.existingSecret }}
+                  key: {{ .Values.dataApiUser.passwordKey }}
+            {{- end }}
           ports:
             - name: http
               containerPort: {{ .Values.service.httpPort }}
@@ -68,6 +75,12 @@ spec:
             - name: config
               mountPath: /etc/clickhouse-server/users.d/zz-gnb-kpi-sim-users.xml
               subPath: zz-gnb-kpi-sim-users.xml
+              readOnly: true
+            {{- end }}
+            {{- if .Values.dataApiUser.enabled }}
+            - name: config
+              mountPath: /etc/clickhouse-server/users.d/zz-gnb-kpi-sim-data-api.xml
+              subPath: zz-gnb-kpi-sim-data-api.xml
               readOnly: true
             {{- end }}
       volumes:

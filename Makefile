@@ -19,6 +19,7 @@ KAFKA_RELEASE    := kafka
 APICURIO_RELEASE := apicurio
 REDIS_RELEASE    := redis
 SIM_RELEASE      := sim
+DATA_API_RELEASE := data-api
 OUTPUT           ?= kafka
 ARGS             ?= status
 UV               ?= uv
@@ -65,9 +66,15 @@ SIM_ARGS := $(SIM_RELEASE) deploy/helm/sim \
 	--set image.repository=$(SIM_IMAGE_REPO) \
 	--set image.tag=$(SIM_IMAGE_TAG)
 
+# The data API runs in the ClickHouse namespace from the simulator image
+DATA_API_ARGS := $(DATA_API_RELEASE) deploy/helm/data-api \
+	--namespace $(CH_NS) \
+	--set image.repository=$(SIM_IMAGE_REPO) \
+	--set image.tag=$(SIM_IMAGE_TAG)
+
 .PHONY: help install lock lint format test versions check-context template up-dev migrate verify-dev \
 	grafana-port-forward down docker-build kind-load ch-port-forward backfill-local pm-check \
-	backfill-dev dashboards gen-sql register-schemas schema-check sim-up sim-ctl pipeline-check drop-run replay-errors verify-run kafka-consumers kafka-reattach \
+	backfill-dev dashboards gen-sql register-schemas schema-check sim-up sim-ctl data-api-up data-api-port-forward data-api-openapi pipeline-check drop-run replay-errors verify-run kafka-consumers kafka-reattach \
 	test-integration e2e golden-check golden-update cluster-dev wait-ingested
 
 help: ## List targets
@@ -105,6 +112,7 @@ template: ## Render all releases locally (no cluster changes)
 	$(HELM) template $(APICURIO_ARGS)
 	$(HELM) template $(REDIS_ARGS)
 	$(HELM) template $(SIM_ARGS)
+	$(HELM) template $(DATA_API_ARGS)
 
 cluster-dev: ## Create the kind cluster KIND_CLUSTER (default dev, context kind-dev) from deploy/kind/dev.yaml; no-op if it exists
 	@if kind get clusters 2>/dev/null | grep -qx '$(KIND_CLUSTER)'; then \
@@ -143,6 +151,7 @@ grafana-port-forward: check-context ## Open Grafana on http://localhost:3000
 # Helm never deletes CRDs; Strimzi's are cluster-scoped, so down removes them explicitly.
 down: check-context ## Remove all releases, the Strimzi CRDs and the sim, obs and data namespaces (incl. PVCs, Secrets)
 	-$(HELM) uninstall $(SIM_RELEASE) --namespace $(SIM_NS) --wait
+	-$(HELM) uninstall $(DATA_API_RELEASE) --namespace $(CH_NS) --wait
 	-$(HELM) uninstall $(GRAFANA_RELEASE) --namespace $(OBS_NS) --wait
 	-$(HELM) uninstall $(CH_RELEASE) --namespace $(CH_NS) --wait
 	-$(HELM) uninstall $(APICURIO_RELEASE) --namespace $(CH_NS) --wait
@@ -202,6 +211,18 @@ sim-up: check-context docker-build kind-load ## Build, load and (re)deploy the s
 	$(HELM) upgrade --install $(SIM_ARGS) --wait --timeout 5m
 	$(KUBECTL) -n $(SIM_NS) rollout restart deploy/sim
 	$(KUBECTL) -n $(SIM_NS) rollout status deploy/sim --timeout=180s
+
+data-api-up: check-context docker-build kind-load ## Build, load and (re)deploy the data API (ns data; read-only ClickHouse user)
+	deploy/scripts/ensure-secrets.sh $(EXPECTED_CONTEXT) $(CH_NS) $(OBS_NS) $(SIM_NS)
+	$(HELM) upgrade --install $(DATA_API_ARGS) --wait --timeout 5m
+	$(KUBECTL) -n $(CH_NS) rollout restart deploy/data-api
+	$(KUBECTL) -n $(CH_NS) rollout status deploy/data-api --timeout=180s
+
+data-api-port-forward: check-context ## Open the data API on http://localhost:8080 (docs: /docs; no auth in dev)
+	$(KUBECTL) -n $(CH_NS) port-forward svc/$(DATA_API_RELEASE) 8080:8080
+
+data-api-openapi: ## Regenerate data_api/openapi.json after changing the API (CI checks it)
+	$(UV) run --locked python -m data_api.openapi
 
 sim-ctl: check-context ## Control API: make sim-ctl ARGS="start --run-id X --mode accelerated --speed max --days 90" (status|stop|speed N|seed N|run_id X|wait)
 	$(KUBECTL) -n $(SIM_NS) exec deploy/sim -- python -m sim.api.client $(ARGS)

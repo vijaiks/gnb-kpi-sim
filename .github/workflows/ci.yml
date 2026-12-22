@@ -55,6 +55,8 @@ jobs:
           --build-arg UV_VERSION="$UV_VERSION"
           -t gnb-kpi-sim:ci .
       - run: docker run --rm gnb-kpi-sim:ci
+      # The data API ships in the same image: it imports, and its OpenAPI matches the committed file
+      - run: docker run --rm gnb-kpi-sim:ci python -m data_api.openapi --check
 
   golden:
     # 1-day run to Parquet without a cluster: every record schema-validated, files read back

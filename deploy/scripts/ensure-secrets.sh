@@ -46,6 +46,15 @@ for ns in "${CONSUMER_NS[@]}"; do
   echo "sync   $ns/clickhouse-auth"
 done
 
+# Read-only ClickHouse user of the data API (deploy/helm/clickhouse dataApiUser); the data API
+# runs in the ClickHouse namespace, so the Secret is not copied anywhere else.
+if has_secret "$CH_NS" clickhouse-data-api-auth; then
+  echo "keep   $CH_NS/clickhouse-data-api-auth"
+else
+  apply_secret "$CH_NS" clickhouse-data-api-auth password "$(rand)"
+  echo "create $CH_NS/clickhouse-data-api-auth"
+fi
+
 if has_secret "$OBS_NS" grafana-admin; then
   echo "keep   $OBS_NS/grafana-admin"
 else

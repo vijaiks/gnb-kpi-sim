@@ -35,3 +35,33 @@ data:
       </users>
     </clickhouse>
   {{- end }}
+  {{- with .Values.dataApiUser }}
+  {{- if .enabled }}
+  # Read-only user of the data API: readonly = 1 (no writes, no setting changes), SELECT on
+  # one database only, per-query limits. Password from the environment (the Secret).
+  zz-gnb-kpi-sim-data-api.xml: |
+    <clickhouse>
+      <profiles>
+        <{{ .name }}_readonly>
+          <readonly>1</readonly>
+          <max_execution_time>{{ int .maxExecutionTime }}</max_execution_time>
+          <max_memory_usage>{{ int64 .maxMemoryUsage }}</max_memory_usage>
+          <max_concurrent_queries_for_user>{{ int .maxConcurrentQueries }}</max_concurrent_queries_for_user>
+        </{{ .name }}_readonly>
+      </profiles>
+      <users>
+        <{{ .name }}>
+          <password from_env="CLICKHOUSE_DATA_API_PASSWORD" />
+          <profile>{{ .name }}_readonly</profile>
+          <quota>default</quota>
+          <networks>
+            <ip>::/0</ip>
+          </networks>
+          <grants>
+            <query>GRANT SELECT ON {{ .database }}.*</query>
+          </grants>
+        </{{ .name }}>
+      </users>
+    </clickhouse>
+  {{- end }}
+  {{- end }}
