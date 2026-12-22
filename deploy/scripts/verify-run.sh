@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # PASS/FAIL check of one run's ingestion (exit 1 on any failure):
 #   sim_runs status completed|stopped, pm_1m FINAL rows = rows the producer delivered,
-#   no duplicate keys, a complete LDN x ROP grid, consumer lag 0 on the three ClickHouse groups
+#   no duplicate keys, a complete LDN x ROP grid, consumer lag 0 on every ClickHouse group
 #   (a group whose ClickHouse Kafka table lost its partitions is named, with the repair),
 #   no pm_kafka_errors rows for the run (parse or server errors), and the fault labels:
 #   every fault / scenario event has a start and an end label (the end is the planned end, or

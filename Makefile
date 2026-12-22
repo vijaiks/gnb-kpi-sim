@@ -224,7 +224,7 @@ replay-errors: check-context ## Re-ingest ran.pm.v1 server-class errors (memory/
 wait-ingested: check-context ## Wait until RUN_ID has finished and is fully ingested (lag 0 on every ClickHouse group); TIMEOUT s, default 900
 	deploy/scripts/wait-ingested.sh $(EXPECTED_CONTEXT) $(CH_NS) $(RUN_ID) $(or $(TIMEOUT),900)
 
-drop-run: check-context ## Delete RUN_ID (pm_1m, sim_runs, ran_events); waits for run end + lag 0 (TIMEOUT s, default 120), else refuses
+drop-run: check-context ## Delete RUN_ID (pm_1m, sim_runs, ran_events, topology, rapp_actions); waits for run end + lag 0 (TIMEOUT s, default 120), else refuses
 	deploy/scripts/drop-run.sh $(EXPECTED_CONTEXT) $(CH_NS) $(RUN_ID) $(TIMEOUT)
 
 test-integration: check-context ## Run tests/integration against the kind-dev ClickHouse (throwaway db gnb_it)

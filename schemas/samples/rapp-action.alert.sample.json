@@ -1,0 +1,27 @@
+{
+  "record_type": "alert",
+  "action_id": "d948be49-210e-5555-8753-caa7ac4dd51a",
+  "action_type": "sleeping_cell.detected",
+  "run_id": "p4-90d",
+  "rapp_id": "sleeping-cell",
+  "rapp_version": "0.2.0",
+  "producer": "sleeping-cell",
+  "target_dn": "ManagedElement=gnb1001,GNBDUFunction=1,NRCellDU=3",
+  "cell_id": "gnb1001-c003",
+  "gnb_id": 1001,
+  "episode_id": "2b9592c6-adb8-5f46-a669-bd64656e90b3",
+  "data_time": "2026-02-13T17:03:00Z",
+  "published_at": "2026-12-19T12:00:00.000Z",
+  "episode_start": "2026-02-13T16:59:00Z",
+  "confidence": "confirmed",
+  "evidence": {
+    "silent_minutes": 5,
+    "mean_active_ue_dl": 0.0,
+    "rrc_conn_estab_att": 0,
+    "cell_avail_pct": 100.0,
+    "nbr_ho_failures": 41,
+    "nbr_ho_failures_baseline_median": 3.0,
+    "nbr_ho_failures_baseline_mad": 1.5
+  },
+  "recommended_action": "cell_restart"
+}

@@ -1,11 +1,12 @@
 #!/usr/bin/env bash
-# Remove one run from ClickHouse (pm_1m partition, sim_runs row, ran_events labels) so its
+# Remove one run from ClickHouse (pm_1m partition, sim_runs row, ran_events labels, topology,
+# rapp_actions) so its
 # run_id can be reused. In Kafka mode the simulator never touches ClickHouse, so this is the
 # consumer-side step.
 #
 # Refuses to drop while data of the run may still arrive: the run must be finished (sim_runs
 # status completed, stopped or failed, i.e. its run_completed / run_stopped / run_failed record
-# from sim.run.v1 has been ingested) and the lag of all three ClickHouse consumer groups must
+# from sim.run.v1 has been ingested) and the lag of every ClickHouse consumer group must
 # be 0. Otherwise it re-checks every POLL seconds up to TIMEOUT seconds, then refuses (exit 1)
 # and says why. Records still in Kafka would otherwise land after the drop and resurrect part
 # of the run.
@@ -36,5 +37,7 @@ fi
 ALTER TABLE default.pm_1m DROP PARTITION {run:String};
 DELETE FROM default.sim_runs WHERE run_id = {run:String};
 DELETE FROM default.ran_events WHERE run_id = {run:String};
+DELETE FROM default.topology WHERE run_id = {run:String};
+DELETE FROM default.rapp_actions WHERE run_id = {run:String};
 SQL
-echo "dropped run $RUN_ID from pm_1m, sim_runs and ran_events"
+echo "dropped run $RUN_ID from pm_1m, sim_runs, ran_events, topology and rapp_actions"

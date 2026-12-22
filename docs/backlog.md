@@ -16,8 +16,8 @@ is expected to be picked up.
   - **Never in `active_faults`**, and no label on `ran.event.v1`, which stays the
     fault-label stream for ML.
   - **Recorded as an applied action:** the handler publishes each sleep and wake with the
-    minute it took effect and the target DNs. The topic is probably `rapp.action.v1` with an
-    applied status; the Phase 4 plan decides the topic and the ClickHouse table.
+    minute it took effect and the target DNs: a `control_result` record (`applied` or
+    `rejected`) on `rapp.action.v1`, stored in `rapp_actions` (decided in the Phase 4 plan).
     `make verify-run` checks that every action is applied once, and that sleeps and wakes pair
     up.
   - **No handover failures into the sleeping cell:** it stops broadcasting, so neighbours have
@@ -27,9 +27,12 @@ is expected to be picked up.
     pro-rata sharing when several cells ask the same neighbour. The radio is at sleep power,
     as in P1 for an outage.
 
-  Before implementing, check in TS 28.552 / 28.554 how energy-saving time counts in
-  `CellAvailNRCellDU` and in the cell availability KPI (6.11.1), and record the choice in
-  ASSUMPTIONS.md.
+  Availability (decided in the Phase 4 plan): TS 28.552 5.1.4.1.4 counts the seconds the
+  NRCellDU is enabled and unlocked and leaves how those states are set to the implementation.
+  The cell stays unlocked and is asleep on purpose, so `CellAvailNRCellDU` stays 100 during
+  energy-saving sleep. The vendor counter `VS.EsSleepTime` (seconds asleep in the ROP) is added
+  to the NRCellDU record only when it is above 0, so runs without actions stay bit-identical.
+  Record both in ASSUMPTIONS.md with the implementation.
 
   **Acceptance test** (`tests/test_energy_saving_vs_sleeping_cell.py`): same seed, day, cell
   and minute window in three runs, with random faults off. Run A has a scheduled
@@ -52,7 +55,30 @@ is expected to be picked up.
   - **No change to existing behaviour:** `tests/test_fault_signatures.py` and the goldens
     still pass, because runs without actions are unchanged.
 
+- **Flaky `schema-compat` job: a stalled 404 body from a freshly started Apicurio.** It has
+  failed once in 36 runs on GitHub (run 50127180748, attempt 1, 2026-12-17); the re-run passed.
+  - What failed: `test_manifest_versions_register_and_rules_apply`, the first test that writes
+    to the registry. Its first call is the existence check
+    `GET /groups/gnb-kpi-sim/artifacts/ran.event.v1-value`. The 404 status line and headers
+    arrived at once, but reading the 247-byte body hit the client's 15 s socket timeout
+    (`Registry.call` reads `e.read()` on every `HTTPError`; `TimeoutError` in
+    `http.client._safe_read`). The job's readiness loop had already seen
+    `/system/info` answer, so the registry was up.
+  - Not reproduced locally: on 4 fresh containers of the same image (ARM64), the first 404 body
+    arrived in 0.07–0.16 s, about 10× slower than later 404s (0.01–0.02 s). So the first error
+    response of a fresh registry is a cold path. On a 2-vCPU GitHub runner that cold path most
+    likely stalled; why the body stalled while the headers did not is not known.
+  - Fix:
+    - the client ignores the body of a 404 from an existence check;
+    - idempotent GETs are retried once on a timeout;
+    - the CI readiness loop also waits for one complete 404 round trip, not only
+      `/system/info`.
+
 ## Phase 6
+
+- **OAuth2 for the data API.** In dev the data API has no authentication (the README says so).
+  O-RAN R1 uses OAuth2 client credentials; add it with the R1 adapter or the hardening work,
+  with tokens issued in-cluster and no secrets in the repo.
 
 - **Consider a time-sorted projection on `pm_1m` for cross-cell time-range queries at larger
   scale.** `pm_1m` is sorted cell-first (`run_id, meas_obj_class, meas_obj_ldn, begin_time`),
@@ -93,6 +119,12 @@ is expected to be picked up.
 - **One engine entry point.** `Engine.day` (cells only) and `Engine.day_with_gnbs` (cells and
   gNBs) exist side by side. Replace both with one call that returns a single result with cells
   and gNBs (as `SimDay` does), and update the tests that use `Engine.day` directly.
+
+- **Per-cell radio power counter.** `PEE` records are per gNB, so energy saving shows as the
+  gNB's energy falling, not per cell (Phase 4 decision). A vendor counter on NRCellDU (for
+  example `VS.RuAvgPower`, mean radio-unit input power of the cell over the ROP, from the same
+  per-second model as P1) would show it per cell. It changes every NRCellDU record: new goldens,
+  a new pm schema version and a CHANGELOG entry.
 
 ## Developer tooling (phase to be decided)
 

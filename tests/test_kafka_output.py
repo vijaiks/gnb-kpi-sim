@@ -23,7 +23,8 @@ from .conftest import REPO_ROOT
 CONFIG = REPO_ROOT / "config/scenario-1.v2.json"
 SCHEMAS = schema_paths(REPO_ROOT)
 MANIFEST = Manifest.load(REPO_ROOT / "schemas/registry.json")
-GLOBAL_IDS = {"pm": 101, "topology": 102, "run": 103, "event": 2**40 + 7}  # > 4 bytes too
+# event: a global id above 4 bytes too
+GLOBAL_IDS = {"pm": 101, "topology": 102, "run": 103, "event": 2**40 + 7, "action": 104}
 RESOLVED = {
     k: Resolved(
         MANIFEST.group,

@@ -47,7 +47,7 @@ def test_manifest_covers_every_topic_schema_with_versions() -> None:
     cfg = json.loads((REPO_ROOT / "config/scenario-1.v2.json").read_text())
     topics = cfg["output"]["kafka"]["topics"]
     assert m.group == "gnb-kpi-sim" and m.compatibility == "BACKWARD"
-    assert set(m.artifacts) == {"pm", "event", "topology", "run"}
+    assert set(m.artifacts) == {"pm", "event", "topology", "run", "action"}
     for kind, a in m.artifacts.items():
         assert a.artifact == f"{topics[kind]}-value"
         schema = json.loads((SCHEMAS / a.file).read_text())
@@ -62,7 +62,7 @@ def test_register_is_strict_and_resolve_checks_content(tmp_path) -> None:
     m = Manifest.load(SCHEMAS / "registry.json")
     reg = FakeRegistry()
     log = register(reg, m, SCHEMAS)
-    assert [line.split()[0] for line in log] == ["created"] * 4
+    assert [line.split()[0] for line in log] == ["created"] * len(m.artifacts)
     assert all(line.startswith("unchanged") for line in register(reg, m, SCHEMAS))  # re-run
     enable_rules(reg, m)
     assert all(r == {"COMPATIBILITY": "BACKWARD"} for r in reg.rules.values())
@@ -72,6 +72,7 @@ def test_register_is_strict_and_resolve_checks_content(tmp_path) -> None:
         "event": 2,
         "topology": 3,
         "run": 4,
+        "action": 5,
     }
     assert ids["pm"].sha256 == sha256((SCHEMAS / "pm-record.schema.json").read_text())
     # a changed file under an already registered version is refused, and not resolved
