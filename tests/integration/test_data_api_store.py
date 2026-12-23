@@ -11,6 +11,7 @@ import json
 import os
 from datetime import UTC, datetime
 from itertools import islice
+from uuid import NAMESPACE_URL, uuid5
 
 import pytest
 from fastapi.testclient import TestClient
@@ -246,3 +247,50 @@ def test_actions_pages_filters_and_redelivery(api, ch) -> None:
     assert api.get("/v1/actions", params=other).json()["items"] == []
     by_dn = {**WINDOW, "dn": sample["target_dn"], "record_type": "control"}
     assert api.get("/v1/actions", params=by_dn).json()["items"] == []
+
+
+def test_dashboard_rapp_episode_annotations_run(ch) -> None:
+    """The Faults over KPIs annotation queries of rApp episodes, with Grafana's macros filled
+    in: one closed and one open episode on the selected cell, one on another cell."""
+    sample = json.loads((REPO_ROOT / "schemas/samples/rapp-action.alert.sample.json").read_text())
+    dn = sample["target_dn"]
+
+    def alert(i: int, ep: str, at: str, kind: str, target: str = dn) -> dict:
+        ids = (f"00000000-0000-5000-8000-{i:012d}", str(uuid5(NAMESPACE_URL, ep)))
+        return dict(sample, run_id="it-anno", action_id=ids[0], episode_id=ids[1],
+                    episode_start="2026-01-06T02:00:00Z", data_time=at, target_dn=target,
+                    action_type=f"sleeping_cell.{kind}")  # fmt: skip
+
+    insert(ch, "rapp_actions_ingest", [
+        alert(1, "ep-closed", "2026-01-06T02:04:00Z", "detected"),
+        alert(2, "ep-closed", "2026-01-06T02:30:00Z", "cleared"),
+        alert(3, "ep-open", "2026-01-06T05:04:00Z", "detected"),
+        alert(4, "ep-other", "2026-01-06T02:04:00Z", "detected", target="other-dn"),
+    ])  # fmt: skip
+    dash = json.loads((REPO_ROOT / "dashboards/grafana/faults-over-kpis.json").read_text())
+    anns = [a for a in dash["annotations"]["list"] if "rapp_actions" in str(a.get("target"))]
+    fill = {
+        "${run}": "it-anno",
+        "$__fromTime": "toDateTime64('2026-01-06 00:00:00', 0, 'UTC')",
+        "$__toTime": "toDateTime64('2026-01-07 00:00:00', 0, 'UTC')",
+        "${scope}": "cell",
+        "${gnb}": "1001",
+        "${du_ldn}": dn,
+        "${cu_ldn}": "cu",
+        "default.": f"{DB}.",
+    }
+    rows = {}
+    for a in anns:
+        sql = a["target"]["rawSql"]
+        for k, v in fill.items():
+            sql = sql.replace(k, v)
+        rows[a["name"]] = ch.query(sql + " ORDER BY timeEnd").result_rows
+    confirmed = rows["rApp episode (confirmed)"]
+    assert rows["rApp episode (suspected)"] == []
+    assert [(str(r[0]), str(r[1])) for r in confirmed] == [
+        ("2026-01-06 02:00:00", "2026-01-06 02:30:00"),
+        ("2026-01-06 02:00:00", "2026-01-06 05:04:00"),
+    ]
+    closed, open_ = (str(uuid5(NAMESPACE_URL, e)) for e in ("ep-closed", "ep-open"))
+    assert confirmed[0][2] == f"sleeping-cell: confirmed sleeping_cell, episode {closed}"
+    assert confirmed[1][2] == f"sleeping-cell: confirmed sleeping_cell (open), episode {open_}"

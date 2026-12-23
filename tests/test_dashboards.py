@@ -40,13 +40,29 @@ def test_every_view_query_passes_the_run_and_the_dashboard_range() -> None:
 
 
 def test_one_coloured_annotation_query_per_fault_type() -> None:
-    anns = [a for a in FAULTS["annotations"]["list"] if "target" in a]
+    anns = [
+        a
+        for a in FAULTS["annotations"]["list"]
+        if "fault_periods" in a.get("target", {}).get("rawSql", "")
+    ]
     types = [re.search(r"WHERE type = '(\w+)'", a["target"]["rawSql"]).group(1) for a in anns]
     assert sorted(types) == sorted(EVENT_TYPES)
     assert len({a["iconColor"] for a in anns}) == len(anns)
     for a in anns:
         sql = a["target"]["rawSql"]
         assert "AS time" in sql and "AS timeEnd" in sql and "AS text" in sql
+
+
+def test_rapp_episode_annotations_per_confidence() -> None:
+    anns = [a for a in FAULTS["annotations"]["list"] if "rapp_actions" in str(a.get("target"))]
+    assert [a["name"] for a in anns] == ["rApp episode (confirmed)", "rApp episode (suspected)"]
+    colours = {a["iconColor"] for a in FAULTS["annotations"]["list"] if "target" in a}
+    assert len(colours) == len([a for a in FAULTS["annotations"]["list"] if "target" in a])
+    for a, conf in zip(anns, ("confirmed", "suspected"), strict=True):
+        sql = a["target"]["rawSql"]
+        assert f"confidence = '{conf}'" in sql and "run_id = '${run}'" in sql
+        assert "AS time" in sql and "AS timeEnd" in sql and "AS text" in sql
+        assert "record_type = 'alert'" in sql and "GROUP BY rapp_id, episode_id" in sql
 
 
 def test_variables_chain_run_gnb_cell_and_the_fault_table_flags_label_status() -> None:

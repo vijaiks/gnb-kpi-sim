@@ -29,6 +29,7 @@ RUN uv sync --locked --no-dev --no-install-project
 COPY sim/ sim/
 COPY data_api/ data_api/
 COPY rapps/ rapps/
+COPY scoring/ scoring/
 COPY config/ config/
 COPY schemas/ schemas/
 RUN uv sync --locked --no-dev --no-editable \
