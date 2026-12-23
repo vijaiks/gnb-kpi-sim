@@ -208,3 +208,41 @@ def test_topology_and_runs(api) -> None:
     ]
     resp = api.get("/v1/topology", params={"run_id": "not-a-run"})
     assert resp.status_code == 404
+
+
+def test_actions_pages_filters_and_redelivery(api, ch) -> None:
+    sample = json.loads((REPO_ROOT / "schemas/samples/rapp-action.alert.sample.json").read_text())
+    recs = [
+        dict(
+            sample,
+            run_id=RUN,
+            action_id=f"00000000-0000-5000-8000-{i:012d}",
+            data_time=f"2026-01-06T02:{i:02d}:00Z",
+            confidence="confirmed" if i % 2 else "suspected",
+            recommended_action=None if i % 2 == 0 else "cell_restart",
+        )
+        for i in range(7)
+    ]
+    recs.append(dict(recs[0], action_type="sleeping_cell.cleared", record_type="alert",
+                     action_id="00000000-0000-5000-8000-999999999999"))  # fmt: skip
+    insert(ch, "rapp_actions_ingest", recs)
+    insert(ch, "rapp_actions_ingest", [dict(recs[1], published_at="2026-12-19T13:00:00.000Z")])
+    params = {**WINDOW, "rapp_id": "sleeping-cell", "limit": 3}
+    items, pages = all_pages(api, "/v1/actions", params)
+    assert pages == 3 and len(items) == 8  # the redelivered record counts once (FINAL)
+    keys = [(a["data_time"], a["action_id"]) for a in items]
+    assert keys == sorted(keys)
+    assert items[0]["evidence"]["silent_minutes"] == 5
+    by_id = {a["action_id"]: a for a in items}
+    assert by_id[recs[0]["action_id"]]["recommended_action"] is None
+    assert by_id[recs[1]["action_id"]]["recommended_action"] == "cell_restart"
+    # rapp_actions keeps the first publication of an action_id
+    assert by_id[recs[1]["action_id"]]["published_at"].startswith("2026-12-19T12:00:00")
+    cleared = api.get(
+        "/v1/actions", params={**WINDOW, "action_type": "sleeping_cell.cleared"}
+    ).json()["items"]
+    assert [a["action_id"] for a in cleared] == ["00000000-0000-5000-8000-999999999999"]
+    other = {**WINDOW, "rapp_id": "energy-saving"}
+    assert api.get("/v1/actions", params=other).json()["items"] == []
+    by_dn = {**WINDOW, "dn": sample["target_dn"], "record_type": "control"}
+    assert api.get("/v1/actions", params=by_dn).json()["items"] == []

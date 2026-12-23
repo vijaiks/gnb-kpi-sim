@@ -215,6 +215,206 @@
   },
   "openapi": "3.1.0",
   "paths": {
+    "/v1/actions": {
+      "get": {
+        "description": "rapp.action.v1 records (alerts, control requests, control results) with data_time in\n[from, to), in the record shape of schemas/rapp-action.schema.json; ordered by\ndata_time, action_id and record_type. The first record of each id wins.",
+        "operationId": "actions__v1_actions_get",
+        "parameters": [
+          {
+            "description": "run id (see /v1/runs)",
+            "in": "query",
+            "name": "run_id",
+            "required": true,
+            "schema": {
+              "description": "run id (see /v1/runs)",
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$",
+              "title": "Run Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "inclusive, ISO 8601 with zone",
+            "in": "query",
+            "name": "from",
+            "required": true,
+            "schema": {
+              "description": "inclusive, ISO 8601 with zone",
+              "format": "date-time",
+              "title": "From",
+              "type": "string"
+            }
+          },
+          {
+            "description": "exclusive, ISO 8601 with zone",
+            "in": "query",
+            "name": "to",
+            "required": true,
+            "schema": {
+              "description": "exclusive, ISO 8601 with zone",
+              "format": "date-time",
+              "title": "To",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "rapp_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 64,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Rapp Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "record_type",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "alert",
+                    "control",
+                    "control_result"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Record Type"
+            }
+          },
+          {
+            "in": "query",
+            "name": "action_type",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 64,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Action Type"
+            }
+          },
+          {
+            "description": "meas_obj_ldn / DN",
+            "in": "query",
+            "name": "dn",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 512,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "meas_obj_ldn / DN",
+              "title": "Dn"
+            }
+          },
+          {
+            "description": "rows per page",
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 1000,
+              "description": "rows per page",
+              "maximum": 10000,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "from next_page_token",
+            "in": "query",
+            "name": "page_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 1024,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "from next_page_token",
+              "title": "Page Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Page"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/problem+json": {}
+            },
+            "description": "Invalid parameter, window or page token"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/problem+json": {}
+            },
+            "description": "Unknown run, cell or data type"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/problem+json": {}
+            },
+            "description": "ClickHouse, Redis or the schema registry is unavailable"
+          }
+        },
+        "summary": "Actions ",
+        "tags": [
+          "actions"
+        ]
+      }
+    },
     "/v1/datatypes": {
       "get": {
         "description": "Data types offered (the DME data type catalogue).",

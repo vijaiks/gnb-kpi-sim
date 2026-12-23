@@ -33,6 +33,7 @@ def test_document_paths_and_problem_responses() -> None:
         "/v1/pm/latest",
         "/v1/kpi",
         "/v1/faults",
+        "/v1/actions",
     }
     for path, ops in doc["paths"].items():
         assert path.startswith("/v1/")

@@ -20,6 +20,7 @@ PM_LATEST_KEY (pm:latest:{meas_obj_ldn}), SCHEMA_REGISTRY_URL, SCHEMA_MANIFEST
 
 from __future__ import annotations
 
+import json
 import os
 from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
@@ -128,6 +129,30 @@ def pm_record(row: dict[str, Any]) -> dict[str, Any]:
         "measurements": {**row["counters"], **row["dists"]},
         "vendor_ext": dict(row["vendor_ext"]),
     }
+
+
+ACTION_COMMON = (
+    "record_type", "action_id", "action_type", "run_id", "rapp_id", "rapp_version", "producer",
+    "target_dn", "cell_id", "gnb_id", "episode_id", "data_time", "published_at",
+)  # fmt: skip
+ACTION_FIELDS = {
+    "alert": ("episode_start", "confidence", "evidence", "recommended_action"),
+    "control": ("reason", "evidence"),
+    "control_result": ("status", "effective_rop", "reject_reason"),
+}
+
+
+def action_record(row: dict[str, Any]) -> dict[str, Any]:
+    """rapp_actions row -> rapp.action.v1 record (the fields of its record_type)."""
+    out = {k: row[k] for k in ACTION_COMMON}
+    for k in ACTION_FIELDS.get(row["record_type"], ()):
+        v = row[k]
+        if k == "evidence":
+            v = json.loads(v) if v else {}
+        elif k in ("recommended_action", "reject_reason") and v == "":
+            v = None
+        out[k] = v
+    return _jsonable(out)
 
 
 def create_app(build: Callable[[], Deps] | None = None) -> FastAPI:
@@ -382,6 +407,46 @@ def create_app(build: Callable[[], Deps] | None = None) -> FastAPI:
             "window": {"from": iso(start), "to": iso(end)},
             "kpis": wanted,
         }
+
+    # -- rApp actions ---------------------------------------------------------------------
+    @app.get("/v1/actions", response_model=Page, tags=["actions"])
+    def actions_(
+        run_id: RunId,
+        start: From,
+        end: To,
+        rapp_id: Annotated[str | None, Query(max_length=64)] = None,
+        record_type: Literal["alert", "control", "control_result"] | None = None,
+        action_type: Annotated[str | None, Query(max_length=64)] = None,
+        dn: Dn = None,
+        limit: Limit = DEFAULT_LIMIT,
+        page_token: Token = None,
+    ) -> dict[str, Any]:
+        """rapp.action.v1 records (alerts, control requests, control results) with data_time in
+        [from, to), in the record shape of schemas/rapp-action.schema.json; ordered by
+        data_time, action_id and record_type. The first record of each id wins."""
+        start, end = paging.window(start, end)
+        known_run(run_id)
+        params = {
+            "ep": "actions",
+            "run_id": run_id,
+            "from": ch_time(start),
+            "to": ch_time(end),
+            "rapp": rapp_id,
+            "rt": record_type,
+            "at": action_type,
+            "dn": dn,
+        }
+        after = paging.decode_token(page_token, params, 3)
+        rows = deps().store.actions(
+            run_id, start, end, rapp_id, record_type, action_type, dn, limit, after
+        )
+        rows, token = _page(
+            rows,
+            limit,
+            params,
+            lambda r: [ch_time(r["data_time"]), r["action_id"], r["record_type"]],
+        )
+        return {"items": [action_record(r) for r in rows], "next_page_token": token}
 
     # -- fault labels ---------------------------------------------------------------------
     @app.get("/v1/faults", response_model=Page, tags=["evaluation"])
