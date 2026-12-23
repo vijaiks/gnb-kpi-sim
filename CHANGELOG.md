@@ -32,12 +32,25 @@ All notable changes to this project are listed here. The format follows
   checked in CI. It runs in namespace `data` (`make data-api-up`) as the ClickHouse user
   `data_api`: readonly, `SELECT` on `default` only, with query limits. Its password is in a
   Secret from `ensure-secrets.sh`. No authentication in dev.
+- **Sleeping-cell rApp** (`rapps/sleeping_cell`, [docs/rapps.md](docs/rapps.md)): it replays a
+  run through the data API and publishes `sleeping_cell.detected` / `.cleared` alerts on
+  `rapp.action.v1`, sharing one `episode_id` per episode.
+  - Signal (a): the cell is available but has no UEs and no RRC attempts for 5 minutes.
+  - Signal (b): its neighbours' failed handovers are above a median + MAD baseline for the
+    same hour of the week. With (b) the alert is "confirmed", without it "suspected".
+  - It runs as a Job (`make rapp-sleeping-cell RUN_ID=...`) or locally.
+- **rApp data API client** (`rapps/common/client.py`): it has no method for `/v1/faults` and
+  refuses any path outside the ones rApps may read. `tests/test_rapps_no_labels.py` checks the
+  client, the rApp sources and imports, and a full replay through the API.
+- **`DATA_API_EVALUATION`** (chart value `evaluation.enabled`, default on): when off,
+  `/v1/faults` answers 404 `evaluation-disabled` and the `fault` data type is not listed.
 - **Faults over KPIs dashboard:** two cell panels, "Active UEs (DRB.MeanActiveUeDl)" and
   "RRC attempts (RRC.ConnEstabAtt)", from the `pm_15m` / `pm_1h` rollups (Rollup variable) of
   the cell's DU and CU DN, with the same fault shading. A sleeping cell shows 0 on both.
 
 ### Changed
 
+- **httpx is a runtime dependency** (the rApp client); it was a dev dependency.
 - **Newest PM record in Redis after a speed change.** A run started at max speed and slowed
   down through the control API now writes `pm:latest:*` once it is paced. Before, only runs
   started paced did.

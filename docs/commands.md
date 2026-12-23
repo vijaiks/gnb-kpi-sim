@@ -67,7 +67,12 @@ make data-api-port-forward  # http://localhost:8080 (/docs: OpenAPI UI; no auth 
 make data-api-openapi       # regenerate data_api/openapi.json after an API change (CI checks it)
 ```
 
-See [data-api.md](data-api.md).
+```bash
+make rapp-sleeping-cell RUN_ID=p4-90d                  # sleeping-cell rApp replay Job; alerts to rapp.action.v1
+make rapp-sleeping-cell RUN_ID=p4-90d RAPP_OUTPUT=jsonl   # alerts in the Job log only
+```
+
+See [data-api.md](data-api.md) and [rapps.md](rapps.md).
 
 ## Checking and cleaning up runs
 
