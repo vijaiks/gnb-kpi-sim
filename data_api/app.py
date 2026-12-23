@@ -14,7 +14,8 @@ object) and the schema registry (record schemas). Rules:
 Environment: CLICKHOUSE_HOST, CLICKHOUSE_PORT (8123), CLICKHOUSE_USER (data_api),
 CLICKHOUSE_PASSWORD, CLICKHOUSE_DATABASE (default), REDIS_URL, REDIS_PASSWORD,
 PM_LATEST_KEY (pm:latest:{meas_obj_ldn}), SCHEMA_REGISTRY_URL, SCHEMA_MANIFEST
-(schemas/registry.json), KAFKA_BOOTSTRAP_SERVERS.
+(schemas/registry.json), KAFKA_BOOTSTRAP_SERVERS, DATA_API_EVALUATION (true: serve
+/v1/faults; false: 404 evaluation-disabled, and the fault data type is not listed).
 """
 
 from __future__ import annotations
@@ -50,6 +51,7 @@ class Deps:
     schemas: SchemaCache
     manifest: Manifest
     bootstrap_servers: str | None
+    evaluation: bool = True  # serve /v1/faults (fault labels, for scoring)
 
 
 # -- response models --------------------------------------------------------------------
@@ -152,6 +154,9 @@ def create_app(build: Callable[[], Deps] | None = None) -> FastAPI:
     def deps() -> Deps:
         return state["d"]
 
+    def offered():
+        return [d for d in DATATYPES if deps().evaluation or not d.evaluation_only]
+
     def known_run(run_id: str) -> dict[str, Any]:
         run = deps().store.run(run_id)
         if run is None:
@@ -166,13 +171,13 @@ def create_app(build: Callable[[], Deps] | None = None) -> FastAPI:
     @app.get("/v1/datatypes", response_model=Items, tags=["catalogue"])
     def datatypes() -> dict[str, Any]:
         """Data types offered (the DME data type catalogue)."""
-        return {"items": [describe(d, deps().manifest) for d in DATATYPES]}
+        return {"items": [describe(d, deps().manifest) for d in offered()]}
 
     @app.get("/v1/datatypes/{datatype_id}", tags=["catalogue"])
     def datatype(datatype_id: str) -> dict[str, Any]:
         """One data type; for kpi, the KPI catalogue (id, formula, 3GPP clause, unit, level)."""
         d = BY_ID.get(datatype_id)
-        if d is None:
+        if d is None or d not in offered():
             raise not_found("unknown-datatype", f"no data type {datatype_id!r}")
         out = describe(d, deps().manifest)
         if d.id == "kpi":
@@ -183,7 +188,7 @@ def create_app(build: Callable[[], Deps] | None = None) -> FastAPI:
     def datatype_schema(datatype_id: str) -> dict[str, Any]:
         """JSON schema of the data type's records, from the schema registry (pinned version)."""
         d = BY_ID.get(datatype_id)
-        if d is None:
+        if d is None or d not in offered():
             raise not_found("unknown-datatype", f"no data type {datatype_id!r}")
         if d.schema_kind is None:
             raise not_found("no-schema", f"data type {datatype_id!r} has no record schema")
@@ -193,7 +198,7 @@ def create_app(build: Callable[[], Deps] | None = None) -> FastAPI:
     def subscriptions() -> dict[str, Any]:
         """Streaming delivery: the Kafka topic of each data type (consume it directly)."""
         items = []
-        for d in DATATYPES:
+        for d in offered():
             if d.topic is None:
                 continue
             desc = describe(d, deps().manifest)
@@ -391,7 +396,10 @@ def create_app(build: Callable[[], Deps] | None = None) -> FastAPI:
         page_token: Token = None,
     ) -> dict[str, Any]:
         """Fault labels overlapping [from, to): evaluation data for scoring rApps. rApps must
-        not call this (their client has no method for it)."""
+        not call this (their client has no method for it). DATA_API_EVALUATION=false turns it
+        off (404 evaluation-disabled)."""
+        if not deps().evaluation:
+            raise not_found("evaluation-disabled", "fault labels are not served here")
         start, end = paging.window(start, end)
         known_run(run_id)
         params = {
@@ -439,7 +447,8 @@ def build_from_env() -> Deps:
     manifest = Manifest.load(env("SCHEMA_MANIFEST", "schemas/registry.json"))
     url = env("SCHEMA_REGISTRY_URL")
     schemas = SchemaCache(manifest, registry_fetch(url) if url else None)
-    return Deps(store, latest, schemas, manifest, env("KAFKA_BOOTSTRAP_SERVERS"))
+    evaluation = env("DATA_API_EVALUATION", "true").strip().lower() not in ("false", "0", "no")
+    return Deps(store, latest, schemas, manifest, env("KAFKA_BOOTSTRAP_SERVERS"), evaluation)
 
 
 app = create_app()
