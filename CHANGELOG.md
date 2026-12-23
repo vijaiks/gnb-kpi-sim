@@ -44,6 +44,19 @@ All notable changes to this project are listed here. The format follows
   client, the rApp sources and imports, and a full replay through the API.
 - **`DATA_API_EVALUATION`** (chart value `evaluation.enabled`, default on): when off,
   `/v1/faults` answers 404 `evaluation-disabled` and the `fault` data type is not listed.
+- **Data API `/v1/actions`:** the `rapp.action.v1` records in `rapp_actions` (alerts, control
+  requests and control results), paged by `data_time`, filtered by rApp, record type, action
+  type and target DN. The rApp client has an `actions()` method.
+- **Scoring** (`scoring/`, `make score-rapp RUN_ID=... LABEL=...`, [docs/rapps.md](docs/rapps.md)):
+  it scores the sleeping-cell rApp's alerts against the fault labels. For confirmed, suspected
+  and all alerts it reports precision, recall, F1, false alarms per 1,000 cell-days,
+  duplicates, missed faults, and the detection and clearing delay (median, p90, max). It
+  reports development numbers on p4-90d (seed 42) and blind numbers on p4-90d-s43 (seed 43,
+  same settings). Blind: confirmed precision 1.0, recall 0.31; all 26 faults detected; 34 false
+  alarms per 1,000 cell-days, all suspected; detection delay 4 min. The docs propose a third
+  signal, not built yet.
+- **Faults over KPIs dashboard: rApp episodes** as annotations, from `episode_start` to the
+  `cleared` alert, one colour per confidence.
 - **Faults over KPIs dashboard:** two cell panels, "Active UEs (DRB.MeanActiveUeDl)" and
   "RRC attempts (RRC.ConnEstabAtt)", from the `pm_15m` / `pm_1h` rollups (Rollup variable) of
   the cell's DU and CU DN, with the same fault shading. A sleeping cell shows 0 on both.

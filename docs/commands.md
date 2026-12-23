@@ -72,6 +72,7 @@ make data-api-openapi       # regenerate data_api/openapi.json after an API chan
 ```bash
 make rapp-sleeping-cell RUN_ID=p4-90d                  # sleeping-cell rApp replay Job; alerts to rapp.action.v1
 make rapp-sleeping-cell RUN_ID=p4-90d RAPP_OUTPUT=jsonl   # alerts in the Job log only
+make score-rapp RUN_ID=p4-90d LABEL=development       # score the rApp's alerts against the labels (JSON=1 adds JSON)
 ```
 
 See [data-api.md](data-api.md) and [rapps.md](rapps.md).

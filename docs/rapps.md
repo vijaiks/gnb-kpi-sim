@@ -86,5 +86,112 @@ labels used only to measure.
 
 All 36 faults are detected. The rApp keeps 4 weeks of history, so it confirms 17 rather than
 18. `confirmed` alerts are precise and catch about half of the faults. `suspected` alerts
-catch the rest but bring 295 night-time false alarms, about 22 per 1,000 cell-days. P4.3
-scores both levels against the labels, with detection and clearing delays.
+catch the rest but bring 295 night-time false alarms, about 22 per 1,000 cell-days.
+
+## Scoring (`scoring/`)
+
+The scorer compares an rApp's alerts with the fault labels of a run. It is not an rApp: it
+reads `/v1/faults` (so the data API must have evaluation on) and `/v1/actions`, and `rapps/`
+may not import it.
+
+```bash
+make score-rapp RUN_ID=p4-90d LABEL=development   # runs in the data API pod
+make score-rapp RUN_ID=p4-90d-s43 LABEL=blind JSON=1   # JSON=1 also prints the report as JSON
+uv run python -m scoring.sleeping_cell --api http://localhost:8080 --run-id p4-90d --json score.json
+```
+
+Definitions:
+
+- A `detected` alert is **true** when a `sleeping_cell` fault on the same NRCellDU is active at
+  its `data_time`. Otherwise it is a **false alarm**.
+- A fault matched by several alerts (its silence was interrupted) is detected once. The extra
+  true alerts are **duplicates**.
+- Each episode has one `detected` alert, either `confirmed` or `suspected`. The report scores
+  the confirmed alerts, the suspected alerts, and all of them (`any`), each on its own.
+- Precision = true alerts / alerts. Recall = faults detected / faults.
+- False alarms per 1,000 cell-days use the NRCellDU count × run days.
+- **Detection delay** = first true alert − fault start, in minutes. With K = 5 it is at
+  least 4: the alert carries the time of the 5th silent minute.
+- **Clearing delay** = the `cleared` alert of the fault's last true episode − fault end. It is
+  negative when the episode closed before the fault ended. Episodes still open at run end
+  are counted, not timed.
+
+### Development and blind scores
+
+All parameters were chosen on **p4-90d** (seed 42), so its numbers are *development*
+numbers. **p4-90d-s43** is the same scenario and settings with seed 43, generated after the
+settings were fixed. The rApp ran on it once, with the same defaults. Its numbers are the
+*blind* (final) ones.
+
+| Run | Level | Alerts | True | False | Precision | Recall | F1 | False / 1,000 cell-days |
+|---|---|---|---|---|---|---|---|---|
+| p4-90d (development, 36 faults) | confirmed | 17 | 17 | 0 | 1.000 | 0.472 | 0.642 | 0.00 |
+| | suspected | 314 | 19 | 295 | 0.061 | 0.528 | 0.109 | 21.85 |
+| | any | 331 | 36 | 295 | 0.109 | 1.000 | 0.196 | 21.85 |
+| **p4-90d-s43 (blind, 26 faults)** | confirmed | 8 | 8 | 0 | 1.000 | 0.308 | 0.471 | 0.00 |
+| | suspected | 478 | 18 | 460 | 0.038 | 0.692 | 0.071 | 34.07 |
+| | any | 486 | 26 | 460 | 0.054 | 1.000 | 0.102 | 34.07 |
+
+No duplicates and no missed faults in either run.
+
+Delays in minutes (median / p90 / max), by the confidence of the alert:
+
+| Run | Level | Detection delay | Clearing delay | Not cleared at run end |
+|---|---|---|---|---|
+| p4-90d | confirmed | 4 / 4 / 4 | 1 / 1 / 1 | 0 |
+| | suspected | 4 / 4 / 4 | 1 / 1 / 1 | 1 |
+| p4-90d-s43 | confirmed | 4 / 4 / 4 | 1 / 1 / 1 | 0 |
+| | suspected | 4 / 4 / 4 | 1 / 1 / 3 | 0 |
+
+What holds on the blind run:
+
+- `confirmed` stays exact (no false alarm), and every fault is still detected at some level.
+- Detection takes the minimum 4 minutes. Clearing takes 1 minute after the fault ends, at most 3.
+
+What does not hold:
+
+- `confirmed` recall drops from 0.47 to 0.31: 8 of 26 faults. Both runs have 3 faults in the
+  first week, without a baseline.
+- `suspected` false alarms rise from 22 to 34 per 1,000 cell-days. As in development, they are
+  quiet-night runs: 373 of the 374 on rural cells start between 00:00 and 05:59 local.
+
+The `suspected` level is therefore not usable as an alarm on its own. The proposal below
+targets both gaps.
+
+### Faults never confirmed (p4-90d)
+
+19 of the 36 development faults are detected only as `suspected`. Compared with the 17
+confirmed:
+
+| | Confirmed (17) | Not confirmed (19) |
+|---|---|---|
+| Neighbour HO attempts toward the cell, first 5 min (median) | 73 | 127 |
+| Failed share of those attempts | 12.2% | 4.2% |
+| Own expected `RRC.ConnEstabAtt` per minute, hour-of-week median | 82 | 19 |
+| On n28 (rural and wide-area cells) | 1 | 11 |
+| Start between 00:00 and 05:59 local | 1 | 5 |
+| Persona: business / residential / rural / transport hub / stadium | 3 / 10 / 0 / 3 / 1 | 5 / 7 / 6 / 1 / 0 |
+
+Low handover volume is **not** the cause. The unconfirmed faults see more attempts, but a
+smaller failed share. Most of their neighbours' handovers go elsewhere, so the failures toward
+the sleeping cell are lost in the neighbours' normal failure count. 3 of the 19 fall in the
+first week, before any baseline exists.
+
+### Proposal (not built): signal (c), "silent while it should be busy"
+
+Confirm an episode when the cell's own baseline says it should not be silent for K minutes:
+the median `RRC.ConnEstabAtt` per minute for the same cell and UTC hour of the week, over the
+last 4 weeks, is at least 1.4. At that rate, 5 minutes with no attempt have Poisson
+probability below 0.001. Signal (b) would stay as a second reason.
+
+On p4-90d only (offline, from `pm_1m`), (b) or (c) confirms 33 of the 36 faults (the other
+3 are in the first week) and 11 of the 295 quiet-night runs. That includes 16 of the 19 faults
+above.
+
+Caveats:
+
+- The median of integer counts is coarse: a 1.0 threshold confirms 127 of the 295 false
+  runs. A mean-based Poisson test (P(0 attempts in K minutes) < 0.001, from the mean rate) is
+  the steadier form.
+- It was tuned on p4-90d only and has not been run on p4-90d-s43, so the blind run stays
+  unused for it. A third seed would measure it.
