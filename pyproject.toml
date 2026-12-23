@@ -30,6 +30,7 @@ dependencies = [
 dev = [
     "httpx>=0.29.0",
     "pytest",
+    "pytest-xdist>=3.9.0",
     "ruff",
 ]
 
@@ -49,8 +50,11 @@ select = ["E", "F", "I", "UP", "B"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-addopts = "-ra"
+# The default run skips tests marked slow (multi-day / full-day runs); CI runs them in the
+# test-slow job on every pull request and nightly. All: make test-all.
+addopts = "-ra -m 'not slow'"
 markers = [
+    "slow: full-day or multi-day runs; skipped by default, run with -m slow (CI job test-slow)",
     "clickhouse: needs a ClickHouse server (CH_IT_HOST); see tests/integration",
     "apicurio: needs a throwaway Apicurio Registry 3.x (APICURIO_IT_URL); see tests/integration",
 ]

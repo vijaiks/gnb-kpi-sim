@@ -46,6 +46,7 @@ def wait_state(runner, states, timeout=60.0):
         time.sleep(0.05)
 
 
+@pytest.mark.slow  # a full day through the control API
 def test_start_max_speed_run_completes(api) -> None:
     client, runner, bus, writers = api
     r = client.post(
@@ -72,6 +73,7 @@ def test_second_start_conflicts_and_stop_ends_run(api) -> None:
     assert writers[0].runs[-1].status == "stopped"
 
 
+@pytest.mark.slow  # a full day through the control API
 def test_seed_and_run_id_apply_to_next_start(api) -> None:
     client, runner, _, writers = api
     assert client.put("/v1/seed", json={"seed": 7}).status_code == 202

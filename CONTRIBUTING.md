@@ -14,7 +14,8 @@ please open an issue first so the approach can be agreed before you write the co
 
 ## Before you open a pull request
 
-- `make lint` (ruff check and format) and `make test` (pytest) pass.
+- `make lint` (ruff check and format) and `make test` (pytest, fast suite) pass. CI also runs the slow tests
+  (`make test-slow`) on every pull request.
 - If you changed aggregation rules or KPIs in the config: `make gen-sql`, and commit the
   generated SQL.
 - If you changed a schema in `schemas/`: `make schema-check` (it must stay BACKWARD

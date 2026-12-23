@@ -35,6 +35,7 @@ def day_rops():
     return list(RecordBuilder(scn, topo, "test-run").day(t, res, gnbs))
 
 
+@pytest.mark.slow  # full schema check of a whole day
 def test_every_record_of_a_day_validates(day_rops) -> None:
     v = RecordValidator(SCHEMA, mode="all")
     for i, rop in enumerate(day_rops):

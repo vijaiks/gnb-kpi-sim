@@ -14,12 +14,16 @@ import copy
 import hashlib
 import json
 
+import pytest
+
 from sim.config import parse_scenario
 from sim.counters import RecordBuilder
 from sim.pipeline import DayPipeline
 from sim.topology import build_topology
 
 from .conftest import REPO_ROOT
+
+pytestmark = pytest.mark.slow  # multi-day runs against the Phase 2 checksums
 
 GOLDEN = json.loads((REPO_ROOT / "tests/data/phase2_checksums.json").read_text())
 PHASE2_NAMES = frozenset(

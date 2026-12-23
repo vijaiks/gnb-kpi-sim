@@ -21,6 +21,8 @@ from sim.topology import build_topology
 
 from .conftest import REPO_ROOT
 
+pytestmark = pytest.mark.slow  # full-day runs in two time zones
+
 RAW = json.loads((REPO_ROOT / "config/scenario-1.v2.json").read_text())
 DAY0 = datetime(2026, 1, 5)  # local run start 00:00, Monday; no DST change in either zone
 MARGIN = 30  # minutes checked on each side of a fault

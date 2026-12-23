@@ -38,6 +38,12 @@ All notable changes to this project are listed here. The format follows
 
 ### Changed
 
+- **Fast and slow tests.** 20 tests that simulate full days or several days are marked `slow`.
+  `pytest` and `make test` skip them and run the rest on several workers (pytest-xdist; about
+  2 minutes instead of 18 locally). `make test-slow` / `make test-all` run them. In CI, the
+  `test` jobs run the fast suite, and a new required job `test-slow` runs the slow tests on
+  every pull request; a nightly schedule runs every job, with the slow tests on Python 3.11
+  and 3.12.
 - **Newest PM record in Redis after a speed change.** A run started at max speed and slowed
   down through the control API now writes `pm:latest:*` once it is paced. Before, only runs
   started paced did.
