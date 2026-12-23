@@ -183,6 +183,7 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--history-weeks", type=int, default=d.history_weeks)
     a = p.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
+    logging.getLogger("httpx").setLevel(logging.WARNING)  # not one line per request
     params = Params(a.k, a.clear_after, a.mad_k, a.mad_floor, a.history_weeks)
     out_file = None
     if a.output == "kafka":
