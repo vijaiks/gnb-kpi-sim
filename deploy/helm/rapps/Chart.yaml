@@ -1,0 +1,6 @@
+apiVersion: v2
+name: rapps
+description: gnb-kpi-sim rApps as one-off Jobs (replay a run through the data API, publish rapp.action.v1)
+type: application
+version: 0.1.0
+appVersion: "0.1.0"
