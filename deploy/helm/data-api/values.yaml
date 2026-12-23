@@ -1,0 +1,43 @@
+# Data API (data_api/): same image as the simulator (make docker-build kind-load), no registry.
+image:
+  repository: gnb-kpi-sim
+  tag: dev
+  pullPolicy: Never
+
+replicas: 1
+
+service:
+  port: 8080
+
+# Read-only ClickHouse user (deploy/helm/clickhouse dataApiUser); password from the Secret
+# created by deploy/scripts/ensure-secrets.sh, never from values.
+clickhouse:
+  host: clickhouse.data.svc.cluster.local
+  port: 8123
+  user: data_api
+  database: default
+  existingSecret: clickhouse-data-api-auth
+  passwordKey: password
+
+# Newest PM record per object (written by the simulator in paced runs)
+redis:
+  url: redis://redis.data.svc:6379/0
+  latestKey: "pm:latest:{meas_obj_ldn}"
+  existingSecret: redis-auth
+  passwordKey: password
+
+# Record schemas are served from the registry at the versions of schemas/registry.json
+schemaRegistry:
+  url: http://apicurio-registry.data.svc:8080
+
+# Listed by GET /v1/subscriptions (streaming delivery)
+kafka:
+  bootstrapServers: ran-kafka-kafka-bootstrap.data.svc:9092
+
+resources:
+  requests:
+    cpu: 100m
+    memory: 192Mi
+  limits:
+    cpu: "1"
+    memory: 768Mi

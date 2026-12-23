@@ -1,0 +1,210 @@
+"""Data API against a real ClickHouse: the store's SQL (bound parameters, parameterized views,
+keyset tuples, FINAL) through the app, on 30 minutes of a run with a sleeping-cell fault.
+
+Run minutes 1080-1109 (local 18:00-18:30 = 02:00-02:30 UTC on 2026-01-06) of all 306 objects,
+the run's topology, its sim_runs row and its fault labels.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+from datetime import UTC, datetime
+from itertools import islice
+
+import pytest
+from fastapi.testclient import TestClient
+
+from data_api.app import Deps, create_app
+from data_api.schemas import SchemaCache
+from data_api.store import Store, clickhouse_query
+from sim.config import parse_scenario
+from sim.counters import RecordBuilder
+from sim.labels import LabelTracker
+from sim.output.topology import topology_records
+from sim.pipeline import DayPipeline
+from sim.tools.schema_registry import Manifest
+from sim.topology import build_topology
+
+from ..conftest import REPO_ROOT
+from .conftest import DB
+
+pytestmark = [
+    pytest.mark.clickhouse,
+    pytest.mark.skipif(not os.environ.get("CH_IT_HOST"), reason="CH_IT_HOST not set"),
+]
+RUN = "it-api"
+FIRST, LAST = 1080, 1110  # run minutes [FIRST, LAST)
+SLEEPER = "gnb1003-c010"
+WINDOW = {"run_id": RUN, "from": "2026-01-06T02:00:00Z", "to": "2026-01-06T02:30:00Z"}
+FAULTS = [
+    {"fault_id": "f-sleep", "type": "sleeping_cell", "cell_id": SLEEPER,
+     "start": "2026-01-05T18:00:00", "duration_min": 60},
+]  # fmt: skip
+
+
+@pytest.fixture(scope="module")
+def run():
+    raw = json.loads((REPO_ROOT / "config/scenario-1.v2.json").read_text())
+    for spec in raw["faults"]["random"].values():
+        for k in [k for k in spec if k.startswith("rate_per_")]:
+            spec[k] = 0
+    raw["faults"]["scheduled"] = FAULTS
+    scn = parse_scenario(raw)
+    topo = build_topology(scn)
+    pipe = DayPipeline(scn, topo)
+    day = pipe.day(0)
+    it = RecordBuilder(scn, topo, RUN).day(day.traffic, day.results, day.gnbs, day.faults)
+    rops = list(islice(it, FIRST, LAST))
+    tracker = LabelTracker(RUN, topo, pipe.start_utc)
+    tracker.add_day(day)
+    labels = [lab for m in range(LAST) for lab in tracker.at(m)]
+    topo_recs = topology_records(scn, topo, RUN, "hash", "2026-01-05T08:00:00.000Z")
+    return rops, labels, topo_recs
+
+
+def insert(ch, table: str, records: list[dict]) -> None:
+    rows = [[json.dumps(r, separators=(",", ":"))] for r in records]
+    ch.insert(f"{DB}.{table}", rows, column_names=["raw"])
+
+
+@pytest.fixture(scope="module")
+def loaded(ch, run):
+    rops, labels, topo_recs = run
+    insert(ch, "pm_ingest", [r for rop in rops for r in rop])
+    insert(ch, "ran_events_ingest", labels)
+    insert(ch, "topology_ingest", topo_recs)
+    t0 = datetime(2026, 1, 5, 8, 0, tzinfo=UTC)
+    ch.insert(
+        f"{DB}.sim_runs",
+        [[RUN, "started", 42, "hash", "2", "scenario-1", "accelerated", "max", t0, 1, 0, 0, t0]],
+        column_names=[
+            "run_id", "status", "seed", "config_hash", "schema_version", "scenario_id", "mode",
+            "speed", "start_utc", "days", "rops", "rows", "event_time",
+        ],
+    )  # fmt: skip
+    return run
+
+
+@pytest.fixture(scope="module")
+def api(ch, loaded):
+    manifest = Manifest.load(REPO_ROOT / "schemas/registry.json")
+    deps = Deps(Store(clickhouse_query(ch), DB), None, SchemaCache(manifest, None), manifest, None)
+    with TestClient(create_app(lambda: deps)) as c:
+        yield c
+
+
+def all_pages(api, path: str, params: dict) -> tuple[list[dict], int]:
+    items, token, pages = [], None, 0
+    while True:
+        p = {**params, **({"page_token": token} if token else {})}
+        resp = api.get(path, params=p)
+        assert resp.status_code == 200, resp.text
+        body = resp.json()
+        items += body["items"]
+        pages += 1
+        if (token := body["next_page_token"]) is None:
+            return items, pages
+
+
+def test_pm_pages_return_every_record_once_in_order(api, loaded) -> None:
+    rops = loaded[0]
+    items, pages = all_pages(api, "/v1/pm", {**WINDOW, "limit": 1000})
+    assert pages == 10  # 30 x 306 = 9180 records
+    keys = [(r["begin_time"], r["meas_obj_ldn"]) for r in items]
+    assert keys == sorted(keys) and len(set(keys)) == len(keys)
+    expected = {(r["begin_time"][:19] + "Z", r["meas_obj_ldn"]) for rop in rops for r in rop}
+    assert set(keys) == expected
+
+
+def test_pm_record_matches_what_was_published_without_labels(api, loaded) -> None:
+    src = next(
+        r for r in loaded[0][5] if r["cell_id"] == SLEEPER and r["meas_obj_class"] == "NRCellDU"
+    )
+    assert src["active_faults"] == ["f-sleep"]  # labelled in the published record
+    params = {**WINDOW, "dn": src["meas_obj_ldn"], "limit": 10}
+    got = next(r for r in api.get("/v1/pm", params=params).json()["items"] if
+               r["begin_time"] == src["begin_time"][:19] + "Z")  # fmt: skip
+    assert "active_faults" not in got
+    assert got["measurements"] == {
+        k: v if isinstance(v, list) else float(v) for k, v in src["measurements"].items()
+    }
+    assert got["vendor_ext"] == {k: float(v) for k, v in src["vendor_ext"].items()}
+    for k in ("run_id", "gnb_id", "cell_id", "meas_obj_class", "granularity_sec", "seed"):
+        assert got[k] == src[k]
+
+
+def test_pm_filters(api) -> None:
+    names = "RRC.ConnEstabAtt,DRB.MeanActiveUeDl,CellAvailNRCellDU,VS.SinrAvgDb"
+    params = {**WINDOW, "cell_id": SLEEPER, "measurements": names, "limit": 100}
+    items = api.get("/v1/pm", params=params).json()["items"]
+    assert len(items) == 60 and {r["cell_id"] for r in items} == {SLEEPER}
+    du = [r for r in items if r["meas_obj_class"] == "NRCellDU"]
+    cu = [r for r in items if r["meas_obj_class"] == "NRCellCU"]
+    assert {tuple(r["measurements"]) for r in du} == {("DRB.MeanActiveUeDl", "CellAvailNRCellDU")}
+    assert {tuple(r["vendor_ext"]) for r in du} == {("VS.SinrAvgDb",)}
+    assert {tuple(r["measurements"]) for r in cu} == {("RRC.ConnEstabAtt",)}
+    # the sleeping cell: available, silent
+    assert {r["measurements"]["CellAvailNRCellDU"] for r in du} == {100.0}
+    assert {r["measurements"]["DRB.MeanActiveUeDl"] for r in du} == {0.0}
+    peea = api.get("/v1/pm", params={**WINDOW, "meas_obj_class": "PEE", "gnb_id": 1002})
+    assert {r["meas_obj_ldn"].split(",")[0] for r in peea.json()["items"]} == {
+        peea.json()["items"][0]["meas_obj_ldn"].split(",")[0]
+    }
+    assert len(peea.json()["items"]) == 30
+
+
+def test_kpi_pages_equal_the_view(api, ch) -> None:
+    params = {**WINDOW, "kpis": "rrc_setup_sr,dl_prb_util", "limit": 100}
+    items, pages = all_pages(api, "/v1/kpi", params)
+    assert pages == 3  # 2 periods x 150 cells
+    rows = ch.query(
+        f"SELECT bucket_start, cell_id, rrc_setup_sr, dl_prb_util FROM {DB}.kpi_15m("
+        f"run_id = '{RUN}', from = '2026-01-06 02:00:00', to = '2026-01-06 02:30:00') "
+        "ORDER BY bucket_start, cell_id"
+    ).result_rows
+    got = [(r["bucket_start"], r["cell_id"], r["rrc_setup_sr"], r["dl_prb_util"]) for r in items]
+    assert got == [(b.strftime("%Y-%m-%dT%H:%M:%SZ"), c, s, u) for b, c, s, u in rows]
+
+
+def test_kpi_one_cell_equals_the_all_cell_view(api) -> None:
+    one = api.get("/v1/kpi", params={**WINDOW, "cell_id": SLEEPER}).json()["items"]
+    allc = api.get("/v1/kpi", params={**WINDOW, "limit": 1000}).json()["items"]
+    assert one == [r for r in allc if r["cell_id"] == SLEEPER] and len(one) == 2
+    assert {r["dl_prb_util"] for r in one} != {None}
+
+
+def test_kpi_latest_and_gnb_level(api) -> None:
+    body = api.get("/v1/kpi", params={"run_id": RUN, "latest": "true", "level": "gnb"}).json()
+    assert body["window"] == {"from": "2026-01-06T02:15:00Z", "to": "2026-01-06T02:30:00Z"}
+    assert [r["gnb_id"] for r in body["items"]] == [1001, 1002, 1003]
+    assert all(r["pee_rops"] == 15 and r["data_energy_efficiency"] > 0 for r in body["items"])
+    hour = api.get("/v1/kpi", params={"run_id": RUN, "latest": "true", "granularity": "1h"})
+    assert hour.json()["window"]["to"] == "2026-01-06T02:00:00Z"  # 02:00-03:00 not closed
+    assert hour.json()["items"] == []  # no data before 02:00
+
+
+def test_faults_for_evaluation(api) -> None:
+    items = api.get("/v1/faults", params=WINDOW).json()["items"]
+    assert [(f["fault_id"], f["type"], f["label_status"]) for f in items] == [
+        ("f-sleep", "sleeping_cell", "open")
+    ]
+    assert items[0]["start_time"] == "2026-01-06T02:00:00Z"
+    other = api.get("/v1/faults", params={**WINDOW, "type": "cell_outage"}).json()
+    assert other["items"] == []
+
+
+def test_topology_and_runs(api) -> None:
+    items, pages = all_pages(api, "/v1/topology", {"run_id": RUN, "limit": 100})
+    assert pages == 4 and len(items) == 306
+    keys = [(r["meas_obj_class"], r["dn"]) for r in items]
+    assert keys == sorted(keys)
+    cell = api.get("/v1/topology", params={"run_id": RUN, "cell_id": SLEEPER}).json()["items"]
+    assert {r["meas_obj_class"] for r in cell} == {"NRCellDU", "NRCellCU"}
+    assert all(r["neighbour_dns"] for r in cell)
+    runs = api.get("/v1/runs").json()["items"]
+    assert [(r["run_id"], r["status"], r["start_utc"]) for r in runs] == [
+        (RUN, "started", "2026-01-05T08:00:00Z")
+    ]
+    resp = api.get("/v1/topology", params={"run_id": "not-a-run"})
+    assert resp.status_code == 404

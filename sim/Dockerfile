@@ -27,6 +27,7 @@ RUN uv sync --locked --no-dev --no-install-project
 
 # 2) The project itself (non-editable, so the image does not depend on the source layout)
 COPY sim/ sim/
+COPY data_api/ data_api/
 COPY config/ config/
 COPY schemas/ schemas/
 RUN uv sync --locked --no-dev --no-editable \

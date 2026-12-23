@@ -16,3 +16,7 @@ resources:
 kafka:
   enabled: true
   brokerList: ran-kafka-kafka-bootstrap.data.svc:9092
+
+# Read-only ClickHouse user of the data API (make data-api-up)
+dataApiUser:
+  enabled: true

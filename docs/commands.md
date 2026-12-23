@@ -59,6 +59,16 @@ uv run python -m sim.run --config config/scenario-1.v2.json --days 1 --run-id de
 uv run python -m sim.run --config config/scenario-1.v2.json --days 1 --run-id t --output none
 ```
 
+## Data API (rApps)
+
+```bash
+make data-api-up            # build, kind-load and (re)deploy the data API (ns data, read-only ClickHouse user)
+make data-api-port-forward  # http://localhost:8080 (/docs: OpenAPI UI; no auth in dev)
+make data-api-openapi       # regenerate data_api/openapi.json after an API change (CI checks it)
+```
+
+See [data-api.md](data-api.md).
+
 ## Checking and cleaning up runs
 
 ```bash

@@ -22,12 +22,25 @@ All notable changes to this project are listed here. The format follows
   `clickhouse-rapp-action`. For a repeated `action_id`, `rapp_actions` keeps the first record.
   `drop-run` also deletes a run's topology and actions, and the consumer checks
   (`wait-ingested`, `verify-run`, `kafka-reattach`) cover the two new groups.
+- **Data API** (`data_api/`, [docs/data-api.md](docs/data-api.md)): a read-only, DME-like
+  REST API for rApps. It serves a data type catalogue with record schemas from the registry,
+  Kafka subscriptions, runs, topology, 1-minute PM records, the newest PM record per object
+  (Redis), KPIs per cell or gNB (15 min / 1 h, or the last closed period) and fault labels for
+  scoring. Paths are under `/v1`. Lists use keyset pagination with an opaque page token (at
+  most 10 000 rows a page), windows are at most 31 days, and errors are RFC 7807. PM records
+  never carry `active_faults`. The OpenAPI document is committed (`data_api/openapi.json`) and
+  checked in CI. It runs in namespace `data` (`make data-api-up`) as the ClickHouse user
+  `data_api`: readonly, `SELECT` on `default` only, with query limits. Its password is in a
+  Secret from `ensure-secrets.sh`. No authentication in dev.
 - **Faults over KPIs dashboard:** two cell panels, "Active UEs (DRB.MeanActiveUeDl)" and
   "RRC attempts (RRC.ConnEstabAtt)", from the `pm_15m` / `pm_1h` rollups (Rollup variable) of
   the cell's DU and CU DN, with the same fault shading. A sleeping cell shows 0 on both.
 
 ### Changed
 
+- **Newest PM record in Redis after a speed change.** A run started at max speed and slowed
+  down through the control API now writes `pm:latest:*` once it is paced. Before, only runs
+  started paced did.
 - **Consumer lag of an empty topic.** `kafka-consumers.sh` counts a partition that has never
   held a record (no committed offset, log end 0) as lag 0, instead of unknown. Before this, a
   topic with no records yet, such as `rapp.action.v1`, made `wait-ingested` and `verify-run`

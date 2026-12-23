@@ -1,0 +1,1494 @@
+{
+  "components": {
+    "schemas": {
+      "Items": {
+        "properties": {
+          "items": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "Items",
+        "type": "object"
+      },
+      "KpiPage": {
+        "properties": {
+          "granularity": {
+            "enum": [
+              "15m",
+              "1h"
+            ],
+            "title": "Granularity",
+            "type": "string"
+          },
+          "items": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "kpis": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Kpis",
+            "type": "array"
+          },
+          "level": {
+            "enum": [
+              "cell",
+              "gnb"
+            ],
+            "title": "Level",
+            "type": "string"
+          },
+          "next_page_token": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "pass as page_token for the next page; null on the last page",
+            "title": "Next Page Token"
+          },
+          "window": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "[from, to) of the query, UTC",
+            "title": "Window",
+            "type": "object"
+          }
+        },
+        "required": [
+          "items",
+          "next_page_token",
+          "level",
+          "granularity",
+          "window",
+          "kpis"
+        ],
+        "title": "KpiPage",
+        "type": "object"
+      },
+      "Page": {
+        "properties": {
+          "items": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "next_page_token": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "pass as page_token for the next page; null on the last page",
+            "title": "Next Page Token"
+          }
+        },
+        "required": [
+          "items",
+          "next_page_token"
+        ],
+        "title": "Page",
+        "type": "object"
+      },
+      "Problem": {
+        "description": "RFC 7807 problem details (type, title, status, detail, instance), plus invalid params.",
+        "properties": {
+          "detail": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Detail"
+          },
+          "instance": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Instance"
+          },
+          "invalid_params": {
+            "anyOf": [
+              {
+                "items": {
+                  "additionalProperties": true,
+                  "type": "object"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Invalid Params"
+          },
+          "status": {
+            "title": "Status",
+            "type": "integer"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "type": {
+            "examples": [
+              "urn:gnb-kpi-sim:problem:invalid-parameter"
+            ],
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "title",
+          "status"
+        ],
+        "title": "Problem",
+        "type": "object"
+      },
+      "Subscriptions": {
+        "properties": {
+          "bootstrap_servers": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Bootstrap Servers"
+          },
+          "items": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "bootstrap_servers",
+          "items"
+        ],
+        "title": "Subscriptions",
+        "type": "object"
+      }
+    }
+  },
+  "info": {
+    "description": "Read-only, DME-like data API for rApps: runs, topology, PM records, KPIs and the newest PM record per object. Fault labels (/v1/faults) are evaluation data for scoring, never for rApps. No authentication in dev.",
+    "title": "gnb-kpi-sim data API",
+    "version": "1"
+  },
+  "openapi": "3.1.0",
+  "paths": {
+    "/v1/datatypes": {
+      "get": {
+        "description": "Data types offered (the DME data type catalogue).",
+        "operationId": "datatypes_v1_datatypes_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Items"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/problem+json": {}
+            },
+            "description": "Invalid parameter, window or page token"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/problem+json": {}
+            },
+            "description": "Unknown run, cell or data type"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/problem+json": {}
+            },
+            "description": "ClickHouse, Redis or the schema registry is unavailable"
+          }
+        },
+        "summary": "Datatypes",
+        "tags": [
+          "catalogue"
+        ]
+      }
+    },
+    "/v1/datatypes/{datatype_id}": {
+      "get": {
+        "description": "One data type; for kpi, the KPI catalogue (id, formula, 3GPP clause, unit, level).",
+        "operationId": "datatype_v1_datatypes__datatype_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "datatype_id",
+            "required": true,
+            "schema": {
+              "title": "Datatype Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Datatype V1 Datatypes  Datatype Id  Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/problem+json": {}
+            },
+            "description": "Invalid parameter, window or page token"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/problem+json": {}
+            },
+            "description": "Unknown run, cell or data type"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/problem+json": {}
+            },
+            "description": "ClickHouse, Redis or the schema registry is unavailable"
+          }
+        },
+        "summary": "Datatype",
+        "tags": [
+          "catalogue"
+        ]
+      }
+    },
+    "/v1/datatypes/{datatype_id}/schema": {
+      "get": {
+        "description": "JSON schema of the data type's records, from the schema registry (pinned version).",
+        "operationId": "datatype_schema_v1_datatypes__datatype_id__schema_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "datatype_id",
+            "required": true,
+            "schema": {
+              "title": "Datatype Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Datatype Schema V1 Datatypes  Datatype Id  Schema Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/problem+json": {}
+            },
+            "description": "Invalid parameter, window or page token"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/problem+json": {}
+            },
+            "description": "Unknown run, cell or data type"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/problem+json": {}
+            },
+            "description": "ClickHouse, Redis or the schema registry is unavailable"
+          }
+        },
+        "summary": "Datatype Schema",
+        "tags": [
+          "catalogue"
+        ]
+      }
+    },
+    "/v1/faults": {
+      "get": {
+        "description": "Fault labels overlapping [from, to): evaluation data for scoring rApps. rApps must\nnot call this (their client has no method for it).",
+        "operationId": "faults_v1_faults_get",
+        "parameters": [
+          {
+            "description": "run id (see /v1/runs)",
+            "in": "query",
+            "name": "run_id",
+            "required": true,
+            "schema": {
+              "description": "run id (see /v1/runs)",
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$",
+              "title": "Run Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "inclusive, ISO 8601 with zone",
+            "in": "query",
+            "name": "from",
+            "required": true,
+            "schema": {
+              "description": "inclusive, ISO 8601 with zone",
+              "format": "date-time",
+              "title": "From",
+              "type": "string"
+            }
+          },
+          {
+            "description": "exclusive, ISO 8601 with zone",
+            "in": "query",
+            "name": "to",
+            "required": true,
+            "schema": {
+              "description": "exclusive, ISO 8601 with zone",
+              "format": "date-time",
+              "title": "To",
+              "type": "string"
+            }
+          },
+          {
+            "description": "fault type",
+            "in": "query",
+            "name": "type",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 64,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "fault type",
+              "title": "Type"
+            }
+          },
+          {
+            "in": "query",
+            "name": "gnb_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maximum": 4294967295,
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Gnb Id"
+            }
+          },
+          {
+            "description": "meas_obj_ldn / DN",
+            "in": "query",
+            "name": "dn",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 512,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "meas_obj_ldn / DN",
+              "title": "Dn"
+            }
+          },
+          {
+            "description": "rows per page",
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 1000,
+              "description": "rows per page",
+              "maximum": 10000,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "from next_page_token",
+            "in": "query",
+            "name": "page_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 1024,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "from next_page_token",
+              "title": "Page Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Page"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/problem+json": {}
+            },
+            "description": "Invalid parameter, window or page token"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/problem+json": {}
+            },
+            "description": "Unknown run, cell or data type"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/problem+json": {}
+            },
+            "description": "ClickHouse, Redis or the schema registry is unavailable"
+          }
+        },
+        "summary": "Faults",
+        "tags": [
+          "evaluation"
+        ]
+      }
+    },
+    "/v1/kpi": {
+      "get": {
+        "description": "KPIs per cell or gNB and period, ordered by period start and cell / gNB.\nlatest=true: the last closed period in ClickHouse (from and to not allowed).",
+        "operationId": "kpi_v1_kpi_get",
+        "parameters": [
+          {
+            "description": "run id (see /v1/runs)",
+            "in": "query",
+            "name": "run_id",
+            "required": true,
+            "schema": {
+              "description": "run id (see /v1/runs)",
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$",
+              "title": "Run Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "level",
+            "required": false,
+            "schema": {
+              "default": "cell",
+              "enum": [
+                "cell",
+                "gnb"
+              ],
+              "title": "Level",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "granularity",
+            "required": false,
+            "schema": {
+              "default": "15m",
+              "enum": [
+                "15m",
+                "1h"
+              ],
+              "title": "Granularity",
+              "type": "string"
+            }
+          },
+          {
+            "description": "inclusive, ISO 8601",
+            "in": "query",
+            "name": "from",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "inclusive, ISO 8601",
+              "title": "From"
+            }
+          },
+          {
+            "description": "exclusive, ISO 8601",
+            "in": "query",
+            "name": "to",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "exclusive, ISO 8601",
+              "title": "To"
+            }
+          },
+          {
+            "in": "query",
+            "name": "latest",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Latest",
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "query",
+            "name": "gnb_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maximum": 4294967295,
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Gnb Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "cell_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 128,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Cell Id"
+            }
+          },
+          {
+            "description": "comma-separated names",
+            "in": "query",
+            "name": "kpis",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 4096,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "comma-separated names",
+              "title": "Kpis"
+            }
+          },
+          {
+            "description": "rows per page",
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 1000,
+              "description": "rows per page",
+              "maximum": 10000,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "from next_page_token",
+            "in": "query",
+            "name": "page_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 1024,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "from next_page_token",
+              "title": "Page Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KpiPage"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/problem+json": {}
+            },
+            "description": "Invalid parameter, window or page token"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/problem+json": {}
+            },
+            "description": "Unknown run, cell or data type"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/problem+json": {}
+            },
+            "description": "ClickHouse, Redis or the schema registry is unavailable"
+          }
+        },
+        "summary": "Kpi",
+        "tags": [
+          "kpi"
+        ]
+      }
+    },
+    "/v1/pm": {
+      "get": {
+        "description": "1-minute PM records (TS 28.552), ordered by begin_time and DN; `measurements`\nkeeps only the named counters, distributions and VS. values.",
+        "operationId": "pm_v1_pm_get",
+        "parameters": [
+          {
+            "description": "run id (see /v1/runs)",
+            "in": "query",
+            "name": "run_id",
+            "required": true,
+            "schema": {
+              "description": "run id (see /v1/runs)",
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$",
+              "title": "Run Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "inclusive, ISO 8601 with zone",
+            "in": "query",
+            "name": "from",
+            "required": true,
+            "schema": {
+              "description": "inclusive, ISO 8601 with zone",
+              "format": "date-time",
+              "title": "From",
+              "type": "string"
+            }
+          },
+          {
+            "description": "exclusive, ISO 8601 with zone",
+            "in": "query",
+            "name": "to",
+            "required": true,
+            "schema": {
+              "description": "exclusive, ISO 8601 with zone",
+              "format": "date-time",
+              "title": "To",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "meas_obj_class",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "NRCellDU",
+                    "NRCellCU",
+                    "GNBCUUPFunction",
+                    "PEE"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Meas Obj Class"
+            }
+          },
+          {
+            "in": "query",
+            "name": "gnb_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maximum": 4294967295,
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Gnb Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "cell_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 128,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Cell Id"
+            }
+          },
+          {
+            "description": "meas_obj_ldn / DN",
+            "in": "query",
+            "name": "dn",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 512,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "meas_obj_ldn / DN",
+              "title": "Dn"
+            }
+          },
+          {
+            "description": "comma-separated names",
+            "in": "query",
+            "name": "measurements",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 4096,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "comma-separated names",
+              "title": "Measurements"
+            }
+          },
+          {
+            "description": "rows per page",
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 1000,
+              "description": "rows per page",
+              "maximum": 10000,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "from next_page_token",
+            "in": "query",
+            "name": "page_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 1024,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "from next_page_token",
+              "title": "Page Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Page"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/problem+json": {}
+            },
+            "description": "Invalid parameter, window or page token"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/problem+json": {}
+            },
+            "description": "Unknown run, cell or data type"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/problem+json": {}
+            },
+            "description": "ClickHouse, Redis or the schema registry is unavailable"
+          }
+        },
+        "summary": "Pm",
+        "tags": [
+          "pm"
+        ]
+      }
+    },
+    "/v1/pm/latest": {
+      "get": {
+        "description": "Newest PM record of each object from Redis (paced runs only; empty otherwise).",
+        "operationId": "pm_latest_v1_pm_latest_get",
+        "parameters": [
+          {
+            "description": "run id (see /v1/runs)",
+            "in": "query",
+            "name": "run_id",
+            "required": true,
+            "schema": {
+              "description": "run id (see /v1/runs)",
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$",
+              "title": "Run Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "meas_obj_class",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "NRCellDU",
+                    "NRCellCU",
+                    "GNBCUUPFunction",
+                    "PEE"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Meas Obj Class"
+            }
+          },
+          {
+            "in": "query",
+            "name": "gnb_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maximum": 4294967295,
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Gnb Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "cell_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 128,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Cell Id"
+            }
+          },
+          {
+            "description": "meas_obj_ldn / DN",
+            "in": "query",
+            "name": "dn",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 512,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "meas_obj_ldn / DN",
+              "title": "Dn"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Items"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/problem+json": {}
+            },
+            "description": "Invalid parameter, window or page token"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/problem+json": {}
+            },
+            "description": "Unknown run, cell or data type"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/problem+json": {}
+            },
+            "description": "ClickHouse, Redis or the schema registry is unavailable"
+          }
+        },
+        "summary": "Pm Latest",
+        "tags": [
+          "pm"
+        ]
+      }
+    },
+    "/v1/runs": {
+      "get": {
+        "description": "Simulator runs (sim_runs), by run_id.",
+        "operationId": "runs_v1_runs_get",
+        "parameters": [
+          {
+            "description": "rows per page",
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 1000,
+              "description": "rows per page",
+              "maximum": 10000,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "from next_page_token",
+            "in": "query",
+            "name": "page_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 1024,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "from next_page_token",
+              "title": "Page Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Page"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/problem+json": {}
+            },
+            "description": "Invalid parameter, window or page token"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/problem+json": {}
+            },
+            "description": "Unknown run, cell or data type"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/problem+json": {}
+            },
+            "description": "ClickHouse, Redis or the schema registry is unavailable"
+          }
+        },
+        "summary": "Runs",
+        "tags": [
+          "runs"
+        ]
+      }
+    },
+    "/v1/subscriptions": {
+      "get": {
+        "description": "Streaming delivery: the Kafka topic of each data type (consume it directly).",
+        "operationId": "subscriptions_v1_subscriptions_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Subscriptions"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/problem+json": {}
+            },
+            "description": "Invalid parameter, window or page token"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/problem+json": {}
+            },
+            "description": "Unknown run, cell or data type"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/problem+json": {}
+            },
+            "description": "ClickHouse, Redis or the schema registry is unavailable"
+          }
+        },
+        "summary": "Subscriptions",
+        "tags": [
+          "catalogue"
+        ]
+      }
+    },
+    "/v1/topology": {
+      "get": {
+        "description": "Managed objects of a run (cells, neighbours, carriers), by class and DN.",
+        "operationId": "topology_v1_topology_get",
+        "parameters": [
+          {
+            "description": "run id (see /v1/runs)",
+            "in": "query",
+            "name": "run_id",
+            "required": true,
+            "schema": {
+              "description": "run id (see /v1/runs)",
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$",
+              "title": "Run Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "meas_obj_class",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "NRCellDU",
+                    "NRCellCU",
+                    "GNBCUUPFunction",
+                    "PEE"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Meas Obj Class"
+            }
+          },
+          {
+            "in": "query",
+            "name": "gnb_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maximum": 4294967295,
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Gnb Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "cell_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 128,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Cell Id"
+            }
+          },
+          {
+            "description": "rows per page",
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 1000,
+              "description": "rows per page",
+              "maximum": 10000,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "from next_page_token",
+            "in": "query",
+            "name": "page_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 1024,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "from next_page_token",
+              "title": "Page Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Page"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/problem+json": {}
+            },
+            "description": "Invalid parameter, window or page token"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/problem+json": {}
+            },
+            "description": "Unknown run, cell or data type"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/problem+json": {}
+            },
+            "description": "ClickHouse, Redis or the schema registry is unavailable"
+          }
+        },
+        "summary": "Topology",
+        "tags": [
+          "runs"
+        ]
+      }
+    }
+  }
+}

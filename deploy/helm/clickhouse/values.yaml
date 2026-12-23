@@ -11,6 +11,19 @@ auth:
   existingSecret: clickhouse-auth
   passwordKey: password
 
+# Read-only user of the data API (data_api/): SELECT on one database, readonly profile and
+# query limits. The password is read from the Secret (deploy/scripts/ensure-secrets.sh) into
+# the server's environment; the users file only names the variable.
+dataApiUser:
+  enabled: false
+  name: data_api
+  existingSecret: clickhouse-data-api-auth
+  passwordKey: password
+  database: default
+  maxExecutionTime: 60          # seconds per query
+  maxMemoryUsage: 2000000000    # bytes per query
+  maxConcurrentQueries: 8       # per user
+
 service:
   type: ClusterIP
   httpPort: 8123
