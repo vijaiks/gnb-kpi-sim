@@ -12,6 +12,15 @@ sleepingCell:
   extraArgs: []          # e.g. ["--k=5", "--mad-k=3"]
   activeDeadlineSeconds: 7200
 
+# Energy-saving rApp: follows a paced run live (make rapp-energy-saving RUN_ID=...); start it
+# with the run, it ends when the run has ended
+energySaving:
+  enabled: false
+  runId: ""
+  output: kafka          # kafka (rapp.action.v1) | jsonl (log) | none
+  extraArgs: []          # e.g. ["--plan-ceiling=50", "--max-share=0.6"]
+  activeDeadlineSeconds: 43200
+
 # rApps read only the data API, never ClickHouse or Redis
 dataApi:
   url: http://data-api.data.svc:8080

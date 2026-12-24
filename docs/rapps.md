@@ -300,3 +300,58 @@ power falling while cells sleep and the DL PRB of their n78 neighbours rising.
 
 Tuning uses only the development seed (42). The blind seed (43) is run once with the frozen
 settings and is not tuned on.
+
+### Rules and frozen settings (rApp 0.1.0)
+
+The rules are in the docstring of `rapps/energy_saving/policy.py`; the settings are `Params`
+there (each has a `--flag` on `python -m rapps.energy_saving`). In short:
+
+- **Sleep** (evaluated every 15 min, new sleeps 00:00–05:00 local): mean DL PRB of the last
+  15 min ≤ 15 % and its busiest minute ≤ 25 %; once a week of history exists, the next hour of
+  the week also ≤ 15 %. At least 3 awake n78 neighbours, whose mean SINR (`VS.SinrAvgDb`) is
+  at most 2 dB below the cell's, and none of them above 50 % DL PRB with its share of the load
+  (scaled by the Shannon capacity ratio of the two SINRs). At most 60 % of a gNB's n78 cells
+  asleep.
+- **Wake:** at once when an awake neighbour reaches 60 % DL PRB in any minute; otherwise after
+  at least 30 min of sleep, from 06:00 local or when the next hour's load is above 15 %.
+- **Waits:** 60 min awake before the next sleep, 60 min after a rejected request.
+
+### Tuning on seed 42
+
+Tuning ran in-process: the simulator pipeline and the action handler, with the policy deciding
+every ROP from the records just produced (the same code as a paced run, without Kafka). 14 days,
+seed 42, against the same 14 days without the rApp.
+
+| Version | S1 energy saved | S2 traffic lost | S3 max neighbour PRB | S4 | S5 | Requests applied / rejected |
+|---|---|---|---|---|---|---|
+| v1: PRB rules only | 5.17 % (≈ 12 % per night) | −0.002 % | 68.6 % | pass | 2 of 45 gNB-nights fail | 1606 / 56 |
+| v2: + SINR rule (frozen) | 4.80 % (10–12 % per night) | −0.006 % | 55.6 % | pass | 1 of 45 gNB-nights fails | 1474 / 2 |
+
+- **v1** chose cells by load alone, which picked cells with good radio: the cells it put to
+  sleep were 1.3–3 dB above their gNB's mean SINR. Their UEs moved to worse neighbours, which
+  needed more PRBs than the plan assumed (S3 came within 1.5 pp of the ceiling at
+  `gnb1003-c040`), and handover success on gNB 1003 fell slightly on 14 of 15 nights
+  (−0.33 pp on 2026-01-11, outside tolerance).
+- **v2** adds the SINR rule and scales each absorber's share by the capacity ratio. gNB 1003's
+  largest drop is −0.25 pp (tolerance 0.25 pp), so the margin is thin.
+- **The remaining S5 failure is not a policy effect.** On gNB 1001, night 2026-01-06, the rApp
+  put `gnb1001-c037` to sleep at 00:01 local. A `sleeping_cell` fault started on that cell at
+  00:09. A fault during sleep keeps its label, but a sleeping cell has no traffic, so the fault
+  has no effect (precedence (a), [faults.md](faults.md)). The baseline has the fault's failed
+  handovers and the rApp run does not, so handover success is +1.2 pp *better*. S5 as fixed
+  counts it as a failure; the criteria were not changed.
+- Each S4 and S5 test has a small chance of a false failure: 45 gNB-nights at 3σ give about
+  11 % per criterion per run.
+
+### Run it
+
+```bash
+make sim-ctl ARGS="start --run-id es-dev --mode accelerated --speed 120 --days 14 --seed 42"
+make rapp-energy-saving RUN_ID=es-dev        # Job: follows the run live, ends with it
+make action-log RUN_ID=es-dev                # results/action-logs/es-dev.jsonl
+make sim-replay RUN_ID=es-dev-replay LOG=results/action-logs/es-dev.jsonl DAYS=14 SEED=42
+make score-es RUN_ID=es-dev BASELINE=p4-90d  # S1–S5; JSON=file adds JSON
+```
+
+The dashboard "Energy saving" (uid `gnb-energy-saving`) shows a run against a baseline of the
+same seed and start.

@@ -74,7 +74,7 @@ DATA_API_ARGS := $(DATA_API_RELEASE) deploy/helm/data-api \
 
 .PHONY: help install lock lint format test test-slow test-all versions check-context template up-dev migrate verify-dev \
 	grafana-port-forward down docker-build kind-load ch-port-forward backfill-local pm-check \
-	backfill-dev dashboards gen-sql register-schemas schema-check sim-up sim-ctl sim-replay data-api-up data-api-port-forward data-api-openapi rapp-sleeping-cell score-rapp action-log topology-republish rapp-actions-drop pipeline-check drop-run replay-errors verify-run kafka-consumers kafka-reattach \
+	backfill-dev dashboards gen-sql register-schemas schema-check sim-up sim-ctl sim-replay data-api-up data-api-port-forward data-api-openapi rapp-sleeping-cell rapp-energy-saving score-rapp score-es action-log topology-republish rapp-actions-drop pipeline-check drop-run replay-errors verify-run kafka-consumers kafka-reattach \
 	test-integration e2e golden-check golden-update cluster-dev wait-ingested
 
 help: ## List targets
@@ -242,6 +242,14 @@ rapp-actions-drop: check-context ## Delete RAPP's rapp_actions records of RUN_ID
 
 topology-republish: check-context ## Publish RUN_ID's topology again with the current schema (adds timezone to runs from before topology v3)
 	deploy/scripts/topology-republish.sh $(EXPECTED_CONTEXT) $(CH_NS) $(SIM_NS) $(RUN_ID)
+
+rapp-energy-saving: check-context docker-build kind-load ## Energy-saving rApp: follow paced run RUN_ID live as a Job (start it with the run); requests to rapp.action.v1
+	deploy/scripts/rapp-job.sh $(EXPECTED_CONTEXT) $(CH_NS) energy-saving $(RUN_ID) $(or $(RAPP_OUTPUT),kafka) \
+		$(SIM_IMAGE_REPO) $(SIM_IMAGE_TAG)
+
+score-es: check-context ## Score energy-saving run RUN_ID against BASELINE (same seed, no rApp): criteria S1-S5 (JSON=file adds JSON)
+	$(UV) run --locked python -m scoring.energy_saving --context $(EXPECTED_CONTEXT) --namespace $(CH_NS) \
+		--run-id $(RUN_ID) --baseline $(BASELINE) --label "$(or $(LABEL),development)" $(if $(JSON),--json $(JSON),)
 
 score-rapp: check-context ## Score the sleeping-cell rApp's alerts on RUN_ID against the fault labels (LABEL=development|blind, RAPP_VERSION if the run has several; needs evaluation on)
 	$(KUBECTL) -n $(CH_NS) exec deploy/$(DATA_API_RELEASE) -- python -m scoring.sleeping_cell \

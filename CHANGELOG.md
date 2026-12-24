@@ -22,6 +22,15 @@ All notable changes to this project are listed here. The format follows
     `python -m sim.run --actions LOG` or `make sim-replay`.
   - **Runs without actions:** unchanged (goldens).
   - **Sleeping-cell scorer:** ignores the sleep minutes.
+- **Energy-saving rApp 0.1.0** (`rapps/energy_saving`, [docs/rapps.md](docs/rapps.md)). It
+  follows a paced run live and puts n78 capacity cells to sleep at night, when their load is low
+  and at least 3 n78 neighbours with similar SINR can take it. n28 coverage cells never sleep.
+  `make rapp-energy-saving`. Tuned on seed 42 only, with the success criteria S1–S5 fixed first.
+- **Energy-saving scorer** (`scoring/energy_saving.py`, `make score-es`): energy saved, traffic
+  lost, neighbour PRB, accessibility and handover success against the same seed without the
+  rApp. Grafana dashboard "Energy saving".
+- **Pacing:** after a day is computed again for a control action, an accelerated run continues
+  at its speed from that point instead of catching up in a burst.
 - **Schema `rapp.action.v1` version 3** (BACKWARD): reject reason `in_fault`. It is the one
   reason that reveals an active fault, so rApps must not use control results as detector
   input.
