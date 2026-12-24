@@ -7,6 +7,11 @@ All notable changes to this project are listed here. The format follows
 
 ### Added
 
+- **[docs/r1-mapping.md](docs/r1-mapping.md):** how the data API and the Kafka topics map to the
+  O-RAN R1 services (R1GAP ETSI TS 104 228 V11.0.0, R1AP ETSI TS 104 231 V8.0.0), and the
+  gaps. `/v1/subscriptions` only lists delivery details: there is no per-consumer create or
+  delete of data jobs as in a real DME.
+
 - **Test: fault edges in non-UTC runs** (`tests/test_fault_edges.py`). In America/Los_Angeles and
   Asia/Tokyo, a sleeping cell across UTC midnight and an outage across local midnight (the
   run-day boundary): from 30 minutes before to 30 minutes after each fault, a minute shows the
