@@ -257,7 +257,8 @@ def create_app(build: Callable[[], Deps] | None = None) -> FastAPI:
         limit: Limit = DEFAULT_LIMIT,
         page_token: Token = None,
     ) -> dict[str, Any]:
-        """Managed objects of a run (cells, neighbours, carriers), by class and DN."""
+        """Managed objects of a run (cells, neighbours, carriers, site time zone), by class
+        and DN. `timezone` is null for topology published before schema version 3."""
         known_run(run_id)
         params = {"ep": "topology", "run_id": run_id, "cls": meas_obj_class, "gnb": gnb_id}
         params["cell"] = cell_id

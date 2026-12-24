@@ -160,7 +160,8 @@ class ReplayStore:
         for c in CELLS:
             dn = du_dn(c) if cls == "NRCellDU" else cu_dn(c)
             out.append({"dn": dn, "meas_obj_class": cls, "gnb_id": 1001, "cell_id": c,
-                        "neighbour_cell_ids": [n for n in CELLS if n != c]})  # fmt: skip
+                        "neighbour_cell_ids": [n for n in CELLS if n != c],
+                        "timezone": "America/Los_Angeles"})  # fmt: skip
         return out
 
     def pm(self, run_id, start, end, cls, gnb_id, cell_id, dn, names, limit, after):

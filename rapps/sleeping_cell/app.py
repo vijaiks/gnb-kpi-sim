@@ -28,7 +28,7 @@ from rapps.common.client import DataApiClient, parse_time
 from rapps.sleeping_cell.detector import Cell, Detector, Event, Obs, Params, minutes
 
 RAPP_ID = "sleeping-cell"
-RAPP_VERSION = "0.2.0"
+RAPP_VERSION = "0.2.1"  # 0.2.1: signal (c), local-time baselines
 DU_NAMES = ("CellAvailNRCellDU", "DRB.MeanActiveUeDl", "VS.EsSleepTime")
 CU_NAMES = (
     "RRC.ConnEstabAtt",
@@ -42,9 +42,25 @@ log = logging.getLogger("rapps.sleeping_cell")
 
 
 def cells_from_topology(du_records: list[dict[str, Any]], cu_records: list[dict[str, Any]]):
+    """Cells with their DU and CU DNs, neighbours and local time zone. The baselines are per
+    local hour of the week, so a cell without a time zone is an error (topology published
+    before schema version 3: make topology-republish RUN_ID=...)."""
     cu = {r["cell_id"]: r["dn"] for r in cu_records}
+    missing = sorted(r["dn"] for r in du_records if not r.get("timezone"))
+    if missing:
+        raise RuntimeError(
+            f"{len(missing)} cells have no timezone in /v1/topology (e.g. {missing[0]}): "
+            "republish the run's topology"
+        )
     return [
-        Cell(r["cell_id"], r["gnb_id"], r["dn"], cu[r["cell_id"]], tuple(r["neighbour_cell_ids"]))
+        Cell(
+            r["cell_id"],
+            r["gnb_id"],
+            r["dn"],
+            cu[r["cell_id"]],
+            tuple(r["neighbour_cell_ids"]),
+            r["timezone"],
+        )
         for r in du_records
         if r["cell_id"] in cu
     ]
@@ -181,10 +197,11 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--mad-k", type=float, default=d.mad_k)
     p.add_argument("--mad-floor", type=float, default=d.mad_floor)
     p.add_argument("--history-weeks", type=int, default=d.history_weeks)
+    p.add_argument("--alpha", type=float, default=d.alpha, help="signal (c) significance")
     a = p.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
     logging.getLogger("httpx").setLevel(logging.WARNING)  # not one line per request
-    params = Params(a.k, a.clear_after, a.mad_k, a.mad_floor, a.history_weeks)
+    params = Params(a.k, a.clear_after, a.mad_k, a.mad_floor, a.history_weeks, alpha=a.alpha)
     out_file = None
     if a.output == "kafka":
         sink: actions.Sink = actions.kafka_sink_from_env(os.environ.get)

@@ -323,3 +323,21 @@ def test_with_registry_url_the_ids_are_resolved_strictly(scn, monkeypatch) -> No
     monkeypatch.setattr(run_mod, "resolve", unreachable)
     with pytest.raises(RegistryError):  # strict: no silent fallback when a URL is given
         run_mod.make_writer("kafka", scn, SCHEMAS)
+
+
+def test_republished_topology_has_timezone_and_needs_the_runs_config(scn) -> None:
+    from sim.tools.republish_topology import records
+
+    raw = read_config(CONFIG)
+    recs = records(raw, "t-old", config_hash(raw), "2026-12-24T00:00:00.000Z")
+    assert {r["timezone"] for r in recs} == {scn.run.timezone}
+    check = validator_for("topology")
+    for r in recs:
+        check.validate(r)
+    with pytest.raises(SystemExit):
+        records(raw, "t-old", "0" * 64, "2026-12-24T00:00:00.000Z")
+    producer = FakeProducer()
+    kafka_writer(scn, producer).publish_topology(recs)
+    topo = producer.topic(scn.output.kafka.topics["topology"])
+    assert len(topo) == len(recs) and producer.topic(scn.output.kafka.topics["run"]) == []
+    assert all(json.loads(m["value"])["published_at"] == "2026-12-24T00:00:00.000Z" for m in topo)

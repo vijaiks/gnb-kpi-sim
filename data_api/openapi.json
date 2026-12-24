@@ -1533,7 +1533,7 @@
     },
     "/v1/topology": {
       "get": {
-        "description": "Managed objects of a run (cells, neighbours, carriers), by class and DN.",
+        "description": "Managed objects of a run (cells, neighbours, carriers, site time zone), by class\nand DN. `timezone` is null for topology published before schema version 3.",
         "operationId": "topology_v1_topology_get",
         "parameters": [
           {
