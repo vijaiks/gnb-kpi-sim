@@ -4,7 +4,7 @@
   "artifacts": {
     "pm": {"artifact": "ran.pm.v1-value", "file": "pm-record.schema.json", "version": "2"},
     "event": {"artifact": "ran.event.v1-value", "file": "event-record.schema.json", "version": "1"},
-    "topology": {"artifact": "ran.topology.v1-value", "file": "topology-record.schema.json", "version": "2"},
+    "topology": {"artifact": "ran.topology.v1-value", "file": "topology-record.schema.json", "version": "3"},
     "run": {"artifact": "sim.run.v1-value", "file": "run-event.schema.json", "version": "4"},
     "action": {"artifact": "rapp.action.v1-value", "file": "rapp-action.schema.json", "version": "1"}
   },

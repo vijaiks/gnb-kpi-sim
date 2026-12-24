@@ -153,6 +153,13 @@ class KafkaWriter:
         self._produce("run", info.run_id, dumps(info.event()), self._on_other_delivery)
         self.flush()
 
+    def publish_topology(self, topology: list[dict[str, Any]]) -> None:
+        """Topology records only (sim.tools.republish_topology), then wait for delivery."""
+        for obj in topology:
+            check_run_id(obj["run_id"])
+            self._produce("topology", obj["dn"], dumps(obj), self._on_other_delivery)
+        self.flush()
+
     def write(self, records: list[dict[str, Any]]) -> int:
         for rec in records:
             self._produce("pm", rec["meas_obj_ldn"], dumps(rec), self._on_pm_delivery)

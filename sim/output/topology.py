@@ -20,6 +20,7 @@ def topology_records(
         "run_id": run_id,
         "config_hash": config_hash,
         "scenario_id": scn.scenario_id,
+        "timezone": scn.run.timezone,
         "published_at": published_at,
     }
     out: list[dict[str, Any]] = []

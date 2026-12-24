@@ -96,7 +96,8 @@ class Store:
             p["k0"], p["k1"] = after
         return self._q(
             "SELECT dn, meas_obj_class, gnb_id, cell_id, cell_group, persona, carrier, "
-            "neighbour_cell_ids, neighbour_dns, config_hash, scenario_id "
+            "nullIf(timezone, '') AS timezone, neighbour_cell_ids, neighbour_dns, config_hash, "
+            "scenario_id "
             f"FROM {self.db}.topology FINAL WHERE {' AND '.join(cond)} "
             "ORDER BY meas_obj_class, dn LIMIT {n:UInt32}",
             p,

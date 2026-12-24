@@ -3,12 +3,13 @@
 from __future__ import annotations
 
 import json
+import math
 from datetime import UTC, datetime, timedelta
 
 import pytest
 
 from rapps.common import actions
-from rapps.sleeping_cell.app import to_record
+from rapps.sleeping_cell.app import RAPP_VERSION, to_record
 from rapps.sleeping_cell.detector import Cell, Detector, Event, Obs, Params, hour_of_week
 
 from .conftest import REPO_ROOT
@@ -21,8 +22,8 @@ CELLS = [
 ]
 
 
-def busy(ho_fail: float = 0.0) -> Obs:
-    return Obs(avail=100.0, ue=3.0, rrc=4.0, ho_fail=ho_fail)
+def busy(ho_fail: float = 0.0, rrc: float = 4.0) -> Obs:
+    return Obs(avail=100.0, ue=3.0, rrc=rrc, ho_fail=ho_fail)
 
 
 def silent(**kw) -> Obs:
@@ -92,9 +93,11 @@ def test_not_silent(obs) -> None:
     assert run(Detector(CELLS), T0, 30, lambda i: obs) == []
 
 
-def week_of_history(det: Detector, nbr_fail: float) -> datetime:
-    """One week of A busy with neighbours failing nbr_fail per minute each; returns its end."""
-    run(det, T0, 7 * 1440, lambda i: busy(), nbr_fail=nbr_fail)
+def week_of_history(det: Detector, nbr_fail: float, a_rrc: float = 1.0) -> datetime:
+    """One week of A carrying traffic with a_rrc RRC attempts a minute (default 1: too few
+    for signal (c), exp(-5) > alpha) and neighbours failing nbr_fail per minute each; returns
+    its end."""
+    run(det, T0, 7 * 1440, lambda i: busy(rrc=a_rrc), nbr_fail=nbr_fail)
     return T0 + timedelta(days=7)
 
 
@@ -169,7 +172,8 @@ def test_alert_record_matches_the_contract_sample() -> None:
         sample["evidence"],
     )
     rec = to_record("p4-90d", ev, sample["published_at"])
-    assert rec == sample
+    assert rec["rapp_version"] == RAPP_VERSION
+    assert {**rec, "rapp_version": sample["rapp_version"]} == sample  # the version is not in ids
     actions.Validator().check(rec)
     cleared = to_record("p4-90d", Event("sleeping_cell.cleared", cell, ev.episode_start,
                                         ev.data_time + timedelta(hours=10), "confirmed", {}),
@@ -177,3 +181,65 @@ def test_alert_record_matches_the_contract_sample() -> None:
     actions.Validator().check(cleared)
     assert cleared["episode_id"] == rec["episode_id"] and cleared["action_id"] != rec["action_id"]
     assert cleared["recommended_action"] is None
+
+
+# -- signal (c) and local-time baselines ---------------------------------------------------
+@pytest.mark.parametrize(
+    ("a_rrc", "confidence"),
+    [(1.0, "suspected"), (2.2, "suspected"), (2.4, "confirmed"), (4.0, "confirmed")],
+)
+def test_signal_c_silent_while_it_should_be_busy(a_rrc, confidence) -> None:
+    """exp(-lam * 5) < 1e-5 needs lam > 2.303 attempts a minute."""
+    det = Detector(CELLS)
+    t = week_of_history(det, nbr_fail=0.2, a_rrc=a_rrc)  # neighbours normal: (b) does not hold
+    evs = run(det, t, 5, lambda i: silent(), nbr_fail=0.2)
+    assert [e.confidence for e in evs] == [confidence]
+    ev = evs[0].evidence
+    assert ev["signal_b"] is False and ev["signal_c"] is (confidence == "confirmed")
+    assert ev["own_rrc_rate_baseline"] == pytest.approx(a_rrc)
+    assert ev["own_rrc_baseline_minutes"] == 60
+    assert ev["p_silent_k"] == pytest.approx(math.exp(-5 * a_rrc))
+
+
+def test_signal_c_uses_only_completed_earlier_hours() -> None:
+    det = Detector(CELLS)
+    week2 = T0 + timedelta(days=7)  # Monday 08:00 again
+    run(det, T0 + timedelta(hours=1), 7 * 1440 - 60, lambda i: busy(rrc=4.0))  # skips Mon 08
+    assert det.rrc_rate(A, week2) is None
+    run(det, week2, 60, lambda i: busy(rrc=4.0))
+    assert det.rrc_rate(A, week2 + timedelta(minutes=59)) is None  # the hour is still open
+    run(det, week2 + timedelta(hours=1), 1, lambda i: busy(rrc=4.0))  # 09:00 closes it
+    assert det.rrc_rate(A, week2 + timedelta(minutes=30)) is None  # it ends after this time
+    assert det.rrc_rate(A, week2 + timedelta(days=7)) == (4.0, 60)
+    with pytest.raises(ValueError):
+        Params(alpha=0.0)
+
+
+def test_baselines_use_the_cell_local_hour_across_dst() -> None:
+    """America/Los_Angeles moves from UTC-8 to UTC-7 on 2026-03-08. A cell busy every Monday
+    09:00-09:59 local is busy at 17:00 UTC before and 16:00 UTC after: the local baseline
+    follows it, a UTC baseline would look one hour off."""
+    la = "America/Los_Angeles"
+    cell = Cell(A, 1001, "DU", "CU", (), la)
+    det = Detector([cell])
+    first = datetime(2026, 3, 2, 17, 0, tzinfo=UTC)  # Monday 09:00 PST
+    for i in range(60):
+        det.step(first + timedelta(minutes=i), {A: busy(rrc=6.0)})
+    after = datetime(2026, 3, 9, 16, 0, tzinfo=UTC)  # Monday 09:00 PDT
+    assert hour_of_week(first, cell.tz) == hour_of_week(after, cell.tz) == 9
+    assert hour_of_week(after) == 16  # UTC
+    det.step(after - timedelta(hours=1), {A: busy(rrc=0.0)})  # closes the earlier hour
+    assert det.rrc_rate(A, after) == (6.0, 60)
+    assert det.rrc_rate(A, after + timedelta(hours=1)) is None  # 10:00 PDT has no history
+
+
+def test_cells_need_a_timezone_from_the_topology() -> None:
+    from rapps.sleeping_cell.app import cells_from_topology
+
+    du = [{"cell_id": A, "gnb_id": 1001, "dn": "DU", "neighbour_cell_ids": [B],
+           "timezone": "America/Los_Angeles"}]  # fmt: skip
+    cu = [{"cell_id": A, "dn": "CU"}]
+    (cell,) = cells_from_topology(du, cu)
+    assert cell.timezone == "America/Los_Angeles" and hour_of_week(T0, cell.tz) == 0  # 00:00
+    with pytest.raises(RuntimeError, match="no timezone"):
+        cells_from_topology([dict(du[0], timezone=None)], cu)

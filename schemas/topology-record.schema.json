@@ -31,6 +31,10 @@
     "neighbour_dns": {"type": "array", "items": {"type": "string"}},
     "run_id": {"type": "string"},
     "config_hash": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+    "timezone": {
+      "type": "string",
+      "description": "IANA time zone of the site (the scenario's run.timezone), for local hour-of-day and hour-of-week baselines. Optional: absent in records published before topology schema version 3."
+    },
     "scenario_id": {"type": "string"},
     "published_at": {"type": "string", "format": "date-time"}
   }

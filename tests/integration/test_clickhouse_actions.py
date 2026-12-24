@@ -72,6 +72,12 @@ def test_topology_rows_neighbours_and_redelivery(ch, topo_records) -> None:
             "2026-12-19 12:00:05.000",
         )
     ]
+    tz = ch.query(f"SELECT DISTINCT timezone FROM {DB}.topology FINAL WHERE run_id = 'it-topo'")
+    assert tz.result_rows == [("America/Los_Angeles",)]
+    old = [{k: v for k, v in r.items() if k != "timezone"} for r in recs[:1]]
+    insert(ch, "topology_ingest", [dict(old[0], run_id="it-topo-v2")])  # schema version 2
+    tz = ch.query(f"SELECT timezone FROM {DB}.topology FINAL WHERE run_id = 'it-topo-v2'")
+    assert tz.result_rows == [("",)]
     gnb = ch.query(
         f"SELECT cell_id, persona, length(neighbour_dns) FROM {DB}.topology FINAL "
         f"WHERE run_id = 'it-topo' AND meas_obj_class = 'PEE' LIMIT 1"

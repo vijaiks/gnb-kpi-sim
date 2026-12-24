@@ -203,6 +203,7 @@ def test_topology_and_runs(api) -> None:
     cell = api.get("/v1/topology", params={"run_id": RUN, "cell_id": SLEEPER}).json()["items"]
     assert {r["meas_obj_class"] for r in cell} == {"NRCellDU", "NRCellCU"}
     assert all(r["neighbour_dns"] for r in cell)
+    assert {r["timezone"] for r in items} == {"America/Los_Angeles"}
     runs = api.get("/v1/runs").json()["items"]
     assert [(r["run_id"], r["status"], r["start_utc"]) for r in runs] == [
         (RUN, "started", "2026-01-05T08:00:00Z")
