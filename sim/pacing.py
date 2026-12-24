@@ -72,6 +72,16 @@ class Pacer:
             self._anchor_t = self._mono()
             self._anchor_i = current_rop
 
+    def reanchor(self, next_rop: int) -> None:
+        """Accelerated runs: ROP next_rop is due one interval from now. After a stall (a day
+        computed again for a control action) the run shifts in time instead of catching up
+        in a burst; realtime runs keep the wall clock."""
+        if self.mode != "accelerated" or self._speed is None:
+            return
+        with self._lock:
+            self._anchor_t = self._mono()
+            self._anchor_i = next_rop
+
     def seconds_until_due(self, rop: int, begin_utc: datetime) -> float:
         with self._lock:
             if self._speed is None:

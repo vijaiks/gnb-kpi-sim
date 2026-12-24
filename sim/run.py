@@ -225,6 +225,7 @@ def run_simulation(
                             rops = builder.day(
                                 t_day, sim_day.results, sim_day.gnbs, sim_day.faults, start=i
                             )
+                            pacer.reanchor(rop_index + 1)
                 rop = next(rops)
                 if (label := speed_label(pacer.speed)) != info.speed:  # set via the control API
                     info = info.at(speed=label, rops=rop_index, rows=writer.delivered)
