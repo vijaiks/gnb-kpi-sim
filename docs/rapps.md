@@ -251,3 +251,52 @@ On s44:
 - **A note on development:** p4-90d has 4 false confirmations where the offline sweep had 3.
   The rApp's baseline uses whole local hours; the sweep used a minute window. The extra one
   (λ 2.42) is on the DST day itself.
+
+## Energy-saving rApp (`rapps/energy_saving`)
+
+The rApp puts n78 capacity cells to sleep at night, when their load is low and their n78
+neighbours can take it, and wakes them before the load returns. It runs live against a paced
+run: it reads the newest PM records (`/v1/pm/latest`) and its control results (`/v1/actions`)
+through the data API, and sends `cell_sleep` / `cell_wake` requests on `rapp.action.v1`. The
+simulator applies them from the next ROP (ASSUMPTIONS.md A1–A8).
+
+Policy, fixed before tuning:
+
+- **Which cells may sleep:** only n78 cells (capacity layer). Their n78 neighbours take the
+  load. n28 cells (coverage layer) never sleep.
+- **Faults:** the simulator refuses sleep for a cell with an active fault (`in_fault`). The rApp
+  does not use control results to detect anything; after a rejection it only waits before it
+  asks again for that cell.
+
+### Success criteria (fixed before tuning)
+
+Each paced run with the rApp is compared with the same seed and config without it (the
+counterfactual), over the paced run's 14 days. The baselines are the first 14 days of
+`p4-90d` (seed 42) and `p4-90d-s43` (seed 43). A fresh 14-day run of seed 42 and a 1-day run of
+seed 43 at speed max matched those runs record for record (6,168,960 and 440,640 rows; per-day
+hashes over every column except `run_id` and `ingest_time`). So only the two runs with the rApp
+are needed.
+
+Each night runs from 20:00 to 08:00 local time (America/Los_Angeles) and is named by its start
+date. Sums are over all 3 gNBs unless a row says otherwise.
+
+| # | Criterion | Measure | Pass |
+|---|---|---|---|
+| S1 | Energy saved | Σ `PEE.Energy` (baseline − rApp) as % of the baseline: per night, and over the whole run | Reported (the objective); no threshold |
+| S2 | Traffic lost | Σ (`DRB.PdcpSduVolumeDL` + `DRB.PdcpSduVolumeUL`) over all NRCellCU, (baseline − rApp) / baseline, over the whole run (each night also reported) | < 0.1 % |
+| S3 | Neighbour PRB | Every n78 cell and 15-minute period in which at least one of its n78 neighbours slept (`VS.EsSleepTime` > 0): DL PRB utilisation (`dl_prb_util`, Σ `RRU.PrbUsedDl` / Σ `RRU.PrbAvailDl`) with the rApp | ≤ 70 %; where the baseline is already above 70 %, at most the baseline + 1 pp. Zero violations |
+| S4 | Accessibility | `total_drb_accessibility` (TS 28.554, from summed counters) per gNB and night, rApp − baseline | \|Δ\| ≤ max(0.2 pp, 3σ) in every gNB-night |
+| S5 | Handover success | `ho_success_rate` per gNB and night, rApp − baseline | \|Δ\| ≤ max(0.2 pp, 3σ) in every gNB-night |
+
+σ in S4 and S5 is the sampling noise of the difference of two rates:
+σ = 100 × √(p (1 − p) (1/n_baseline + 1/n_rApp)), where p is the pooled rate and n the
+attempts (`RRC.ConnEstabAtt` for S4, `MM.HoExeIntraReq` + `MM.HoExeInterReq` for S5). The two
+runs follow different random paths on the cells around a sleep (ASSUMPTIONS.md A7), so a
+difference within 3σ is not evidence of a change. 0.2 pp is the floor where the counts are
+large.
+
+**Done when:** the Grafana dashboard "Energy saving" shows, for a run and its baseline, gNB
+power falling while cells sleep and the DL PRB of their n78 neighbours rising.
+
+Tuning uses only the development seed (42). The blind seed (43) is run once with the frozen
+settings and is not tuned on.
