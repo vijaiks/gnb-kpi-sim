@@ -42,16 +42,14 @@ def test_samples_are_valid(name: str) -> None:
 
 def test_sample_ids_follow_the_id_rule() -> None:
     a, c, r = SAMPLES["alert"], SAMPLES["control"], SAMPLES["control-result"]
-    assert a["action_id"] == uid(
-        a["rapp_id"], a["run_id"], a["target_dn"], a["action_type"], a["episode_start"]
-    )
-    assert a["episode_id"] == uid(a["rapp_id"], a["run_id"], a["target_dn"], "episode",
-                                  a["episode_start"])  # fmt: skip
-    assert c["action_id"] == uid(
-        c["rapp_id"], c["run_id"], c["target_dn"], c["action_type"], c["data_time"]
-    )
-    assert c["episode_id"] == uid(c["rapp_id"], c["run_id"], c["target_dn"], "episode",
-                                  c["data_time"])  # fmt: skip
+    assert a["action_id"] == uid(a["rapp_id"], a["rapp_version"], a["run_id"], a["target_dn"],
+                                 a["action_type"], a["episode_start"])  # fmt: skip
+    assert a["episode_id"] == uid(a["rapp_id"], a["rapp_version"], a["run_id"], a["target_dn"],
+                                  "episode", a["episode_start"])  # fmt: skip
+    assert c["action_id"] == uid(c["rapp_id"], c["rapp_version"], c["run_id"], c["target_dn"],
+                                 c["action_type"], c["data_time"])  # fmt: skip
+    assert c["episode_id"] == uid(c["rapp_id"], c["rapp_version"], c["run_id"], c["target_dn"],
+                                  "episode", c["data_time"])  # fmt: skip
     # a result repeats its request's ids, rApp and data time
     for k in ("action_id", "episode_id", "action_type", "rapp_id", "target_dn", "data_time"):
         assert r[k] == c[k], k

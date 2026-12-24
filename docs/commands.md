@@ -73,7 +73,8 @@ make data-api-openapi       # regenerate data_api/openapi.json after an API chan
 make rapp-sleeping-cell RUN_ID=p4-90d                  # sleeping-cell rApp replay Job; alerts to rapp.action.v1
 make rapp-sleeping-cell RUN_ID=p4-90d RAPP_OUTPUT=jsonl   # alerts in the Job log only
 make score-rapp RUN_ID=p4-90d LABEL=development       # score the rApp's alerts against the labels (JSON=1 adds JSON)
-make rapp-actions-drop RUN_ID=p4-90d RAPP=sleeping-cell  # delete one rApp's actions of a run before a replay
+make rapp-actions-drop RUN_ID=p4-90d RAPP=sleeping-cell  # delete one rApp's actions of a run (replay of the same version)
+make score-rapp RUN_ID=p4-90d RAPP_VERSION=0.2.1       # pick one rApp version when a run has several
 make topology-republish RUN_ID=p4-90d                # publish an older run's topology again (adds timezone)
 ```
 

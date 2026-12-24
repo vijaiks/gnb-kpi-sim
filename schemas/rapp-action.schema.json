@@ -2,7 +2,7 @@
   "$schema": "http://json-schema.org/draft-07/schema#",
   "$id": "rapp.action.v1",
   "title": "rApp alert, control request or control result (published on rapp.action.v1, key target_dn)",
-  "description": "One topic for everything rApps produce and the simulator's answers to control requests. record_type separates them: 'alert' (a detection; action_type sleeping_cell.detected / .cleared, paired by episode_id), 'control' (a requested change of the RAN; action_type cell_sleep / cell_wake, paired by episode_id; the only records the simulator consumes), 'control_result' (the simulator's answer to one control request: same action_id, status applied with effective_rop, or rejected with reject_reason). The key is target_dn (an NRCellDU DN), so a cell's requests and results stay in order on one partition. action_id is deterministic (uuid5 of rApp, run, target_dn, action_type and a time), so a replay produces the same ids; a repeated action_id is a duplicate and is ignored.",
+  "description": "One topic for everything rApps produce and the simulator's answers to control requests. record_type separates them: 'alert' (a detection; action_type sleeping_cell.detected / .cleared, paired by episode_id), 'control' (a requested change of the RAN; action_type cell_sleep / cell_wake, paired by episode_id; the only records the simulator consumes), 'control_result' (the simulator's answer to one control request: same action_id, status applied with effective_rop, or rejected with reject_reason). The key is target_dn (an NRCellDU DN), so a cell's requests and results stay in order on one partition. action_id is deterministic (uuid5 of rApp, rApp version, run, target_dn, action_type and a time), so a replay by the same rApp version produces the same ids, and two versions never share one; a repeated action_id is a duplicate and is ignored.",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -27,7 +27,7 @@
     "action_id": {
       "type": "string",
       "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-5[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
-      "description": "uuid5 (lower case) in the namespace uuid5(NAMESPACE_URL, 'gnb-kpi-sim:rapp.action.v1'), of the fields joined by '|' (times as in the record, ISO 8601 UTC). Alert: rapp_id|run_id|target_dn|action_type|episode_start. Control: rapp_id|run_id|target_dn|action_type|data_time. A control_result repeats the action_id of its request."
+      "description": "uuid5 (lower case) in the namespace uuid5(NAMESPACE_URL, 'gnb-kpi-sim:rapp.action.v1'), of the fields joined by '|' (times as in the record, ISO 8601 UTC). Alert: rapp_id|rapp_version|run_id|target_dn|action_type|episode_start. Control: rapp_id|rapp_version|run_id|target_dn|action_type|data_time. A control_result repeats the action_id of its request. (Schema version 1 had no rapp_version in the ids.)"
     },
     "action_type": {
       "enum": ["sleeping_cell.detected", "sleeping_cell.cleared", "cell_sleep", "cell_wake"]
@@ -65,7 +65,7 @@
     "episode_id": {
       "type": "string",
       "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-5[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
-      "description": "uuid5 in the same namespace as action_id, of rapp_id|run_id|target_dn|episode|<episode start>, where the episode start is episode_start (alert) or the data_time of the cell_sleep that opened the episode (control). Pairs sleeping_cell.detected with .cleared, and cell_sleep with cell_wake; a control_result repeats it."
+      "description": "uuid5 in the same namespace as action_id, of rapp_id|rapp_version|run_id|target_dn|episode|<episode start>, where the episode start is episode_start (alert) or the data_time of the cell_sleep that opened the episode (control). Pairs sleeping_cell.detected with .cleared, and cell_sleep with cell_wake; a control_result repeats it."
     },
     "data_time": {
       "type": "string",

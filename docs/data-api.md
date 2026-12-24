@@ -87,7 +87,7 @@ still in the table.
 | `/v1/pm/latest` | `run_id`; optional `meas_obj_class`, `gnb_id`, `cell_id`, `dn` |
 | `/v1/kpi` | `run_id`; `level` (`cell` or `gnb`), `granularity` (`15m` or `1h`); `from` and `to`, or `latest=true` (the last closed period); optional `gnb_id`, `cell_id` (cell level), `kpis` (comma-separated ids from `/v1/datatypes/kpi`) |
 | `/v1/topology` | `run_id`; optional `meas_obj_class`, `gnb_id`, `cell_id` |
-| `/v1/actions` | `run_id`, `from`, `to` (on `data_time`); optional `rapp_id`, `record_type` (`alert`, `control`, `control_result`), `action_type`, `dn` (the target DN). Each item has the fields of its record type; `evidence` is a JSON object. Served with evaluation off too |
+| `/v1/actions` | `run_id`, `from`, `to` (on `data_time`); optional `rapp_id`, `rapp_version`, `record_type` (`alert`, `control`, `control_result`), `action_type`, `dn` (the target DN). Each item has the fields of its record type; `evidence` is a JSON object. Served with evaluation off too |
 | `/v1/faults` | `run_id`, `from`, `to`; optional `type`, `gnb_id`, `dn` (faults whose targets include it) |
 
 `latest=true` takes the newest minute of the run in `pm_1m` and returns the last period that

@@ -1,6 +1,6 @@
 {
   "record_type": "control_result",
-  "action_id": "ebcf4d32-9caa-5b95-99be-22000f0357e3",
+  "action_id": "c5ab3a22-cba4-55d9-bc79-4bf0b7311a14",
   "action_type": "cell_sleep",
   "run_id": "p4-90d",
   "rapp_id": "energy-saving",
@@ -8,7 +8,7 @@
   "target_dn": "ManagedElement=gnb1001,GNBDUFunction=1,NRCellDU=3",
   "cell_id": "gnb1001-c003",
   "gnb_id": 1001,
-  "episode_id": "eece78f3-f8bc-59e5-8512-e3ad034d5917",
+  "episode_id": "49abdc90-6b82-5677-a5b0-a5f4c5346b37",
   "data_time": "2026-01-06T09:30:00Z",
   "producer": "sim",
   "published_at": "2026-12-19T12:00:01.000Z",

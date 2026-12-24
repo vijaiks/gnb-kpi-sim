@@ -245,6 +245,7 @@ class Store:
         start: datetime,
         end: datetime,
         rapp_id: str | None,
+        rapp_version: str | None,
         record_type: str | None,
         action_type: str | None,
         dn: str | None,
@@ -265,6 +266,7 @@ class Store:
         }
         for col, key, val in [
             ("rapp_id", "rapp", rapp_id),
+            ("rapp_version", "rv", rapp_version),
             ("record_type", "rt", record_type),
             ("action_type", "at", action_type),
             ("target_dn", "dn", dn),

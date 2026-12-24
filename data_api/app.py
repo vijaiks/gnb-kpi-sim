@@ -416,6 +416,7 @@ def create_app(build: Callable[[], Deps] | None = None) -> FastAPI:
         start: From,
         end: To,
         rapp_id: Annotated[str | None, Query(max_length=64)] = None,
+        rapp_version: Annotated[str | None, Query(max_length=32)] = None,
         record_type: Literal["alert", "control", "control_result"] | None = None,
         action_type: Annotated[str | None, Query(max_length=64)] = None,
         dn: Dn = None,
@@ -433,13 +434,14 @@ def create_app(build: Callable[[], Deps] | None = None) -> FastAPI:
             "from": ch_time(start),
             "to": ch_time(end),
             "rapp": rapp_id,
+            "rv": rapp_version,
             "rt": record_type,
             "at": action_type,
             "dn": dn,
         }
         after = paging.decode_token(page_token, params, 3)
         rows = deps().store.actions(
-            run_id, start, end, rapp_id, record_type, action_type, dn, limit, after
+            run_id, start, end, rapp_id, rapp_version, record_type, action_type, dn, limit, after
         )
         rows, token = _page(
             rows,
