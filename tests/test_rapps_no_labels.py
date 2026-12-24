@@ -30,7 +30,7 @@ from .conftest import REPO_ROOT
 
 RAPPS = REPO_ROOT / "rapps"
 ALLOWED_SIM = {"sim.output.kafka", "sim.tools.schema_registry"}
-FORBIDDEN_TOP = {"clickhouse_connect", "redis", "data_api", "sqlalchemy", "psycopg"}
+FORBIDDEN_TOP = {"clickhouse_connect", "redis", "data_api", "scoring", "sqlalchemy", "psycopg"}
 
 
 def rapp_files() -> list[Path]:

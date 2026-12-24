@@ -74,7 +74,7 @@ DATA_API_ARGS := $(DATA_API_RELEASE) deploy/helm/data-api \
 
 .PHONY: help install lock lint format test test-slow test-all versions check-context template up-dev migrate verify-dev \
 	grafana-port-forward down docker-build kind-load ch-port-forward backfill-local pm-check \
-	backfill-dev dashboards gen-sql register-schemas schema-check sim-up sim-ctl data-api-up data-api-port-forward data-api-openapi rapp-sleeping-cell pipeline-check drop-run replay-errors verify-run kafka-consumers kafka-reattach \
+	backfill-dev dashboards gen-sql register-schemas schema-check sim-up sim-ctl data-api-up data-api-port-forward data-api-openapi rapp-sleeping-cell score-rapp pipeline-check drop-run replay-errors verify-run kafka-consumers kafka-reattach \
 	test-integration e2e golden-check golden-update cluster-dev wait-ingested
 
 help: ## List targets
@@ -233,6 +233,10 @@ data-api-openapi: ## Regenerate data_api/openapi.json after changing the API (CI
 rapp-sleeping-cell: check-context docker-build kind-load ## Sleeping-cell rApp: replay RUN_ID through the data API as a Job; alerts to rapp.action.v1 (RAPP_OUTPUT=kafka|jsonl)
 	deploy/scripts/rapp-job.sh $(EXPECTED_CONTEXT) $(CH_NS) sleeping-cell $(RUN_ID) $(or $(RAPP_OUTPUT),kafka) \
 		$(SIM_IMAGE_REPO) $(SIM_IMAGE_TAG)
+
+score-rapp: check-context ## Score the sleeping-cell rApp's alerts on RUN_ID against the fault labels (LABEL=development|blind; needs evaluation on)
+	$(KUBECTL) -n $(CH_NS) exec deploy/$(DATA_API_RELEASE) -- python -m scoring.sleeping_cell \
+		--api http://localhost:8080 --run-id $(RUN_ID) --label $(or $(LABEL),development) $(if $(JSON),--json -,)
 
 sim-ctl: check-context ## Control API: make sim-ctl ARGS="start --run-id X --mode accelerated --speed max --days 90" (status|stop|speed N|seed N|run_id X|wait)
 	$(KUBECTL) -n $(SIM_NS) exec deploy/sim -- python -m sim.api.client $(ARGS)

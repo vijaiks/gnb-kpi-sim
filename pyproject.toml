@@ -38,7 +38,7 @@ dev = [
 required-version = "==0.13.7"  # keep in step with UV_VERSION in deploy/versions.env
 
 [tool.hatch.build.targets.wheel]
-packages = ["sim", "data_api", "rapps"]
+packages = ["sim", "data_api", "rapps", "scoring"]
 
 [tool.ruff]
 target-version = "py311"

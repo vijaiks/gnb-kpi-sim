@@ -72,7 +72,7 @@ DATATYPES: tuple[DataType, ...] = (
     DataType(
         "action",
         "rApp alerts, control requests and the simulator's control results (rapp.action.v1)",
-        (),
+        ("/v1/actions",),
         "action",
         "rapp.action.v1",
         "target_dn",

@@ -11,6 +11,7 @@ import json
 import os
 from datetime import UTC, datetime
 from itertools import islice
+from uuid import NAMESPACE_URL, uuid5
 
 import pytest
 from fastapi.testclient import TestClient
@@ -208,3 +209,88 @@ def test_topology_and_runs(api) -> None:
     ]
     resp = api.get("/v1/topology", params={"run_id": "not-a-run"})
     assert resp.status_code == 404
+
+
+def test_actions_pages_filters_and_redelivery(api, ch) -> None:
+    sample = json.loads((REPO_ROOT / "schemas/samples/rapp-action.alert.sample.json").read_text())
+    recs = [
+        dict(
+            sample,
+            run_id=RUN,
+            action_id=f"00000000-0000-5000-8000-{i:012d}",
+            data_time=f"2026-01-06T02:{i:02d}:00Z",
+            confidence="confirmed" if i % 2 else "suspected",
+            recommended_action=None if i % 2 == 0 else "cell_restart",
+        )
+        for i in range(7)
+    ]
+    recs.append(dict(recs[0], action_type="sleeping_cell.cleared", record_type="alert",
+                     action_id="00000000-0000-5000-8000-999999999999"))  # fmt: skip
+    insert(ch, "rapp_actions_ingest", recs)
+    insert(ch, "rapp_actions_ingest", [dict(recs[1], published_at="2026-12-19T13:00:00.000Z")])
+    params = {**WINDOW, "rapp_id": "sleeping-cell", "limit": 3}
+    items, pages = all_pages(api, "/v1/actions", params)
+    assert pages == 3 and len(items) == 8  # the redelivered record counts once (FINAL)
+    keys = [(a["data_time"], a["action_id"]) for a in items]
+    assert keys == sorted(keys)
+    assert items[0]["evidence"]["silent_minutes"] == 5
+    by_id = {a["action_id"]: a for a in items}
+    assert by_id[recs[0]["action_id"]]["recommended_action"] is None
+    assert by_id[recs[1]["action_id"]]["recommended_action"] == "cell_restart"
+    # rapp_actions keeps the first publication of an action_id
+    assert by_id[recs[1]["action_id"]]["published_at"].startswith("2026-12-19T12:00:00")
+    cleared = api.get(
+        "/v1/actions", params={**WINDOW, "action_type": "sleeping_cell.cleared"}
+    ).json()["items"]
+    assert [a["action_id"] for a in cleared] == ["00000000-0000-5000-8000-999999999999"]
+    other = {**WINDOW, "rapp_id": "energy-saving"}
+    assert api.get("/v1/actions", params=other).json()["items"] == []
+    by_dn = {**WINDOW, "dn": sample["target_dn"], "record_type": "control"}
+    assert api.get("/v1/actions", params=by_dn).json()["items"] == []
+
+
+def test_dashboard_rapp_episode_annotations_run(ch) -> None:
+    """The Faults over KPIs annotation queries of rApp episodes, with Grafana's macros filled
+    in: one closed and one open episode on the selected cell, one on another cell."""
+    sample = json.loads((REPO_ROOT / "schemas/samples/rapp-action.alert.sample.json").read_text())
+    dn = sample["target_dn"]
+
+    def alert(i: int, ep: str, at: str, kind: str, target: str = dn) -> dict:
+        ids = (f"00000000-0000-5000-8000-{i:012d}", str(uuid5(NAMESPACE_URL, ep)))
+        return dict(sample, run_id="it-anno", action_id=ids[0], episode_id=ids[1],
+                    episode_start="2026-01-06T02:00:00Z", data_time=at, target_dn=target,
+                    action_type=f"sleeping_cell.{kind}")  # fmt: skip
+
+    insert(ch, "rapp_actions_ingest", [
+        alert(1, "ep-closed", "2026-01-06T02:04:00Z", "detected"),
+        alert(2, "ep-closed", "2026-01-06T02:30:00Z", "cleared"),
+        alert(3, "ep-open", "2026-01-06T05:04:00Z", "detected"),
+        alert(4, "ep-other", "2026-01-06T02:04:00Z", "detected", target="other-dn"),
+    ])  # fmt: skip
+    dash = json.loads((REPO_ROOT / "dashboards/grafana/faults-over-kpis.json").read_text())
+    anns = [a for a in dash["annotations"]["list"] if "rapp_actions" in str(a.get("target"))]
+    fill = {
+        "${run}": "it-anno",
+        "$__fromTime": "toDateTime64('2026-01-06 00:00:00', 0, 'UTC')",
+        "$__toTime": "toDateTime64('2026-01-07 00:00:00', 0, 'UTC')",
+        "${scope}": "cell",
+        "${gnb}": "1001",
+        "${du_ldn}": dn,
+        "${cu_ldn}": "cu",
+        "default.": f"{DB}.",
+    }
+    rows = {}
+    for a in anns:
+        sql = a["target"]["rawSql"]
+        for k, v in fill.items():
+            sql = sql.replace(k, v)
+        rows[a["name"]] = ch.query(sql + " ORDER BY timeEnd").result_rows
+    confirmed = rows["rApp episode (confirmed)"]
+    assert rows["rApp episode (suspected)"] == []
+    assert [(str(r[0]), str(r[1])) for r in confirmed] == [
+        ("2026-01-06 02:00:00", "2026-01-06 02:30:00"),
+        ("2026-01-06 02:00:00", "2026-01-06 05:04:00"),
+    ]
+    closed, open_ = (str(uuid5(NAMESPACE_URL, e)) for e in ("ep-closed", "ep-open"))
+    assert confirmed[0][2] == f"sleeping-cell: confirmed sleeping_cell, episode {closed}"
+    assert confirmed[1][2] == f"sleeping-cell: confirmed sleeping_cell (open), episode {open_}"

@@ -237,6 +237,55 @@ class Store:
             p,
         )
 
+    # -- rApp actions -------------------------------------------------------------------
+    def actions(
+        self,
+        run_id: str,
+        start: datetime,
+        end: datetime,
+        rapp_id: str | None,
+        record_type: str | None,
+        action_type: str | None,
+        dn: str | None,
+        limit: int,
+        after: list[Any] | None,
+    ) -> list[dict[str, Any]]:
+        """rapp.action.v1 records with data_time in [start, end), by data_time, id, type."""
+        cond = [
+            "run_id = {run_id:String}",
+            "data_time >= {from:DateTime64(0, 'UTC')}",
+            "data_time < {to:DateTime64(0, 'UTC')}",
+        ]
+        p: dict[str, Any] = {
+            "run_id": run_id,
+            "from": ch_time(start),
+            "to": ch_time(end),
+            "n": limit + 1,
+        }
+        for col, key, val in [
+            ("rapp_id", "rapp", rapp_id),
+            ("record_type", "rt", record_type),
+            ("action_type", "at", action_type),
+            ("target_dn", "dn", dn),
+        ]:
+            if val:
+                cond.append(f"{col} = {{{key}:String}}")
+                p[key] = val
+        if after:
+            cond.append(
+                "(data_time, action_id, record_type) > "
+                "({k0:DateTime64(0, 'UTC')}, {k1:String}, {k2:String})"
+            )
+            p["k0"], p["k1"], p["k2"] = after
+        return self._q(
+            "SELECT record_type, action_id, action_type, run_id, rapp_id, rapp_version, producer, "
+            "target_dn, cell_id, gnb_id, episode_id, data_time, published_at, episode_start, "
+            "confidence, evidence, recommended_action, reason, status, effective_rop, "
+            f"reject_reason FROM {self.db}.rapp_actions FINAL WHERE {' AND '.join(cond)} "
+            "ORDER BY data_time, action_id, record_type LIMIT {n:UInt32}",
+            p,
+        )
+
     # -- fault labels (evaluation only) --------------------------------------------------
     def faults(
         self,

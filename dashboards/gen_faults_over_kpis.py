@@ -163,6 +163,47 @@ for ftype, name, colour in FAULT_COLOURS:
         }
     )
 
+# rApp alert episodes (rapp_actions): from episode_start to the `cleared` alert, or to the
+# `detected` alert while the episode is open. One query per confidence, for its own colour.
+# An episode shows when one of its alerts falls in the dashboard range.
+RAPP_COLOURS = [
+    ("confirmed", "rApp episode (confirmed)", "dark-purple"),
+    ("suspected", "rApp episode (suspected)", "super-light-purple"),
+]
+for conf, name, colour in RAPP_COLOURS:
+    sql = (
+        "SELECT min(episode_start) AS time,\n"
+        "    if(countIf(action_type LIKE '%.cleared') > 0,\n"
+        "       maxIf(data_time, action_type LIKE '%.cleared'), max(data_time)) AS timeEnd,\n"
+        "    concat(rapp_id, ': ', any(confidence), ' ', "
+        "replaceOne(minIf(action_type, action_type LIKE '%.detected'), '.detected', ''),\n"
+        "        if(countIf(action_type LIKE '%.cleared') = 0, ' (open)', ''), ', episode ', "
+        "episode_id) AS text,\n"
+        "    [rapp_id, any(confidence)] AS tags\n"
+        "FROM default.rapp_actions FINAL\n"
+        "WHERE run_id = '${run}' AND record_type = 'alert'\n"
+        f"  AND confidence = '{conf}'\n"
+        "  AND data_time >= $__fromTime AND data_time < $__toTime\n"
+        f"  AND (('${{scope}}' = 'gnb' AND gnb_id = ${{gnb}}) OR has({CELL_DNS}, target_dn))\n"
+        "GROUP BY rapp_id, episode_id"
+    )
+    annotations.append(
+        {
+            "name": name,
+            "datasource": DS,
+            "enable": True,
+            "iconColor": colour,
+            "target": {
+                "refId": "Anno",
+                "datasource": DS,
+                "editorType": "sql",
+                "format": 1,
+                "queryType": "table",
+                "rawSql": sql,
+            },
+        }
+    )
+
 
 def ts_panel(pid, title, desc, sql, unit, x, y, w=12, h=8, decimals=None, extra=None):
     fill = 0 if sql.split("FROM")[0].count(" AS ") > 2 else 10  # no fill with several series

@@ -92,6 +92,42 @@ class FakeStore:
     def faults(self, run_id, start, end, fault_type, gnb_id, dn, limit, after):
         return [{"fault_id": "f1", "start_time": T0, "end_time": None}]
 
+    def actions(self, run_id, start, end, rapp_id, record_type, action_type, dn, limit, after):
+        self.calls.append(("actions", (rapp_id, record_type, action_type, dn, after)))
+        key = lambda r: (paging.ch_time(r["data_time"]), r["action_id"], r["record_type"])  # noqa: E731
+        rows = sorted(self.action_rows, key=key)
+        if after:
+            rows = [r for r in rows if key(r) > tuple(after)]
+        return rows[: limit + 1]
+
+    action_rows = [
+        {
+            "record_type": "alert",
+            "action_id": f"a{i}",
+            "action_type": "sleeping_cell.detected",
+            "run_id": RUN,
+            "rapp_id": "sleeping-cell",
+            "rapp_version": "0.2.0",
+            "producer": "rapp",
+            "target_dn": "dn-c001",
+            "cell_id": "c001",
+            "gnb_id": 1001,
+            "episode_id": "e1",
+            "data_time": T0 + timedelta(minutes=i),
+            "published_at": T0 + timedelta(minutes=i, seconds=1),
+            "episode_start": T0,
+            "confidence": "suspected",
+            "evidence": '{"silent_minutes": 5}',
+            "recommended_action": "",
+            # columns of the other record types are empty in the table
+            "status": "",
+            "effective_rop": None,
+            "reject_reason": "",
+            "reason": "",
+        }
+        for i in range(3)
+    ]
+
 
 class FakeRedis:
     def __init__(self, recs: list[dict]) -> None:
@@ -332,6 +368,31 @@ def test_faults_are_served_for_evaluation(client) -> None:
     ]
 
 
+def test_actions_page_and_have_the_fields_of_their_record_type(client, store) -> None:
+    params = {**PM, "rapp_id": "sleeping-cell", "record_type": "alert", "limit": 2}
+    first = client.get("/v1/actions", params=params).json()
+    assert [a["action_id"] for a in first["items"]] == ["a0", "a1"]
+    second = client.get(
+        "/v1/actions", params={**params, "page_token": first["next_page_token"]}
+    ).json()
+    assert [a["action_id"] for a in second["items"]] == ["a2"]
+    assert second["next_page_token"] is None
+    a = first["items"][0]
+    assert a["evidence"] == {"silent_minutes": 5}
+    assert a["recommended_action"] is None
+    assert a["data_time"] == "2026-01-05T08:00:00Z"
+    assert not {"status", "effective_rop", "reject_reason", "reason"} & set(a)
+    assert store.calls[0] == ("actions", ("sleeping-cell", "alert", None, None, None))
+    assert_problem(
+        client.get("/v1/actions", params={**PM, "record_type": "nope"}), 400, "invalid-parameter"
+    )
+
+
+def test_actions_are_served_without_evaluation() -> None:
+    with make_client(evaluation=False) as c:
+        assert c.get("/v1/actions", params=PM).status_code == 200
+
+
 def test_datatypes_catalogue(client) -> None:
     items = {d["id"]: d for d in client.get("/v1/datatypes").json()["items"]}
     assert set(items) == {"pm", "kpi", "topology", "run", "fault", "action"}
@@ -416,6 +477,7 @@ def test_store_never_puts_values_into_sql() -> None:
     )
     s.kpi("gnb", "1h", evil, T0, end, ["data_energy_efficiency"], 1, None, 10, None)
     s.faults(evil, T0, end, evil, 1, evil, 10, ["2026-01-05 08:00:00", evil])
+    s.actions(evil, T0, end, evil, evil, evil, evil, 10, ["2026-01-05 08:00:00", evil, evil])
     for sql, _params in seen:
         assert evil not in sql and "OR 1=1" not in sql
         assert "gnb_it." in sql

@@ -15,7 +15,14 @@ import httpx
 
 PAGE_LIMIT = 10_000
 # Every path an rApp may read; anything else (the evaluation endpoint above all) is refused.
-ALLOWED_PREFIXES = ("/v1/datatypes", "/v1/runs", "/v1/topology", "/v1/pm", "/v1/kpi")
+ALLOWED_PREFIXES = (
+    "/v1/datatypes",
+    "/v1/runs",
+    "/v1/topology",
+    "/v1/pm",
+    "/v1/kpi",
+    "/v1/actions",
+)
 
 
 class DataApiError(RuntimeError):
@@ -41,6 +48,8 @@ def parse_time(s: str) -> datetime:
 class DataApiClient:
     """Thin client of the data API's /v1 endpoints, following next_page_token."""
 
+    allowed: tuple[str, ...] = ALLOWED_PREFIXES
+
     def __init__(self, base_url: str | None = None, http: httpx.Client | None = None) -> None:
         if http is None:
             if base_url is None:
@@ -52,7 +61,7 @@ class DataApiClient:
         self._http.close()
 
     def _get(self, path: str, params: dict[str, Any] | None = None) -> Any:
-        if not path.startswith(ALLOWED_PREFIXES):
+        if not path.startswith(self.allowed):
             raise ValueError(f"rApps may not read {path}")
         clean = {k: v for k, v in (params or {}).items() if v is not None}
         resp = self._http.get(path, params=clean)
@@ -123,6 +132,13 @@ class DataApiClient:
 
     def pm_latest(self, run_id: str, **filters: Any) -> list[dict[str, Any]]:
         return self._get("/v1/pm/latest", {"run_id": run_id, **filters})["items"]
+
+    def actions(
+        self, run_id: str, start: datetime, end: datetime, **filters: Any
+    ) -> Iterator[dict[str, Any]]:
+        """rapp.action.v1 records with data_time in [start, end) (at most 31 days)."""
+        params = {"run_id": run_id, "from": iso(start), "to": iso(end), "limit": PAGE_LIMIT}
+        return self._pages("/v1/actions", {**params, **filters})
 
     def kpi(self, run_id: str, **params: Any) -> list[dict[str, Any]]:
         """KPIs; pass from/to as datetimes (start=, end=) or latest=True."""

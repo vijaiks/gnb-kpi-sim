@@ -162,6 +162,46 @@
           "queryType": "table",
           "rawSql": "SELECT start_time AS time, coalesce(end_time, planned_end) AS timeEnd,\n    concat(fault_id, ': ', type, ' (', source, ')', if(truncated = 1, ', truncated at the stop', ''), if(label_status != 'ok', concat(', labels ', label_status), ''),\n        ', gNB ', toString(gnb_id), ', ', toString(length(target_dns)), ' DNs') AS text,\n    [type, label_status] AS tags\nFROM default.fault_periods(run_id = '${run}', from = $__fromTime, to = $__toTime)\nWHERE type = 'scenario_event'\n  AND (('${scope}' = 'gnb' AND gnb_id = ${gnb}) OR hasAny(target_dns, ['${du_ldn}', '${cu_ldn}']))"
         }
+      },
+      {
+        "name": "rApp episode (confirmed)",
+        "datasource": {
+          "type": "grafana-clickhouse-datasource",
+          "uid": "clickhouse"
+        },
+        "enable": true,
+        "iconColor": "dark-purple",
+        "target": {
+          "refId": "Anno",
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "clickhouse"
+          },
+          "editorType": "sql",
+          "format": 1,
+          "queryType": "table",
+          "rawSql": "SELECT min(episode_start) AS time,\n    if(countIf(action_type LIKE '%.cleared') > 0,\n       maxIf(data_time, action_type LIKE '%.cleared'), max(data_time)) AS timeEnd,\n    concat(rapp_id, ': ', any(confidence), ' ', replaceOne(minIf(action_type, action_type LIKE '%.detected'), '.detected', ''),\n        if(countIf(action_type LIKE '%.cleared') = 0, ' (open)', ''), ', episode ', episode_id) AS text,\n    [rapp_id, any(confidence)] AS tags\nFROM default.rapp_actions FINAL\nWHERE run_id = '${run}' AND record_type = 'alert'\n  AND confidence = 'confirmed'\n  AND data_time >= $__fromTime AND data_time < $__toTime\n  AND (('${scope}' = 'gnb' AND gnb_id = ${gnb}) OR has(['${du_ldn}', '${cu_ldn}'], target_dn))\nGROUP BY rapp_id, episode_id"
+        }
+      },
+      {
+        "name": "rApp episode (suspected)",
+        "datasource": {
+          "type": "grafana-clickhouse-datasource",
+          "uid": "clickhouse"
+        },
+        "enable": true,
+        "iconColor": "super-light-purple",
+        "target": {
+          "refId": "Anno",
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "clickhouse"
+          },
+          "editorType": "sql",
+          "format": 1,
+          "queryType": "table",
+          "rawSql": "SELECT min(episode_start) AS time,\n    if(countIf(action_type LIKE '%.cleared') > 0,\n       maxIf(data_time, action_type LIKE '%.cleared'), max(data_time)) AS timeEnd,\n    concat(rapp_id, ': ', any(confidence), ' ', replaceOne(minIf(action_type, action_type LIKE '%.detected'), '.detected', ''),\n        if(countIf(action_type LIKE '%.cleared') = 0, ' (open)', ''), ', episode ', episode_id) AS text,\n    [rapp_id, any(confidence)] AS tags\nFROM default.rapp_actions FINAL\nWHERE run_id = '${run}' AND record_type = 'alert'\n  AND confidence = 'suspected'\n  AND data_time >= $__fromTime AND data_time < $__toTime\n  AND (('${scope}' = 'gnb' AND gnb_id = ${gnb}) OR has(['${du_ldn}', '${cu_ldn}'], target_dn))\nGROUP BY rapp_id, episode_id"
+        }
       }
     ]
   },
