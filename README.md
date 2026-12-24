@@ -211,6 +211,7 @@ Known deviations (details and reasons in
 | Dead letters, replay, troubleshooting | [docs/operations.md](docs/operations.md) |
 | Data API for rApps (in progress for 0.2.0; no auth in dev) | [docs/data-api.md](docs/data-api.md) |
 | rApps: sleeping-cell detection (in progress for 0.2.0) | [docs/rapps.md](docs/rapps.md) |
+| How the data API maps to the O-RAN R1 interface (DME-like, not R1) | [docs/r1-mapping.md](docs/r1-mapping.md) |
 | Scenario config and record schemas | [config/scenario-1.v2.json](config/scenario-1.v2.json), [schemas/](schemas/) |
 | Changes | [CHANGELOG.md](CHANGELOG.md) |
 
