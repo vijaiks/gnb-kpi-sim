@@ -143,19 +143,18 @@ Delays in minutes (median / p90 / max), by the confidence of the alert:
 | p4-90d-s43 | confirmed | 4 / 4 / 4 | 1 / 1 / 1 | 0 |
 | | suspected | 4 / 4 / 4 | 1 / 1 / 3 | 0 |
 
-What holds on the blind run:
+**Blind result (held-out seed 43):**
 
-- `confirmed` stays exact (no false alarm), and every fault is still detected at some level.
-- Detection takes the minimum 4 minutes. Clearing takes 1 minute after the fault ends, at most 3.
+- `confirmed` alerts: precision 1.0 (no false alarm), recall 0.31 (8 of 26 faults).
+- Every fault is flagged, at least as `suspected` (26 of 26).
+- `suspected` false alarms: 34 per 1,000 cell-days (460). All 460 start between 00:00 and
+  05:59 local; 373 of them (81%) are on rural cells, the rest residential and business.
+- Detection takes 4 minutes (the minimum with K = 5). Clearing comes 1 minute after the fault
+  ends, at most 3.
 
-What does not hold:
-
-- `confirmed` recall drops from 0.47 to 0.31: 8 of 26 faults. Both runs have 3 faults in the
-  first week, without a baseline.
-- `suspected` false alarms rise from 22 to 34 per 1,000 cell-days. As in development, they are
-  quiet-night runs: 373 of the 374 on rural cells start between 00:00 and 05:59 local.
-
-The `suspected` level is therefore not usable as an alarm on its own. The proposal below
+Against development, `confirmed` recall falls from 0.47 to 0.31, and `suspected` false alarms
+rise from 22 to 34 per 1,000 cell-days. Both runs have 3 faults in the first week, before any
+baseline exists. The `suspected` level is not usable as an alarm on its own. Signal (c) below
 targets both gaps.
 
 ### Faults never confirmed (p4-90d)
