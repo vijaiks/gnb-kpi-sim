@@ -408,7 +408,7 @@
     },
     "/v1/faults": {
       "get": {
-        "description": "Fault labels overlapping [from, to): evaluation data for scoring rApps. rApps must\nnot call this (their client has no method for it).",
+        "description": "Fault labels overlapping [from, to): evaluation data for scoring rApps. rApps must\nnot call this (their client has no method for it). DATA_API_EVALUATION=false turns it\noff (404 evaluation-disabled).",
         "operationId": "faults_v1_faults_get",
         "parameters": [
           {

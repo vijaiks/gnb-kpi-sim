@@ -30,6 +30,10 @@ redis:
 schemaRegistry:
   url: http://apicurio-registry.data.svc:8080
 
+# /v1/faults serves the fault labels, for scoring rApps (P4.3). Off: 404 evaluation-disabled.
+evaluation:
+  enabled: true
+
 # Listed by GET /v1/subscriptions (streaming delivery)
 kafka:
   bootstrapServers: ran-kafka-kafka-bootstrap.data.svc:9092

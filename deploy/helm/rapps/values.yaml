@@ -1,0 +1,31 @@
+# rApps run from the simulator image (make docker-build kind-load); no registry.
+image:
+  repository: gnb-kpi-sim
+  tag: dev
+  pullPolicy: Never
+
+# Sleeping-cell rApp replay Job (make rapp-sleeping-cell RUN_ID=...)
+sleepingCell:
+  enabled: false
+  runId: ""
+  output: kafka          # kafka (rapp.action.v1) | jsonl (log) | none
+  extraArgs: []          # e.g. ["--k=5", "--mad-k=3"]
+  activeDeadlineSeconds: 7200
+
+# rApps read only the data API, never ClickHouse or Redis
+dataApi:
+  url: http://data-api.data.svc:8080
+
+kafka:
+  bootstrapServers: ran-kafka-kafka-bootstrap.data.svc:9092
+
+schemaRegistry:
+  url: http://apicurio-registry.data.svc:8080
+
+resources:
+  requests:
+    cpu: 200m
+    memory: 256Mi
+  limits:
+    cpu: "1"
+    memory: 1Gi

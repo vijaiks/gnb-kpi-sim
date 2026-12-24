@@ -1,0 +1,61 @@
+{{- if .Values.sleepingCell.enabled }}
+{{- $s := .Values.sleepingCell -}}
+{{- if not (regexMatch "^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$" (toString $s.runId)) }}
+{{- fail "sleepingCell.runId: use 1-64 of A-Z a-z 0-9 _ . - (starting alphanumeric)" }}
+{{- end }}
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: rapp-sleeping-cell
+  labels:
+    app.kubernetes.io/name: rapp-sleeping-cell
+    app.kubernetes.io/part-of: gnb-kpi-sim
+    gnb-kpi-sim/run-id: {{ $s.runId | quote }}
+spec:
+  backoffLimit: 0
+  activeDeadlineSeconds: {{ $s.activeDeadlineSeconds }}
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: rapp-sleeping-cell
+        app.kubernetes.io/part-of: gnb-kpi-sim
+    spec:
+      restartPolicy: Never
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: rapp
+          image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          workingDir: /app
+          command: ["python", "-m", "rapps.sleeping_cell"]
+          args:
+            - --run-id={{ $s.runId }}
+            - --output={{ $s.output }}
+            {{- range $s.extraArgs }}
+            - {{ . | quote }}
+            {{- end }}
+          env:
+            - name: DATA_API_URL
+              value: {{ .Values.dataApi.url | quote }}
+            - name: KAFKA_BOOTSTRAP_SERVERS
+              value: {{ .Values.kafka.bootstrapServers | quote }}
+            - name: SCHEMA_REGISTRY_URL
+              value: {{ .Values.schemaRegistry.url | quote }}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            {{- toYaml .Values.resources | nindent 12 }}
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: tmp
+          emptyDir: {}
+{{- end }}
