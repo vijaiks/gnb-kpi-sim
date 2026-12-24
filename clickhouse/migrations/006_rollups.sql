@@ -56,7 +56,8 @@ CREATE OR REPLACE VIEW default.pm_15m AS
             'VS.ThpTimeUl', toFloat64(sum(src_vendor_ext['VS.ThpTimeUl'])),
             'VS.RACH.PreambleACellCnt', toFloat64(sum(src_vendor_ext['VS.RACH.PreambleACellCnt'])),
             'VS.RACH.PreambleBCellCnt', toFloat64(sum(src_vendor_ext['VS.RACH.PreambleBCellCnt'])),
-            'VS.RACH.PreambleDedCellCnt', toFloat64(sum(src_vendor_ext['VS.RACH.PreambleDedCellCnt']))), 'Map(String, Nullable(Float64))') AS vendor_ext
+            'VS.RACH.PreambleDedCellCnt', toFloat64(sum(src_vendor_ext['VS.RACH.PreambleDedCellCnt'])),
+            'VS.EsSleepTime', toFloat64(sum(src_vendor_ext['VS.EsSleepTime']))), 'Map(String, Nullable(Float64))') AS vendor_ext
     FROM (
         SELECT begin_time, run_id, meas_obj_class, meas_obj_ldn, seed AS src_seed, gnb_id AS src_gnb_id, cell_id AS src_cell_id, persona AS src_persona, suspect AS src_suspect, counters AS src_counters, dists AS src_dists, vendor_ext AS src_vendor_ext
         FROM default.pm_1m FINAL
@@ -202,7 +203,8 @@ CREATE OR REPLACE VIEW default.pm_1h AS
             'VS.ThpTimeUl', toFloat64(sum(src_vendor_ext['VS.ThpTimeUl'])),
             'VS.RACH.PreambleACellCnt', toFloat64(sum(src_vendor_ext['VS.RACH.PreambleACellCnt'])),
             'VS.RACH.PreambleBCellCnt', toFloat64(sum(src_vendor_ext['VS.RACH.PreambleBCellCnt'])),
-            'VS.RACH.PreambleDedCellCnt', toFloat64(sum(src_vendor_ext['VS.RACH.PreambleDedCellCnt']))), 'Map(String, Nullable(Float64))') AS vendor_ext
+            'VS.RACH.PreambleDedCellCnt', toFloat64(sum(src_vendor_ext['VS.RACH.PreambleDedCellCnt'])),
+            'VS.EsSleepTime', toFloat64(sum(src_vendor_ext['VS.EsSleepTime']))), 'Map(String, Nullable(Float64))') AS vendor_ext
     FROM (
         SELECT begin_time, run_id, meas_obj_class, meas_obj_ldn, seed AS src_seed, gnb_id AS src_gnb_id, cell_id AS src_cell_id, persona AS src_persona, suspect AS src_suspect, counters AS src_counters, dists AS src_dists, vendor_ext AS src_vendor_ext
         FROM default.pm_1m FINAL

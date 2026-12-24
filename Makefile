@@ -74,7 +74,7 @@ DATA_API_ARGS := $(DATA_API_RELEASE) deploy/helm/data-api \
 
 .PHONY: help install lock lint format test test-slow test-all versions check-context template up-dev migrate verify-dev \
 	grafana-port-forward down docker-build kind-load ch-port-forward backfill-local pm-check \
-	backfill-dev dashboards gen-sql register-schemas schema-check sim-up sim-ctl data-api-up data-api-port-forward data-api-openapi rapp-sleeping-cell score-rapp topology-republish rapp-actions-drop pipeline-check drop-run replay-errors verify-run kafka-consumers kafka-reattach \
+	backfill-dev dashboards gen-sql register-schemas schema-check sim-up sim-ctl sim-replay data-api-up data-api-port-forward data-api-openapi rapp-sleeping-cell score-rapp action-log topology-republish rapp-actions-drop pipeline-check drop-run replay-errors verify-run kafka-consumers kafka-reattach \
 	test-integration e2e golden-check golden-update cluster-dev wait-ingested
 
 help: ## List targets
@@ -234,6 +234,9 @@ rapp-sleeping-cell: check-context docker-build kind-load ## Sleeping-cell rApp: 
 	deploy/scripts/rapp-job.sh $(EXPECTED_CONTEXT) $(CH_NS) sleeping-cell $(RUN_ID) $(or $(RAPP_OUTPUT),kafka) \
 		$(SIM_IMAGE_REPO) $(SIM_IMAGE_TAG)
 
+action-log: check-context ## Save RUN_ID's action log (control_result JSON lines) to results/action-logs/RUN_ID.jsonl, for sim.run --actions
+	deploy/scripts/action-log.sh $(EXPECTED_CONTEXT) $(CH_NS) $(RUN_ID) $(or $(OUT),results/action-logs/$(RUN_ID).jsonl) $(TIMEOUT)
+
 rapp-actions-drop: check-context ## Delete RAPP's rapp_actions records of RUN_ID before a replay with new settings (RAPP default sleeping-cell)
 	deploy/scripts/rapp-actions-drop.sh $(EXPECTED_CONTEXT) $(CH_NS) $(RUN_ID) $(or $(RAPP),sleeping-cell) $(TIMEOUT)
 
@@ -246,6 +249,9 @@ score-rapp: check-context ## Score the sleeping-cell rApp's alerts on RUN_ID aga
 
 sim-ctl: check-context ## Control API: make sim-ctl ARGS="start --run-id X --mode accelerated --speed max --days 90" (status|stop|speed N|seed N|run_id X|wait)
 	$(KUBECTL) -n $(SIM_NS) exec deploy/sim -- python -m sim.api.client $(ARGS)
+
+sim-replay: check-context ## Replay LOG (an action log, make action-log) into run RUN_ID: make sim-replay RUN_ID=X LOG=results/action-logs/Y.jsonl DAYS=14 SEED=42
+	$(KUBECTL) -n $(SIM_NS) exec -i deploy/sim -- python -m sim.api.client start --run-id $(RUN_ID) --mode accelerated --speed max --days $(DAYS) --seed $(SEED) --replay - < $(LOG)
 
 pipeline-check: check-context ## Done check for RUN_ID: rows, FINAL, unique keys, sim_runs, errors, lag, disk (OPTIMIZE=1 merges first)
 	deploy/scripts/pipeline-check.sh $(EXPECTED_CONTEXT) $(CH_NS) $(RUN_ID) $(if $(OPTIMIZE),optimize,)

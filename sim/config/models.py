@@ -762,6 +762,23 @@ class SpilloverEvent(Strict):
 ScenarioEvent = Annotated[CrowdEvent | SpilloverEvent, Field(discriminator="type")]
 
 
+# --- control actions (rapp.action.v1) --------------------------------------------------------
+
+
+class ActionsConfig(Strict):
+    """Control requests from rApps (cell_sleep / cell_wake), applied by a paced run
+    (sim/actions; ASSUMPTIONS.md A1-A8). Defaults apply when the section is absent."""
+
+    enabled: bool = True
+    # share of an energy-saving cell's offered load its same-carrier neighbours are asked to take
+    # (each up to its headroom, as for an outage); the rest is lost
+    es_absorb_share: float = Field(1.0, ge=0, le=1)
+    # a request whose data_time is more than this many ROPs before the effective ROP: too_late
+    max_age_rops: int = Field(15, ge=1)
+    # a cell's sleep state changes at most once per this many ROPs: rate_limited
+    min_dwell_rops: int = Field(15, ge=1)
+
+
 # --- root -------------------------------------------------------------------------------------
 
 
@@ -809,6 +826,7 @@ class Scenario(Strict):
     events: list[ScenarioEvent] = []
     faults: FaultsConfig
     pm: PmConfig
+    actions: ActionsConfig = ActionsConfig()
 
     @model_validator(mode="after")
     def _cross_refs(self) -> Scenario:

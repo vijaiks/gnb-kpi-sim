@@ -6,7 +6,8 @@ other client may publish the same commands. State is mirrored to the Redis hash
 output.redis.status_key so other services can read it.
 
 Commands ({"cmd": ...}):
-  start   {run_id?, mode?, speed?, days?, seed?}   run_id/seed default to the values set below
+  start   {run_id?, mode?, speed?, days?, seed?, replay?}   run_id/seed default to the values
+          set below; replay: an action log (control_result records) to apply again
   stop    {}                                       finish the current ROP, flush, run_stopped
   speed   {speed}                                  accelerated runs only ("max" or a factor)
   seed    {seed}                                   only while no run is active
@@ -22,11 +23,12 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any, Protocol
 
+from sim.actions.sources import ActionSource, ReplaySource
 from sim.config.models import Scenario
 from sim.output import RecordValidator, RunInfo, Writer, check_run_id
 from sim.output.redis_latest import LatestCache
 from sim.pacing import Pacer, parse_speed, speed_label
-from sim.run import RunRequest, run_simulation
+from sim.run import RunRequest, result_sinks, run_simulation
 
 log = logging.getLogger("sim.runner")
 
@@ -120,6 +122,7 @@ class Runner:
         make_validator: Callable[[], RecordValidator],
         make_cache: Callable[[], LatestCache | None] = lambda: None,
         default_run_id: str = "live",
+        make_actions: Callable[[str], ActionSource | None] = lambda run_id: None,
     ) -> None:
         self._scn = scn
         self._hash = cfg_hash
@@ -127,6 +130,7 @@ class Runner:
         self._make_writer = make_writer
         self._make_validator = make_validator
         self._make_cache = make_cache
+        self._make_actions = make_actions
         self._lock = threading.RLock()
         self._thread: threading.Thread | None = None
         self._stop = threading.Event()
@@ -196,6 +200,9 @@ class Runner:
         if days is None and mode == "backfill":
             raise ValueError("backfill needs days")
         req = RunRequest(run_id=run_id, mode=mode, speed=speed, days=days, seed=seed)
+        replay = c.get("replay")
+        if replay is not None and not isinstance(replay, list):
+            raise ValueError("replay must be a list of control_result records")
         self._pacer = Pacer(mode, speed, self._scn.pm.granularity_sec)
         self._stop = threading.Event()
         self.status = Status(
@@ -209,14 +216,31 @@ class Runner:
             next_seed=self.status.next_seed,
         )
         self._thread = threading.Thread(
-            target=self._run, args=(req, self._pacer, self._stop), name=f"run-{run_id}", daemon=True
+            target=self._run,
+            args=(req, self._pacer, self._stop, replay),
+            name=f"run-{run_id}",
+            daemon=True,
         )
         self._thread.start()
 
-    def _run(self, req: RunRequest, pacer: Pacer, stop: threading.Event) -> None:
+    def _run(
+        self,
+        req: RunRequest,
+        pacer: Pacer,
+        stop: threading.Event,
+        replay: list[dict[str, Any]] | None = None,
+    ) -> None:
         writer = None
+        actions = None
         try:
             writer = self._make_writer()
+            # control requests (rapp.action.v1) only in runs that can be paced: a backfill has
+            # no rApp in the loop
+            if replay is not None:
+                actions = ReplaySource.from_results(replay, req.run_id)
+                log.info("run %s replays %d applied actions", req.run_id, actions.count)
+            elif req.mode != "backfill" and self._scn.actions.enabled:
+                actions = self._make_actions(req.run_id)
             # Latest records are written whenever the run is paced; a run started at max speed
             # can be slowed down later (PUT /v1/speed), so it gets the cache too.
             cache = self._make_cache() if req.mode != "backfill" else None
@@ -230,6 +254,8 @@ class Runner:
                 stop=stop,
                 pacer=pacer,
                 on_progress=self._on_progress,
+                actions=actions,
+                on_results=result_sinks(writer, None),
             )
             with self._lock:
                 self.status.state = summary.status
@@ -240,6 +266,8 @@ class Runner:
                 self.status.state = "failed"
                 self.status.error = f"{type(err).__name__}: {err}"
         finally:
+            if actions is not None:
+                actions.close()
             if writer is not None:
                 writer.close()
             with self._lock:

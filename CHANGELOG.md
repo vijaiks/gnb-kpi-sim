@@ -7,6 +7,24 @@ All notable changes to this project are listed here. The format follows
 
 ### Added
 
+- **Control actions: energy-saving sleep** (`sim/actions/`, ASSUMPTIONS.md A1–A8,
+  [docs/faults.md](docs/faults.md)). A paced run reads `cell_sleep` / `cell_wake` requests of
+  its `run_id` from `rapp.action.v1`. Each request is decided at the first ROP not yet
+  published and answered with a `control_result`. It is applied, or rejected as
+  `unknown_cell`, `too_late`, `already_asleep`, `not_asleep`, `rate_limited` or the new
+  `in_fault`. A repeated `action_id` is ignored.
+  - **A sleeping cell:** stays available (`CellAvailNRCellDU` 100), has no PRBs, draws sleep
+    power and reports the new vendor value `VS.EsSleepTime`. Its same-carrier neighbours take
+    its load up to their headroom.
+  - **Faults during sleep:** keep their labels. An outage wins over the sleep, and the cell
+    goes back to sleep when the outage ends.
+  - **Replay:** a run's action log (`make action-log`) replays bit-identically with
+    `python -m sim.run --actions LOG` or `make sim-replay`.
+  - **Runs without actions:** unchanged (goldens).
+  - **Sleeping-cell scorer:** ignores the sleep minutes.
+- **Schema `rapp.action.v1` version 3** (BACKWARD): reject reason `in_fault`. It is the one
+  reason that reveals an active fault, so rApps must not use control results as detector
+  input.
 - **[docs/r1-mapping.md](docs/r1-mapping.md):** how the data API and the Kafka topics map to the
   O-RAN R1 services (R1GAP ETSI TS 104 228 V11.0.0, R1AP ETSI TS 104 231 V8.0.0), and the
   gaps. `/v1/subscriptions` only lists delivery details: there is no per-consumer create or

@@ -8,6 +8,8 @@ exists exactly when an effect is applied (tests/test_faults.py checks both direc
                       min(drift_per_day * (t - start + 1) / 1440, max_drop) (> 0 from minute 1)
   capacity_cap[c, t]  transport_bottleneck: capacity_cap_pct / 100 on every cell of the gNB
                       (1.0 = no cap)
+Energy-saving sleep (an applied cell_sleep, sim/actions) is not a fault and has no label; the
+pipeline adds it as es_requested (ASSUMPTIONS.md A1-A8).
 """
 
 from __future__ import annotations
@@ -40,6 +42,23 @@ class DayFaults:
     capacity_cap: np.ndarray  # float in (0, 1]
     cell_spans: tuple[tuple[Span, ...], ...]  # per cell position
     gnb_spans: dict[int, tuple[Span, ...]]  # per gNB: transport faults (CU-UP record only)
+    # energy-saving sleep in force (applied cell_sleep, sim/actions), before precedence; None when
+    # no cell sleeps this day. es_sleep is where it takes effect: not in an outage minute.
+    es_requested: np.ndarray | None = None
+
+    @property
+    def es_sleep(self) -> np.ndarray | None:
+        """(n_cells, 1440) bool: energy-saving sleep in effect (outage > sleep, ASSUMPTIONS.md
+        A3); None when no cell sleeps this day."""
+        if self.es_requested is None:
+            return None
+        return self.es_requested & ~self.outage
+
+    @property
+    def radio_off(self) -> np.ndarray:
+        """Outage or energy-saving sleep: the cell transmits nothing and draws sleep power."""
+        es = self.es_sleep
+        return self.outage if es is None else self.outage | es
 
     def ids_at(self, spans: tuple[Span, ...], minute: int) -> list[str]:
         return [s.fault_id for s in spans if s.lo <= minute < s.hi]

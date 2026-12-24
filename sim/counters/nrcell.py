@@ -76,8 +76,17 @@ DU_VENDOR = ("VS.SinrAvgDb", "VS.ThpVolDl", "VS.ThpTimeDl", "VS.ThpVolUl", "VS.T
 DU_VENDOR += ("VS.RACH.PreambleACellCnt", "VS.RACH.PreambleBCellCnt", "VS.RACH.PreambleDedCellCnt")
 # Every measurement and vendor extension the simulator produces today. The config lists the full
 # Phase-3 counter set with rollup rules; only these get rollup / KPI SQL (sim.tools.gen_sql).
+# Reported only in ROPs where it is above 0 (a run without energy-saving sleep never has it)
+DU_VENDOR_SPARSE = ("VS.EsSleepTime",)
 PRODUCED = frozenset(
-    DU_COUNTERS + DU_DISTS + CU_COUNTERS + DU_VENDOR + CUUP_COUNTERS + CUUP_VENDOR + PEE_COUNTERS
+    DU_COUNTERS
+    + DU_DISTS
+    + CU_COUNTERS
+    + DU_VENDOR
+    + DU_VENDOR_SPARSE
+    + CUUP_COUNTERS
+    + CUUP_VENDOR
+    + PEE_COUNTERS
 )
 
 # Units the formulas below produce; must match pm.phase_v1_ran exactly.
@@ -154,7 +163,10 @@ def check_names_against_config(scn: Scenario) -> None:
         if scn.pm.measurement("NRCellDU", name).bin_count is None:
             raise ValueError(f"{name}: no bin_count in the config")
     vendor = {(v.object, v.name) for v in scn.pm.vendor_ext}
-    for cls_name, names in (("NRCellDU", DU_VENDOR), ("GNBCUUPFunction", CUUP_VENDOR)):
+    for cls_name, names in (
+        ("NRCellDU", DU_VENDOR + DU_VENDOR_SPARSE),
+        ("GNBCUUPFunction", CUUP_VENDOR),
+    ):
         for name in names:
             if (cls_name, name) not in vendor:
                 raise ValueError(f"{name} is not listed in pm.vendor_ext for {cls_name}")
@@ -182,9 +194,11 @@ class RecordBuilder:
         res: list[CellMinutes],
         gnbs: list[GnbMinutes],
         faults: DayFaults | None = None,
+        start: int = 0,
     ) -> Iterator[list[dict[str, Any]]]:
-        """Yield the day's records one ROP (minute) at a time: [DU, CU] for each cell, in order,
-        then [CU-UP, PEE] for each gNB in config order (2 x cells + 2 x gNBs records).
+        """Yield the day's records one ROP (minute) at a time, from minute `start` of the day:
+        [DU, CU] for each cell, in order, then [CU-UP, PEE] for each gNB in config order
+        (2 x cells + 2 x gNBs records).
 
         active_faults (ASSUMPTIONS.md F4): the ids of the day's faults active in the ROP that
         target the object directly: cell spans on the cell's DU and CU records, transport spans
@@ -201,14 +215,19 @@ class RecordBuilder:
         no_spans: tuple[Span, ...] = ()
         cell_spans = faults.cell_spans if faults is not None else [no_spans] * len(static)
         gnb_spans = [faults.gnb_spans.get(g.gnb_id, no_spans) if faults else no_spans for g in gnbs]
-        for i in range(len(begins)):
+        es_s = [None if r.es_sleep is None else r.es_sleep.tolist() for r in res]
+        for i in range(start, len(begins)):
             rop: list[dict[str, Any]] = []
-            for (du_base, cu_base), col, spans in zip(static, cols, cell_spans, strict=True):
+            for (du_base, cu_base), col, spans, es in zip(
+                static, cols, cell_spans, es_s, strict=True
+            ):
                 active = [s.fault_id for s in spans if s.lo <= i < s.hi]
                 du = dict(du_base)
                 du["begin_time"], du["end_time"] = begins[i], ends[i]
                 du["measurements"] = {k: v[i] for k, v in col["du"].items()}
                 du["vendor_ext"] = {k: v[i] for k, v in col["vendor"].items()}
+                if es is not None and es[i]:  # energy-saving sleep for the whole ROP
+                    du["vendor_ext"]["VS.EsSleepTime"] = self._gran
                 du["active_faults"] = active
                 cu = dict(cu_base)
                 cu["begin_time"], cu["end_time"] = begins[i], ends[i]

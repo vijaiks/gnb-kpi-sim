@@ -21,8 +21,11 @@ Definitions
   fault end (minutes; negative = cleared before the fault ended). Episodes still open at the
   end of the run are counted, not timed.
 Percentiles: numpy linear interpolation.
-Masked minutes (P4.5: an energy-saving sleep hides a sleeping_cell fault) are not handled yet:
-until then no run has them.
+- Masked minutes: a cell in energy-saving sleep (an applied cell_sleep until the applied
+  cell_wake, from the simulator's control_result records; ASSUMPTIONS.md A3) is silent by
+  design, so its minutes are not scored. A fault that is masked in every minute is not counted;
+  a partly masked fault starts, for the detection delay, at its first unmasked minute; an alert
+  whose data_time is masked is ignored (neither true nor false). The report counts both.
 """
 
 from __future__ import annotations
@@ -111,6 +114,42 @@ class LevelScore:
     missed: list[str] = field(default_factory=list)
 
 
+Masks = dict[str, list[tuple[datetime, datetime]]]  # NRCellDU DN -> energy-saving sleep spans
+
+
+def masked(masks: Masks, dn: str, t: datetime) -> bool:
+    return any(lo <= t < hi for lo, hi in masks.get(dn, ()))
+
+
+def unmasked_start(f: Fault, masks: Masks) -> datetime | None:
+    """The fault's first minute outside every sleep span; None if it is masked throughout."""
+    t = f.start
+    spans = sorted(masks.get(f.dn, ()))
+    for lo, hi in spans:
+        if lo <= t < hi:
+            t = hi
+    return t if t < f.end else None
+
+
+def apply_masks(
+    faults: list[Fault], alerts: list[Alert], masks: Masks
+) -> tuple[list[Fault], list[Alert], int, int]:
+    """(faults with their unmasked start, alerts outside sleep, masked faults, masked alerts)."""
+    kept, masked_faults = [], 0
+    for f in faults:
+        start = unmasked_start(f, masks)
+        if start is None:
+            masked_faults += 1
+        else:
+            kept.append(Fault(f.fault_id, f.dn, start, f.end))
+    keep_alerts = [
+        a
+        for a in alerts
+        if a.action_type != "sleeping_cell.detected" or not masked(masks, a.dn, a.data_time)
+    ]
+    return kept, keep_alerts, masked_faults, len(alerts) - len(keep_alerts)
+
+
 def match(alert: Alert, by_dn: dict[str, list[Fault]]) -> Fault | None:
     """The fault active on the alert's cell at its data_time (the earliest if several)."""
     hits = [f for f in by_dn.get(alert.dn, []) if f.start <= alert.data_time < f.end]
@@ -188,6 +227,8 @@ class Report:
     cells: int
     cell_days: float
     levels: list[LevelScore]
+    masked_faults: int = 0  # sleeping_cell faults hidden by energy-saving sleep throughout
+    masked_alerts: int = 0  # detected alerts raised while the cell was in energy-saving sleep
 
 
 def score(
@@ -198,10 +239,12 @@ def score(
     cells: int,
     days: float,
     rapp_version: str | None = None,
+    masks: Masks | None = None,
 ) -> Report:
     cell_days = cells * days
+    faults, alerts, m_faults, m_alerts = apply_masks(faults, alerts, masks or {})
     levels = [score_level(lv, faults, alerts, cell_days) for lv in LEVELS]
-    return Report(run_id, label, rapp_version, days, cells, cell_days, levels)
+    return Report(run_id, label, rapp_version, days, cells, cell_days, levels, m_faults, m_alerts)
 
 
 # -- reading the run ------------------------------------------------------------------------
@@ -259,6 +302,35 @@ def load(
     return list(faults.values()), list(alerts.values()), len(du), days, version
 
 
+def load_masks(client: EvaluationClient, run_id: str) -> Masks:
+    """Energy-saving sleep spans per NRCellDU DN from the run's applied control results."""
+    run = client.run(run_id)
+    start = parse_time(run["start_utc"])
+    end = start + timedelta(days=float(run["days"]))
+    changes: dict[str, list[tuple[datetime, str]]] = {}
+    seen: set[str] = set()
+    for a, b in windows(start, end):
+        for r in client.actions(run_id, a, b, record_type="control_result"):
+            if r["status"] != "applied" or r["action_id"] in seen:
+                continue
+            seen.add(r["action_id"])
+            changes.setdefault(r["target_dn"], []).append(
+                (parse_time(r["effective_rop"]), r["action_type"])
+            )
+    masks: Masks = {}
+    for dn, ch in changes.items():
+        since: datetime | None = None
+        for t, kind in sorted(ch):
+            if kind == "cell_sleep" and since is None:
+                since = t
+            elif kind == "cell_wake" and since is not None:
+                masks.setdefault(dn, []).append((since, t))
+                since = None
+        if since is not None:
+            masks.setdefault(dn, []).append((since, end))
+    return masks
+
+
 # -- report ---------------------------------------------------------------------------------
 def _fmt(v: Any) -> str:
     if v is None:
@@ -301,6 +373,11 @@ def markdown(r: Report) -> str:
         )
     missed = r.levels[-1].missed
     out += ["", f"Missed by every alert: {', '.join(missed) if missed else 'none'}."]
+    if r.masked_faults or r.masked_alerts:
+        out.append(
+            f"Not scored (energy-saving sleep): {r.masked_faults} faults masked throughout, "
+            f"{r.masked_alerts} detected alerts on sleeping cells."
+        )
     return "\n".join(out) + "\n"
 
 
@@ -315,12 +392,13 @@ def main(argv: list[str] | None = None) -> int:
     client = EvaluationClient(a.api)
     try:
         faults, alerts, cells, days, version = load(client, a.run_id, a.rapp_version)
+        masks = load_masks(client, a.run_id)
     finally:
         client.close()
     if not alerts:
         print(f"no {RAPP_ID} alerts for {a.run_id}: run make rapp-sleeping-cell", file=sys.stderr)
         return 1
-    rep = score(a.run_id, a.label, faults, alerts, cells, days, version)
+    rep = score(a.run_id, a.label, faults, alerts, cells, days, version, masks)
     print(markdown(rep))
     if a.json:
         text = json.dumps(asdict(rep), indent=2)

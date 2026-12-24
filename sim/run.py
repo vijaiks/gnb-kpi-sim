@@ -32,6 +32,8 @@ from dataclasses import asdict, dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 
+from sim.actions.handler import ActionHandler, Decision
+from sim.actions.sources import ActionSource, KafkaSource, ReplaySource
 from sim.config import ConfigError, config_hash, parse_scenario, read_config
 from sim.config.models import Scenario
 from sim.counters import RecordBuilder
@@ -47,6 +49,7 @@ from sim.output import (
     check_run_id,
 )
 from sim.output.kafka import KINDS as KAFKA_KINDS
+from sim.output.kafka import OPTIONAL_KINDS as KAFKA_OPTIONAL
 from sim.output.kafka import DeliveryError, KafkaWriter, LocalSchema
 from sim.output.parquet import ParquetWriter
 from sim.output.redis_latest import LatestCache, redis_client
@@ -63,6 +66,7 @@ SCHEMAS = {
     "topology": "schemas/topology-record.schema.json",
     "run": "schemas/run-event.schema.json",
     "event": "schemas/event-record.schema.json",
+    "action": "schemas/rapp-action.schema.json",
 }
 REPO = Path(__file__).resolve().parents[1]
 
@@ -90,6 +94,8 @@ class Summary:
     rops: int
     rows: int
     labels: int  # fault and scenario labels published on ran.event.v1
+    actions_applied: int  # control requests applied (cell_sleep / cell_wake)
+    actions_rejected: int
     schema_checked: int
     schema_failures: int
     validate: str
@@ -119,13 +125,21 @@ def run_simulation(
     on_progress: Callable[[RunInfo], None] | None = None,
     batch_minutes: int = 60,
     event_validator: RecordValidator | None = None,
+    actions: ActionSource | None = None,
+    on_results: Callable[[list[dict]], None] | None = None,
 ) -> Summary:
     """Generate ROPs from the start time, pace them, validate, and hand them to the writer.
 
     Labels (sim/labels.py) are published before the ROP of the minute they belong to; when the
     run ends, faults and events still running get a truncated end label at the stop time. Every
     label is validated against the event schema (event_validator, default: all labels against
-    schemas/event-record.schema.json)."""
+    schemas/event-record.schema.json).
+
+    actions: control requests (sim/actions). Requests that arrive while ROP k is pending are
+    decided at ROP k (the first ROP not yet published); when one is applied, the day is computed
+    again with the new sleep state and the run continues at ROP k with the new records. Each
+    decision's control_result goes to on_results (validated against the action schema) before
+    ROP k is written. A replayed log must apply every request again, or the run fails."""
     check_run_id(req.run_id)
     if req.days is None and req.mode == "backfill":
         raise ValueError("backfill needs a number of days")
@@ -147,6 +161,13 @@ def run_simulation(
     builder = RecordBuilder(scn, topo, req.run_id)
     labels = LabelTracker(req.run_id, topo, pipeline.start_utc)
     events = event_validator or RecordValidator(REPO / SCHEMAS["event"], mode="all")
+    handler = (
+        ActionHandler(scn.actions, topo, pipeline.start_utc, gran)
+        if actions is not None and scn.actions.enabled
+        else None
+    )
+    result_check = RecordValidator(REPO / SCHEMAS["action"], mode="all") if handler else None
+    applied = rejected = 0
 
     def publish(batch_labels: list[dict]) -> None:
         if batch_labels:
@@ -174,16 +195,37 @@ def run_simulation(
     try:
         day = 0
         while req.days is None or day < req.days:
-            sim_day = pipeline.day(day)
+            es = handler.state.day_mask(day) if handler is not None else None
+            sim_day = pipeline.day(day, es)
             labels.add_day(sim_day)
-            t_day, res = sim_day.traffic, sim_day.results
-            for i, rop in enumerate(builder.day(t_day, res, sim_day.gnbs, sim_day.faults)):
+            t_day = sim_day.traffic
+            rops = builder.day(t_day, sim_day.results, sim_day.gnbs, sim_day.faults)
+            for i in range(len(t_day.grid.begin_utc)):
                 if stop is not None and stop.is_set():
                     status = "stopped"
                     break
                 if pacer.paced and not pacer.wait(rop_index, t_day.grid.begin_utc[i], stop):
                     status = "stopped"
                     break
+                if handler is not None and actions is not None:
+                    reqs = actions.poll(rop_index, t_day.grid.begin_utc[i])
+                    if reqs:
+                        spans = sim_day.faults.cell_spans
+                        decided = _decide(handler, reqs, rop_index, spans, i, actions.replay)
+                        results = [handler.result(d) for d in decided]
+                        assert result_check is not None
+                        result_check.check_rop(results, 0)
+                        if on_results is not None and results:
+                            on_results(results)
+                        n_applied = sum(d.applied for d in decided)
+                        applied += n_applied
+                        rejected += len(decided) - n_applied
+                        if n_applied:
+                            sim_day = pipeline.day(day, handler.state.day_mask(day))
+                            rops = builder.day(
+                                t_day, sim_day.results, sim_day.gnbs, sim_day.faults, start=i
+                            )
+                rop = next(rops)
                 if (label := speed_label(pacer.speed)) != info.speed:  # set via the control API
                     info = info.at(speed=label, rops=rop_index, rows=writer.delivered)
                     writer.update_run(info, "speed_changed")
@@ -242,11 +284,40 @@ def run_simulation(
         rops=rop_index,
         rows=final.rows,
         labels=labels.published,
+        actions_applied=applied,
+        actions_rejected=rejected,
         schema_checked=validator.stats.checked,
         schema_failures=validator.stats.failures,
         validate=validator.mode,
         elapsed_s=round(time.monotonic() - t0, 1),
     )
+
+
+def _decide(
+    handler: ActionHandler,
+    reqs: list[dict],
+    minute: int,
+    spans: tuple,
+    day_minute: int,
+    replay: bool,
+) -> list[Decision]:
+    """Decide the requests seen at ROP `minute` (minute `day_minute` of the day)."""
+
+    def in_fault(pos: int) -> bool:
+        return any(s.lo <= day_minute < s.hi for s in spans[pos])
+
+    out = []
+    for r in reqs:
+        d = handler.decide(r, minute, in_fault)
+        if d is None:
+            continue
+        if replay and not d.applied:
+            raise RuntimeError(
+                f"replayed action {r['action_id']} rejected ({d.reject_reason}) at ROP {minute}: "
+                "the log does not belong to this config and seed"
+            )
+        out.append(d)
+    return out
 
 
 # --- wiring ---------------------------------------------------------------------------------
@@ -278,7 +349,8 @@ def make_writer(
                 "(schema.sha256 only); records are still validated against the local schemas"
             )
             resolved = {
-                k: LocalSchema(sha256(schemas[k].read_text(encoding="utf-8"))) for k in KAFKA_KINDS
+                k: LocalSchema(sha256(schemas[k].read_text(encoding="utf-8")))
+                for k in (*KAFKA_KINDS, *KAFKA_OPTIONAL)
             }
         return KafkaWriter(
             env.get("KAFKA_BOOTSTRAP_SERVERS", scn.output.kafka.bootstrap_servers),
@@ -292,6 +364,36 @@ def make_writer(
         password=env.get("CLICKHOUSE_PASSWORD", ""),
         database=env.get("CLICKHOUSE_DATABASE", "default"),
     )
+
+
+def live_source(scn: Scenario, run_id: str) -> KafkaSource:
+    """Control requests of run_id from rapp.action.v1, schema-checked as they arrive."""
+    topic = scn.output.kafka.topics.get("action")
+    if not topic:
+        raise ValueError("output.kafka.topics has no 'action' topic")
+    check = RecordValidator(REPO / SCHEMAS["action"], mode="all")
+    return KafkaSource(
+        os.environ.get("KAFKA_BOOTSTRAP_SERVERS", scn.output.kafka.bootstrap_servers),
+        topic,
+        run_id,
+        validate=lambda rec: check.check_rop([rec], 0),
+    )
+
+
+def result_sinks(writer: Writer, log_path: str | None) -> Callable[[list[dict]], None]:
+    """control_result records to Kafka (when the writer publishes them) and to a JSON-lines
+    action log (when log_path is set)."""
+    publish = getattr(writer, "write_actions", None)
+
+    def sink(records: list[dict]) -> None:
+        if publish is not None:
+            publish(records)
+        if log_path:
+            with open(log_path, "a", encoding="utf-8") as f:
+                for r in records:
+                    f.write(json.dumps(r, separators=(",", ":")) + "\n")
+
+    return sink
 
 
 def make_cache(scn: Scenario) -> LatestCache:
@@ -314,6 +416,17 @@ def parse_args(argv: list[str] | None) -> argparse.Namespace:
     p.add_argument("--latest-cache", action="store_true", help="paced modes: Redis pm:latest:*")
     p.add_argument("--schemas", default=".", help="directory containing schemas/")
     p.add_argument("--batch-minutes", type=int, default=60, help="ROPs per write when unpaced")
+    p.add_argument(
+        "--actions",
+        help="replay an action log (control_result JSON lines of an earlier run): its applied "
+        "requests again at their effective ROPs",
+    )
+    p.add_argument(
+        "--live-actions",
+        action="store_true",
+        help="apply control requests of this run from rapp.action.v1 (Kafka; paced runs)",
+    )
+    p.add_argument("--action-log", help="write this run's control_result records (JSON lines)")
     args = p.parse_args(argv)
     if args.days is not None and args.days < 1:
         p.error("--days must be >= 1")
@@ -334,6 +447,7 @@ def main(argv: list[str] | None = None) -> int:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
     args = parse_args(argv)
     writer: Writer | None = None
+    source: ActionSource | None = None
     stop = threading.Event()
     signal.signal(signal.SIGTERM, lambda *_: stop.set())
     try:
@@ -346,6 +460,14 @@ def main(argv: list[str] | None = None) -> int:
         writer = make_writer(args.output, scn, schemas, args.out)
         cache = make_cache(scn) if args.latest_cache else None
         req = RunRequest(args.run_id, args.mode, args.speed, args.days, args.seed)
+        if args.actions and args.live_actions:
+            raise ValueError("--actions (replay) and --live-actions exclude each other")
+        if args.actions:
+            source = ReplaySource.from_file(args.actions, args.run_id)
+            log.info("replaying %d applied actions from %s", source.count, args.actions)
+        elif args.live_actions:
+            source = live_source(scn, args.run_id)
+        sinks = result_sinks(writer, args.action_log)
         try:
             summary = run_simulation(
                 scn,
@@ -357,6 +479,8 @@ def main(argv: list[str] | None = None) -> int:
                 stop=stop,
                 batch_minutes=args.batch_minutes,
                 event_validator=event_validator,
+                actions=source,
+                on_results=sinks,
             )
         except KeyboardInterrupt:
             log.warning("interrupted")
@@ -371,6 +495,8 @@ def main(argv: list[str] | None = None) -> int:
         log.error("engine invariant violated; the run is incomplete: %s", err)
         return 2
     finally:
+        if source is not None:
+            source.close()
         if writer is not None:
             writer.close()
     print(json.dumps(asdict(summary)))

@@ -37,6 +37,7 @@ from sim.output.base import RunInfo, check_run_id
 from sim.tools.schema_registry import Resolved
 
 KINDS = ("pm", "topology", "run", "event")
+OPTIONAL_KINDS = ("action",)  # control_result records (sim/actions), when configured
 
 
 class DeliveryError(RuntimeError):
@@ -107,6 +108,9 @@ class KafkaWriter:
                     f"{kind}: artifact {schemas[kind].artifact} is not for topic {topics[kind]}"
                 )
         self._headers = {kind: schema_headers(schemas[kind]) for kind in KINDS}
+        for kind in OPTIONAL_KINDS:
+            if kind in topics and kind in schemas:
+                self._headers[kind] = schema_headers(schemas[kind])
         self.rows = 0  # PM records handed to the producer
         self.labels = 0  # ran.event.v1 labels handed to the producer
         self._acked = 0
@@ -173,6 +177,16 @@ class KafkaWriter:
         self._p.poll(0)
         self.labels += len(labels)
         return len(labels)
+
+    def write_actions(self, records: list[dict[str, Any]]) -> int:
+        """control_result records on rapp.action.v1, key target_dn; delivered with the next
+        flush (the ROP they precede is flushed right after them in a paced run)."""
+        if "action" not in self._headers:
+            raise ValueError("Kafka output has no 'action' topic or schema")
+        for rec in records:
+            self._produce("action", rec["target_dn"], dumps(rec), self._on_other_delivery)
+        self._p.poll(0)
+        return len(records)
 
     def flush(self, timeout: float = 300.0) -> None:
         remaining = self._p.flush(timeout)

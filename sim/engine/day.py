@@ -74,6 +74,17 @@ class Engine:
         cap, _ = link_capacity_mbps(r.sinr_mean_db - sinr_drop_db, r, m, uplink=False)
         return cap * capacity_cap
 
+    def _streams(self) -> list[np.random.Generator]:
+        return [*self._rngs, *self._rngs_p3, *self._rngs_cu, *self._rngs_ho]
+
+    def rng_state(self) -> list[dict]:
+        """States of every engine stream (they run across days), to compute a day again."""
+        return [g.bit_generator.state for g in self._streams()]
+
+    def set_rng_state(self, state: list[dict]) -> None:
+        for g, s in zip(self._streams(), state, strict=True):
+            g.bit_generator.state = s
+
     @property
     def neighbours(self) -> list[list[int]]:
         return self._nbrs
@@ -105,15 +116,23 @@ class Engine:
         m = self._scn.engine.model
         coupling = self._scn.engine.interference_coupling
         u0 = [nominal_utilisation(t.offered_dl_mbps[i], r, m) for i, r in enumerate(self._radios)]
-        if faults is not None and faults.outage.any():
-            u0 = [np.where(faults.outage[i], 0.0, u) for i, u in enumerate(u0)]
+        # outage or energy-saving sleep (A5): no transmission, so no interference to neighbours
+        off = faults.radio_off if faults is not None else None
+        es = faults.es_sleep if faults is not None else None
+        if off is not None and off.any():
+            u0 = [np.where(off[i], 0.0, u) for i, u in enumerate(u0)]
         n = len(t.grid)
         out: list[CellMinutes] = []
         power_s = np.zeros((len(self._gnb_ids), n, SAMPLES_PER_ROP))
         for i, r in enumerate(self._radios):
             fx = (
-                CellFaults(faults.outage[i], faults.sinr_drop_db[i], faults.capacity_cap[i])
-                if faults is not None
+                CellFaults(
+                    off[i],
+                    faults.sinr_drop_db[i],
+                    faults.capacity_cap[i],
+                    es[i] if es is not None else None,
+                )
+                if faults is not None and off is not None
                 else CellFaults.none(n)
             )
             res = simulate_cell(
@@ -180,7 +199,8 @@ class Engine:
     ) -> list[CellMinutes]:
         m = self._scn.engine.model
         n_cells, n = len(out), len(t.grid)
-        outage = faults.outage if faults is not None else np.zeros((n_cells, n), dtype=bool)
+        # a cell in energy-saving sleep is no handover or re-establishment target (A5)
+        outage = faults.radio_off if faults is not None else np.zeros((n_cells, n), dtype=bool)
         sleeping = faults.sleeping if faults is not None else np.zeros((n_cells, n), dtype=bool)
         stack = lambda name: np.stack([getattr(r, name) for r in out])  # noqa: E731
         ho = handovers(
@@ -197,7 +217,10 @@ class Engine:
         if faults is not None and faults.outage.any():
             # UEs of the minute before each start (sampled, L7); at the day's first minute the
             # previous day is gone, so the pre-fault mean of that minute stands in
-            before = np.concatenate([pre.active_ues[:, :1], t.active_ues[:, :-1]], axis=1)
+            first = pre.active_ues[:, :1]
+            if (es := faults.es_sleep) is not None:  # asleep at the day's first minute: no UEs
+                first = np.where(es[:, :1], 0.0, first)
+            before = np.concatenate([first, t.active_ues[:, :-1]], axis=1)
             ratio = np.concatenate([pre.conn_ratio[:, :1], t.conn_ratio[:, :-1]], axis=1)
             rel, reest = outage_bursts(
                 faults.faults,

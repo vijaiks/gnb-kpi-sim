@@ -58,9 +58,10 @@ class CellRadio:
 class CellFaults:
     """Per-minute fault effects on one cell (sim/faults/apply.py)."""
 
-    outage: np.ndarray  # bool: no service
+    outage: np.ndarray  # bool: no transmission (outage, or energy-saving sleep when es_sleep)
     sinr_drop_db: np.ndarray  # >= 0
     capacity_cap: np.ndarray  # (0, 1], 1 = no transport cap
+    es_sleep: np.ndarray | None = None  # bool: energy-saving sleep (in outage, still available)
 
     @classmethod
     def none(cls, n: int) -> CellFaults:
@@ -113,6 +114,7 @@ class CellMinutes:
     cu: CellCu | None = None  # NRCellCU counters and handovers (sim/engine/cu.py, cross-cell)
     # (T, 60) one-second DL PRB use; the Engine folds it into gNB power and then drops it
     prb_samples: np.ndarray | None = None
+    es_sleep: np.ndarray | None = None  # bool: energy-saving sleep (VS.EsSleepTime); None: none
 
 
 # --- pure building blocks ------------------------------------------------------------------------
@@ -332,7 +334,7 @@ def simulate_cell(
         tb_resid_dl=resid,
         cqi_counts=cqi,
         outage=out,
-        cell_avail_pct=np.where(out, 0.0, 100.0),
+        cell_avail_pct=np.where(out if fx.es_sleep is None else out & ~fx.es_sleep, 0.0, 100.0),
         active_ues_ul=active_ul,
         max_active_dl=ues.max_dl if ues is not None else conn_max(active_ues, m.active_max_z),
         max_active_ul=ues.max_ul if ues is not None else conn_max(active_ul, m.active_max_z),
@@ -352,4 +354,5 @@ def simulate_cell(
         dl_demand_mbps=np.where(out, 0.0, np.minimum(offered_dl, cap_dl)),
         dl_transport_mbps=np.where(out, 0.0, eff_dl),
         prb_samples=samples,
+        es_sleep=fx.es_sleep,
     )

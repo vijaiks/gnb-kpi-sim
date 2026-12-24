@@ -33,6 +33,26 @@ FROM default.fault_periods(run_id = 'demo-7d', from = '2026-01-06 08:00:00', to 
 SELECT problem, count() FROM default.fault_label_mismatch(run_id = 'demo-7d') GROUP BY problem;
 ```
 
+## Faults during energy-saving sleep
+
+An rApp can put a cell into energy-saving sleep (`cell_sleep` on `rapp.action.v1`; see
+[ASSUMPTIONS](../sim/engine/ASSUMPTIONS.md) A1–A8). Sleep is not a fault and has no label. The
+simulator refuses to put a cell to sleep while a fault targets it (`in_fault`), but a fault can
+start while the cell sleeps. Then every label is kept (`active_faults` and `ran.event.v1` are
+unchanged), the effect follows this table, and scoring ignores the cell's sleep minutes:
+
+| Fault starting during sleep | Effect | After the fault |
+|---|---|---|
+| `cell_outage` | The outage wins: availability 0, outage spillover; no release burst (the sleeping cell has no UEs) | If the sleep is still in force, the cell goes back to sleep without a new request; if a `cell_wake` came during the outage, the cell returns to service |
+| `sleeping_cell` | None visible: the cell is already silent and its load is absorbed by its neighbours | Unchanged |
+| `interference_spike` | None: the cell transmits nothing | Unchanged |
+| `gradual_degradation` | None while asleep; the drift keeps growing with time | The cell wakes with the drop of that minute |
+| `transport_bottleneck` | The cap applies to the gNB's other cells | Unchanged |
+
+The sleeping-cell scorer (`scoring/sleeping_cell.py`) reads the sleep spans from the applied
+`control_result` records. A fault that sleeps through every minute is not counted, a partly
+asleep fault is scored from its first awake minute, and an alert raised during sleep is ignored.
+
 ## Fault signatures
 
 What each fault type does to the KPIs in scenario 1, and how hard it is to detect. The
