@@ -58,8 +58,10 @@ All notable changes to this project are listed here. The format follows
 - **Sleeping-cell rApp 0.2.1: signal (c), "silent while it should be busy".** The cell's own
   mean RRC attempts per minute in that hour of the week (last 4 weeks) make K silent minutes
   improbable: e^(−λK) < α = 1e-5, tuned on p4-90d only. An episode is confirmed when (b) or
-  (c) holds. Scored once on a third held-out run, p4-90d-s44 (seed 44): see
-  [docs/rapps.md](docs/rapps.md).
+  (c) holds. On a held-out run (seed 44): 89% of sleeping cells confirmed within 4 minutes,
+  at 81% precision (0.44 false confirmations per 1,000 cell-days).
+  `suspected` is a watch list (about 40 false alerts per 1,000 cell-days); only `confirmed` is
+  an alarm. See [docs/rapps.md](docs/rapps.md).
 - **Topology carries the site time zone** (`timezone`, IANA; topology schema version 3,
   optional field; ClickHouse migration 019; `/v1/topology`). `make topology-republish
   RUN_ID=...` publishes an older run's topology again to fill it in (same config hash only).

@@ -18,6 +18,11 @@ they are sent. Ids are deterministic, so a replay produces the same ids.
 
 ## Sleeping-cell rApp (`rapps/sleeping_cell`)
 
+**On a held-out run (seed 44): 89% of sleeping cells confirmed within 4 minutes, at 81% precision (0.44 false confirmations per 1,000 cell-days).**
+
+**Only `confirmed` is an alarm.** `suspected` is a watch list: it catches every fault but
+carries about 40 false alerts per 1,000 cell-days (p4-90d-s44), nearly all quiet nights.
+
 A sleeping cell reports itself up, but carries no traffic, and handovers into it fail.
 
 **Signal (a), the cell itself.** A minute is *silent* when all of these hold:
@@ -231,7 +236,8 @@ On s44:
   - 2 by (b): rural cells.
 - **Precision against recall:** (c) trades confirmed precision (1.00 to 0.81) for recall (0.31 to 0.89).
 - **All alerts:** every fault is still flagged at least as `suspected`. The all-alert false rate
-  (40 per 1,000 cell-days) comes from the suspected level and does not depend on (c).
+  (40 per 1,000 cell-days) comes from the suspected level and does not depend on (c). So
+  `suspected` is a watch list, and only `confirmed` is an alarm.
 - **A note on development:** p4-90d has 4 false confirmations where the offline sweep had 3.
   The rApp's baseline uses whole local hours; the sweep used a minute window. The extra one
   (λ 2.42) is on the DST day itself.

@@ -79,7 +79,10 @@ is expected to be picked up.
 - **Handover counters per neighbour relation.** Operators spot a sleeping cell by the
   handovers its neighbours fail *toward it*. Today signal (b) only sees each neighbour's total
   failures (to any target), which dilutes the signal (see the breakdown in
-  [rapps.md](rapps.md)). TS 28.552 (V18.6.0) defines the counters on NRCellRelation:
+  [rapps.md](rapps.md)). It targets the misses that remain with signal (c): cells whose own
+  baseline rate is too low for (c), e.g. 1.64 and 1.98 RRC attempts per minute for the two
+  unconfirmed faults with a baseline on p4-90d-s44. TS 28.552 (V18.6.0) defines the counters
+  on NRCellRelation:
   - 5.1.1.6.1.7 `MM.HoExeInterReq`, 5.1.1.6.1.8 `MM.HoExeInterSucc` and 5.1.1.6.1.9
     `MM.HoExeInterFail` (subcounters `.UeCtxtRelCmd.cause`, `.RrcReestabReq`,
     `.HoExeSupTimer`, `.RetrUeCtxtReq`): object class "NRCellCU; NRCellRelation";
