@@ -74,6 +74,25 @@ is expected to be picked up.
     - the CI readiness loop also waits for one complete 404 round trip, not only
       `/system/info`.
 
+## v0.3.0
+
+- **Handover counters per neighbour relation.** Operators spot a sleeping cell by the
+  handovers its neighbours fail *toward it*. Today signal (b) only sees each neighbour's total
+  failures (to any target), which dilutes the signal (see the breakdown in
+  [rapps.md](rapps.md)). TS 28.552 (V18.6.0) defines the counters on NRCellRelation:
+  - 5.1.1.6.1.7 `MM.HoExeInterReq`, 5.1.1.6.1.8 `MM.HoExeInterSucc` and 5.1.1.6.1.9
+    `MM.HoExeInterFail` (subcounters `.UeCtxtRelCmd.cause`, `.RrcReestabReq`,
+    `.HoExeSupTimer`, `.RetrUeCtxtReq`): object class "NRCellCU; NRCellRelation";
+  - 5.1.1.6.2.1 `MM.HoExeIntraReq` and 5.1.1.6.2.2 `MM.HoExeIntraSucc`: "NRCellCU;
+    NRCellRelation" (no intra-gNB failure counter: failures are Req − Succ);
+  - preparations `MM.HoPrepInterSucc` and `MM.HoPrepInterFail.cause` (5.1.1.6.1.2–3) too.
+
+  It adds the NRCellRelation managed object (TS 28.541 NRM) to the DN format
+  (`pm.dn_format`) and to the PM record schema: a **schema change** (new
+  `ran.pm.v1-value` version), so it belongs in v0.3.0, not v0.2.0. The counters must come from
+  the config's measurement list (`pm.phase_v1_ran`), and the engine must split each cell's
+  handovers over its relations consistently with the per-cell totals.
+
 ## Phase 6
 
 - **OAuth2 for the data API.** In dev the data API has no authentication (the README says so).

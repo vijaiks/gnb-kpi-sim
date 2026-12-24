@@ -55,6 +55,16 @@ All notable changes to this project are listed here. The format follows
   same settings). Blind result: confirmed precision 1.0 on held-out seed 43, recall 0.31;
   every fault flagged at least as suspected; suspected false alarms 34 per 1,000 cell-days,
   all at 00:00–05:59 local and 81% on rural cells; detection delay 4 min.
+- **Sleeping-cell rApp 0.2.1: signal (c), "silent while it should be busy".** The cell's own
+  mean RRC attempts per minute in that hour of the week (last 4 weeks) make K silent minutes
+  improbable: e^(−λK) < α = 1e-5, tuned on p4-90d only. An episode is confirmed when (b) or
+  (c) holds. Scored once on a third held-out run, p4-90d-s44 (seed 44): see
+  [docs/rapps.md](docs/rapps.md).
+- **Topology carries the site time zone** (`timezone`, IANA; topology schema version 3,
+  optional field; ClickHouse migration 019; `/v1/topology`). `make topology-republish
+  RUN_ID=...` publishes an older run's topology again to fill it in (same config hash only).
+- **`make rapp-actions-drop RUN_ID=... RAPP=...`:** deletes one rApp's records of one run from
+  `rapp_actions` before a replay with new settings.
 - **Faults over KPIs dashboard: rApp episodes** as annotations, from `episode_start` to the
   `cleared` alert, one colour per confidence.
 - **Faults over KPIs dashboard:** two cell panels, "Active UEs (DRB.MeanActiveUeDl)" and
@@ -69,6 +79,9 @@ All notable changes to this project are listed here. The format follows
   `test` jobs run the fast suite, and a new required job `test-slow` runs the slow tests on
   every pull request; a nightly schedule runs every job, with the slow tests on Python 3.11
   and 3.12.
+- **Sleeping-cell baselines use the cell's local hour of the week** (from `/v1/topology`),
+  not UTC: traffic follows local time, and the 90-day runs cross the DST change of 2026-03-08.
+  The rApp refuses cells without a time zone.
 - **httpx is a runtime dependency** (the rApp client); it was a dev dependency.
 - **Newest PM record in Redis after a speed change.** A run started at max speed and slowed
   down through the control API now writes `pm:latest:*` once it is paced. Before, only runs

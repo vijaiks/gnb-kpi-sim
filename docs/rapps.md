@@ -28,33 +28,46 @@ A sleeping cell reports itself up, but carries no traffic, and handovers into it
 
 A cell in a planned energy-saving sleep (`VS.EsSleepTime` > 0) is not silent.
 
+**Baselines are in the cell's local time.** Signals (b) and (c) compare the episode with the
+same cell and hour of the week in the cell's time zone, from `/v1/topology` (`timezone`).
+Traffic follows local time, so a UTC baseline would be one hour off for weeks after a DST
+change (the 90-day runs cross 2026-03-08). The rApp refuses cells without a time zone; for
+topology published before topology schema version 3, run `make topology-republish RUN_ID=...`.
+
 **Signal (b), its neighbours.** These are the failed handovers of the cell's neighbours:
 `MM.HoExeIntraReq + MM.HoExeInterReq − MM.HoExeIntraSucc − MM.HoExeInterSucc`, summed over the
-neighbours and over the K silent minutes. The sum is compared with a baseline for the same
-cell and hour of the week (UTC): the median and MAD (× 1.4826) of the earlier
-non-overlapping K-minute sums of that hour, over the last 4 weeks. Signal (b) holds when the
-sum is above median + 3 × max(MAD, 1).
+neighbours and over the K silent minutes. The baseline is the median and MAD (× 1.4826) of
+the earlier non-overlapping K-minute sums of that hour of the week, over the last 4 weeks.
+Signal (b) holds when the sum is above median + 3 × max(MAD, 1).
+
+**Signal (c), silent while it should be busy** (from rApp version 0.2.1). λ is the cell's mean
+`RRC.ConnEstabAtt` per minute in that hour of the week, over the completed hours of the last 4
+weeks (at least 60 minutes). Signal (c) holds when the probability of K minutes without an
+attempt, e^(−λK), is below α = 1e-5; with K = 5 that is λ above 2.30 attempts a minute.
+Night silence is burstier than Poisson, so a textbook α = 1e-3 (λ above 1.38) confirms many
+quiet-night runs: 38 of 295 on p4-90d.
 
 **Episodes.**
 
 - K = 5 silent minutes in a row open an episode. At the 5th minute the rApp sends
   `sleeping_cell.detected`:
-  - `confirmed` when signal (b) holds; the alert then recommends `cell_restart`;
+  - `confirmed` when signal (b) or (c) holds; the alert then recommends `cell_restart`;
   - `suspected` otherwise.
-- A baseline needs one earlier week of that hour, so during a run's first week alerts are
+- The baselines need one earlier week of that hour, so during a run's first week alerts are
   `suspected` only.
 - Two non-silent minutes in a row close the episode with `sleeping_cell.cleared`.
 - A minute without the cell's DU or CU record changes nothing.
 - Both alerts carry the same `episode_id`. The `evidence` field holds the values behind the
-  decision.
+  decision, including `signal_b`, `signal_c`, `own_rrc_rate_baseline` and `p_silent_k`.
 
-Parameters: `--k`, `--clear-after`, `--mad-k`, `--mad-floor` and `--history-weeks`.
+Parameters: `--k`, `--clear-after`, `--mad-k`, `--mad-floor`, `--history-weeks` and `--alpha`.
 
 ### Run it
 
 ```bash
 make rapp-sleeping-cell RUN_ID=p4-90d     # Job in namespace data; alerts to rapp.action.v1 -> rapp_actions
 make rapp-sleeping-cell RUN_ID=p4-90d RAPP_OUTPUT=jsonl   # alerts in the Job log only
+make rapp-actions-drop RUN_ID=p4-90d     # before a replay with new settings: rapp_actions keeps the first record per action_id
 uv run python -m rapps.sleeping_cell --api http://localhost:8080 --run-id p4-90d --out alerts.jsonl
 ```
 
@@ -116,7 +129,7 @@ Definitions:
   negative when the episode closed before the fault ended. Episodes still open at run end
   are counted, not timed.
 
-### Development and blind scores
+### Development and blind scores (rApp 0.2.0: signals a and b, UTC baselines)
 
 All parameters were chosen on **p4-90d** (seed 42), so its numbers are *development*
 numbers. **p4-90d-s43** is the same scenario and settings with seed 43, generated after the
@@ -176,21 +189,49 @@ smaller failed share. Most of their neighbours' handovers go elsewhere, so the f
 the sleeping cell are lost in the neighbours' normal failure count. 3 of the 19 fall in the
 first week, before any baseline exists.
 
-### Proposal (not built): signal (c), "silent while it should be busy"
+### Signal (c): tuning on p4-90d
 
-Confirm an episode when the cell's own baseline says it should not be silent for K minutes:
-the median `RRC.ConnEstabAtt` per minute for the same cell and UTC hour of the week, over the
-last 4 weeks, is at least 1.4. At that rate, 5 minutes with no attempt have Poisson
-probability below 0.001. Signal (b) would stay as a second reason.
+Signal (c) was tuned on p4-90d only, offline from `pm_1m`, over its 331 detected episodes,
+with the baseline in local time. A first sweep with a UTC baseline gave 5 false confirmations
+at α = 1e-5; local time gives 3.
 
-On p4-90d only (offline, from `pm_1m`), (b) or (c) confirms 33 of the 36 faults (the other
-3 are in the first week) and 11 of the 295 quiet-night runs. That includes 16 of the 19 faults
-above.
+| α | λ threshold (per min) | True confirmed | False confirmed | False / 1,000 cell-days |
+|---|---|---|---|---|
+| 1e-3 | 1.38 | 33 | 38 | 2.81 |
+| 1e-4 | 1.84 | 33 | 8 | 0.59 |
+| **1e-5** | **2.30** | **33** | **3** | **0.22** |
+| 1e-6 | 2.76 | 33 | 1 | 0.07 |
 
-Caveats:
+Recall does not move with α: the lowest λ of a true episode is 3.52, the highest of a false
+one 3.14. α = 1e-5 keeps a wide margin below the true episodes; 1e-6 would fit the narrow gap
+between 3.14 and 3.52. The 3 faults (c) cannot confirm are in the first week, before any
+baseline. An earlier proposal used the median rate (≥ 1.4 per minute); integer medians proved
+too coarse.
 
-- The median of integer counts is coarse: a 1.0 threshold confirms 127 of the 295 false
-  runs. A mean-based Poisson test (P(0 attempts in K minutes) < 0.001, from the mean rate) is
-  the steadier form.
-- It was tuned on p4-90d only and has not been run on p4-90d-s43, so the blind run stays
-  unused for it. A third seed would measure it.
+### Signal (c): development and blind results
+
+rApp 0.2.1 with frozen settings (α = 1e-5, local-time baselines, other defaults). The s43 row
+is rApp 0.2.0 (signal b only, UTC baselines), from the previous section. p4-90d-s44 (seed 44)
+was generated before signal (c) was built, and nothing was tuned after it was scored.
+
+| Run | rApp | Faults | Confirmed alerts (true / false) | Confirmed precision | Confirmed recall | Confirmed false / 1,000 cell-days | Faults flagged at least suspected | All-alert false / 1,000 cell-days | Detection delay (median / p90 / max) | Clearing delay (median / p90 / max) |
+|---|---|---|---|---|---|---|---|---|---|---|
+| p4-90d (s42), development | 0.2.1 (b or c) | 36 | 37 (33 / 4) | 0.89 | 0.92 | 0.30 | 36/36 | 21.85 | 4 / 4 / 4 | 1 / 1 / 1 |
+| p4-90d-s43, blind (b) | 0.2.0 (b) | 26 | 8 (8 / 0) | 1.00 | 0.31 | 0 | 26/26 | 34.07 | 4 / 4 / 4 | 1 / 1 / 3 |
+| **p4-90d-s44, blind (c)** | 0.2.1 (b or c) | 28 | 31 (25 / 6) | **0.81** | **0.89** | **0.44** | 28/28 | 40.37 | 4 / 4 / 4 | 1 / 1 / 2 |
+
+Delays are in minutes, for all alerts.
+
+On s44:
+
+- **Recall of confirmed alerts:** 25 of 28 faults. One of the 3 unconfirmed is in the first week,
+  with no baseline. The other two have λ = 1.64 and 1.98, below the 2.30 threshold.
+- **False confirmations:** 6 (0.44 per 1,000 cell-days), all between 01:00 and 03:59 local:
+  - 4 by (c): business and residential cells, λ 2.45–2.93;
+  - 2 by (b): rural cells.
+- **Precision against recall:** (c) trades confirmed precision (1.00 to 0.81) for recall (0.31 to 0.89).
+- **All alerts:** every fault is still flagged at least as `suspected`. The all-alert false rate
+  (40 per 1,000 cell-days) comes from the suspected level and does not depend on (c).
+- **A note on development:** p4-90d has 4 false confirmations where the offline sweep had 3.
+  The rApp's baseline uses whole local hours; the sweep used a minute window. The extra one
+  (λ 2.42) is on the DST day itself.

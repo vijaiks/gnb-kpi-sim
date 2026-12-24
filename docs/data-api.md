@@ -32,7 +32,7 @@ only, a 60 s and 2 GB limit per query, and at most 8 concurrent queries.
 | `GET /v1/datatypes/{id}/schema` | JSON schema of the records, at the version pinned in `schemas/registry.json` | schema registry (cached; 503 if it cannot be reached) |
 | `GET /v1/subscriptions` | Streaming delivery: the Kafka topic, key and schema of each data type (read-only list; see below) | code |
 | `GET /v1/runs` | Runs and their state | `sim_runs` |
-| `GET /v1/topology` | Managed objects of a run: cells, carriers, personas, neighbours | `topology` |
+| `GET /v1/topology` | Managed objects of a run: cells, carriers, personas, neighbours, site time zone (`timezone`, IANA; null for topology published before topology schema version 3) | `topology` |
 | `GET /v1/pm` | 1-minute PM records (TS 28.552), in the record shape, without labels | `pm_1m` |
 | `GET /v1/pm/latest` | Newest PM record of each object (paced runs only) | Redis `pm:latest:{dn}` |
 | `GET /v1/kpi` | KPIs per cell or gNB, 15 min or 1 h | KPI views (`kpi_15m`, `kpi_cell_1h`, `kpi_gnb_15m`, ...) |
