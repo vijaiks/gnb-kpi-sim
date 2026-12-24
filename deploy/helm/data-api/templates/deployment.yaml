@@ -53,6 +53,8 @@ spec:
               value: {{ .Values.schemaRegistry.url | quote }}
             - name: SCHEMA_MANIFEST
               value: schemas/registry.json
+            - name: DATA_API_EVALUATION
+              value: {{ .Values.evaluation.enabled | quote }}
             - name: KAFKA_BOOTSTRAP_SERVERS
               value: {{ .Values.kafka.bootstrapServers | quote }}
           ports:

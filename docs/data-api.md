@@ -30,13 +30,18 @@ only, a 60 s and 2 GB limit per query, and at most 8 concurrent queries.
 | `GET /v1/datatypes` | Data type catalogue: `pm`, `kpi`, `topology`, `run`, `fault`, `action` | code + `schemas/registry.json` |
 | `GET /v1/datatypes/{id}` | One data type; for `kpi`, the KPI catalogue (formula, clause, unit, level) | ClickHouse `kpi_catalog` |
 | `GET /v1/datatypes/{id}/schema` | JSON schema of the records, at the version pinned in `schemas/registry.json` | schema registry (cached; 503 if it cannot be reached) |
-| `GET /v1/subscriptions` | Streaming delivery: the Kafka topic, key and schema of each data type | code |
+| `GET /v1/subscriptions` | Streaming delivery: the Kafka topic, key and schema of each data type (read-only list; see below) | code |
 | `GET /v1/runs` | Runs and their state | `sim_runs` |
 | `GET /v1/topology` | Managed objects of a run: cells, carriers, personas, neighbours | `topology` |
 | `GET /v1/pm` | 1-minute PM records (TS 28.552), in the record shape, without labels | `pm_1m` |
 | `GET /v1/pm/latest` | Newest PM record of each object (paced runs only) | Redis `pm:latest:{dn}` |
 | `GET /v1/kpi` | KPIs per cell or gNB, 15 min or 1 h | KPI views (`kpi_15m`, `kpi_cell_1h`, `kpi_gnb_15m`, ...) |
 | `GET /v1/faults` | Fault labels: **evaluation data**, for scoring only | `fault_periods` |
+
+`/v1/subscriptions` lists delivery details only: which topic carries a data type, its key
+and its schema. A consumer then reads the topic directly. Unlike a real DME, the API has no
+per-consumer create, read or delete of subscriptions (data jobs): Kafka consumer groups play
+that role here.
 
 Every run-scoped endpoint returns 404 `unknown-run` for a run that is not in `sim_runs`. So the
 topology of a run whose `sim_runs` row was dropped is not served, even if old topology rows are
@@ -46,8 +51,11 @@ still in the table.
 
 - **Labels.** `/v1/pm` and `/v1/pm/latest` never return `active_faults`. Fault labels come only
   from `/v1/faults`, which exists to score rApps. rApps must not call it. The rApp client
-  (`rapps/`, next step of Phase 4) will have no method for it, and a test will check that no rApp
-  calls it.
+  (`rapps/common/client.py`) has no method for it and refuses any path outside the ones rApps
+  may read. `tests/test_rapps_no_labels.py` checks the client, the rApp sources and a full
+  replay through the API. `DATA_API_EVALUATION=false` (chart value `evaluation.enabled`) turns
+  `/v1/faults` off: it then answers 404 `evaluation-disabled`, and the `fault` data type is no
+  longer listed. The default is on, because scoring needs it.
 - **Time windows.** `from` (inclusive) and `to` (exclusive) are ISO 8601 times with a zone,
   e.g. `2026-01-05T08:00:00Z` or `2026-01-05T00:00:00-08:00`. They are converted to UTC. A
   window is at most 31 days. Every time in a response is UTC with `Z`.

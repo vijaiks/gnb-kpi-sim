@@ -328,6 +328,7 @@ dependencies = [
     { name = "clickhouse-connect" },
     { name = "confluent-kafka" },
     { name = "fastapi" },
+    { name = "httpx" },
     { name = "jsonschema" },
     { name = "numpy" },
     { name = "pandas" },
@@ -340,7 +341,6 @@ dependencies = [
 
 [package.dev-dependencies]
 dev = [
-    { name = "httpx" },
     { name = "pytest" },
     { name = "pytest-xdist" },
     { name = "ruff" },
@@ -351,6 +351,7 @@ requires-dist = [
     { name = "clickhouse-connect" },
     { name = "confluent-kafka", specifier = ">=2.16.2" },
     { name = "fastapi" },
+    { name = "httpx", specifier = ">=0.29.0" },
     { name = "jsonschema" },
     { name = "numpy", specifier = ">=2.4.6,<2.5" },
     { name = "pandas" },
@@ -363,7 +364,6 @@ requires-dist = [
 
 [package.metadata.requires-dev]
 dev = [
-    { name = "httpx", specifier = ">=0.29.0" },
     { name = "pytest" },
     { name = "pytest-xdist", specifier = ">=3.9.0" },
     { name = "ruff" },

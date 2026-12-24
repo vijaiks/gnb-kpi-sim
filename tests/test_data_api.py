@@ -108,13 +108,14 @@ class FakeRedis:
 MANIFEST = Manifest.load(REPO_ROOT / "schemas/registry.json")
 
 
-def make_client(store=None, latest=None, fetch=None) -> TestClient:
+def make_client(store=None, latest=None, fetch=None, evaluation=True) -> TestClient:
     deps = Deps(
         store=store or FakeStore(),
         latest=latest,
         schemas=SchemaCache(MANIFEST, fetch),
         manifest=MANIFEST,
         bootstrap_servers="kafka:9092",
+        evaluation=evaluation,
     )
     return TestClient(create_app(lambda: deps))
 
@@ -452,3 +453,36 @@ def test_naive_times_are_utc_whatever_the_local_zone(monkeypatch) -> None:
     finally:
         monkeypatch.delenv("TZ")
         time.tzset()
+
+
+def test_evaluation_can_be_turned_off() -> None:
+    with make_client(evaluation=False) as c:
+        assert_problem(c.get("/v1/faults", params=PM), 404, "evaluation-disabled")
+        assert "fault" not in {d["id"] for d in c.get("/v1/datatypes").json()["items"]}
+        assert_problem(c.get("/v1/datatypes/fault"), 404, "unknown-datatype")
+        topics = {s["kafka_topic"] for s in c.get("/v1/subscriptions").json()["items"]}
+        assert "ran.event.v1" not in topics and "ran.pm.v1" in topics
+
+
+def test_evaluation_setting_from_env(monkeypatch) -> None:
+    import data_api.app as mod
+
+    seen = {}
+
+    class Stop(Exception):
+        pass
+
+    def fake_deps(*args):
+        seen["evaluation"] = args[-1]
+        raise Stop
+
+    monkeypatch.setattr(mod, "Deps", fake_deps)
+    monkeypatch.setattr("clickhouse_connect.get_client", lambda **kw: object())
+    for value, expected in [(None, True), ("true", True), ("false", False), ("0", False)]:
+        if value is None:
+            monkeypatch.delenv("DATA_API_EVALUATION", raising=False)
+        else:
+            monkeypatch.setenv("DATA_API_EVALUATION", value)
+        with pytest.raises(Stop):
+            mod.build_from_env()
+        assert seen["evaluation"] is expected, value

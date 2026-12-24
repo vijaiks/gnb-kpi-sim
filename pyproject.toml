@@ -23,12 +23,12 @@ dependencies = [
     "redis>=8.2.0",
     "uvicorn>=0.56.0",
     "pyarrow>=26.0.1",
+    "httpx>=0.29.0",
 ]
 
 # Dev-only tools (PEP 735). `uv sync` installs this group by default; exact versions live in uv.lock.
 [dependency-groups]
 dev = [
-    "httpx>=0.29.0",
     "pytest",
     "pytest-xdist>=3.9.0",
     "ruff",
@@ -38,7 +38,7 @@ dev = [
 required-version = "==0.13.7"  # keep in step with UV_VERSION in deploy/versions.env
 
 [tool.hatch.build.targets.wheel]
-packages = ["sim", "data_api"]
+packages = ["sim", "data_api", "rapps"]
 
 [tool.ruff]
 target-version = "py311"
