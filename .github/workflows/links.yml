@@ -15,7 +15,7 @@ jobs:
   links:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
       - name: Load pinned versions
         run: grep -E '^[A-Z_]+=' deploy/versions.env >> "$GITHUB_ENV"
       - name: Local files and anchors (offline)
