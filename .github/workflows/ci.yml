@@ -4,6 +4,8 @@ on:
   push:
     branches: [main]
   pull_request:
+  schedule:
+    - cron: "17 3 * * *"  # nightly on main: every job, slow tests on both Python versions
 
 permissions:
   contents: read
@@ -40,7 +42,27 @@ jobs:
           version: ${{ env.UV_VERSION }}
           python-version: ${{ matrix.python-version }}
       - run: uv sync --locked
-      - run: uv run --locked pytest -q
+      # Fast suite: tests marked slow are deselected (pyproject addopts); one module per worker
+      - run: uv run --locked pytest -q -n auto --dist loadfile
+
+  test-slow:
+    # Tests marked slow (full-day and multi-day runs): on every pull request and push (3.11),
+    # and nightly on both Python versions. Same job name on pull requests: a required check.
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ${{ github.event_name == 'schedule' && fromJSON('["3.11", "3.12"]') || fromJSON('["3.11"]') }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: Load pinned versions
+        run: grep -E '^[A-Z_]+=' deploy/versions.env >> "$GITHUB_ENV"
+      - uses: astral-sh/setup-uv@v7
+        with:
+          version: ${{ env.UV_VERSION }}
+          python-version: ${{ matrix.python-version }}
+      - run: uv sync --locked
+      - run: uv run --locked pytest -q -m slow -n auto --dist loadfile
 
   docker:
     runs-on: ubuntu-latest

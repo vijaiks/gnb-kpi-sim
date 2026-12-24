@@ -12,7 +12,9 @@ make install            # uv sync --locked: .venv with exactly what uv.lock pins
 make lock               # re-resolve after editing pyproject.toml (commit pyproject.toml + uv.lock)
 make lint               # ruff check + format check
 make format             # apply ruff fixes and formatting
-make test               # pytest
+make test               # fast suite (tests marked slow skipped), 4 workers: about 2 min
+make test-slow          # only the slow tests (full-day and multi-day runs): about 5 min
+make test-all           # everything
 make test-integration   # tests/integration against the kind-dev ClickHouse (throwaway db gnb_it)
 make golden-check       # no cluster: 1-day Parquet run vs tests/golden/scn1-1d.json (about 4 min)
 make golden-update      # rewrite the golden after an intended model change (same PR)

@@ -67,7 +67,8 @@ The simulator generates 3GPP TS 28.552 counters from a 24-hour traffic model; Cl
 ## Commands
 
 - Install: `uv sync --locked` (or `make install`); Python version from `.python-version` (3.11)
-- Test: `uv run pytest -q` (or `make test`)
+- Test: `uv run pytest -q` (or `make test`): the fast suite; tests marked `slow` (full-day and
+  multi-day runs) run with `make test-slow` / `make test-all`, and in the CI job `test-slow`
 - Lint: `uv run ruff check . && uv run ruff format --check .` (or `make lint`)
 - Add or change a dependency: `uv add <pkg>` / `uv add --dev <pkg>`, then commit `pyproject.toml` and `uv.lock` together.
   Never use `pip install` in this repo.

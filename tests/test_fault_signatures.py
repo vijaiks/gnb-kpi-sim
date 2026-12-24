@@ -19,6 +19,8 @@ from sim.topology import build_topology
 
 from .conftest import REPO_ROOT
 
+pytestmark = pytest.mark.slow  # full-day runs per fault type
+
 RAW = json.loads((REPO_ROOT / "config/scenario-1.v2.json").read_text())
 DAY0 = "2026-01-05"  # Monday; run minute m = local 00:00 + m (PST, no DST change)
 

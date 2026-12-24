@@ -72,7 +72,7 @@ DATA_API_ARGS := $(DATA_API_RELEASE) deploy/helm/data-api \
 	--set image.repository=$(SIM_IMAGE_REPO) \
 	--set image.tag=$(SIM_IMAGE_TAG)
 
-.PHONY: help install lock lint format test versions check-context template up-dev migrate verify-dev \
+.PHONY: help install lock lint format test test-slow test-all versions check-context template up-dev migrate verify-dev \
 	grafana-port-forward down docker-build kind-load ch-port-forward backfill-local pm-check \
 	backfill-dev dashboards gen-sql register-schemas schema-check sim-up sim-ctl data-api-up data-api-port-forward data-api-openapi rapp-sleeping-cell pipeline-check drop-run replay-errors verify-run kafka-consumers kafka-reattach \
 	test-integration e2e golden-check golden-update cluster-dev wait-ingested
@@ -92,8 +92,14 @@ lint: ## ruff check + format check
 format: ## Apply ruff fixes and formatting
 	$(UV) run --locked ruff check --fix . && $(UV) run --locked ruff format .
 
-test: ## Run pytest
-	$(UV) run --locked pytest -q
+test: ## Run pytest (fast suite: tests marked slow are skipped; see test-slow, test-all)
+	$(UV) run --locked pytest -q -n auto --dist loadfile
+
+test-slow: ## Run only the tests marked slow (full-day / multi-day runs; CI job test-slow)
+	$(UV) run --locked pytest -q -m slow -n auto --dist loadfile
+
+test-all: ## Run every test, fast and slow
+	$(UV) run --locked pytest -q -m "slow or not slow" -n auto --dist loadfile
 
 versions: ## Print pinned versions
 	@grep -E '^[A-Z_]+=' deploy/versions.env

@@ -122,15 +122,18 @@ def test_idle_floor_at_night(week) -> None:
 # --- determinism ---
 
 
+@pytest.mark.slow  # several full-day runs
 def test_same_seed_identical_records() -> None:
     assert records(scenario(), 90) == records(scenario(), 90)
 
 
+@pytest.mark.slow  # several full-day runs
 def test_different_seed_different_records() -> None:
     other = scenario(lambda d: d["run"].__setitem__("seed", 43))
     assert records(scenario(), 5) != records(other, 5)
 
 
+@pytest.mark.slow  # several full-day runs
 def test_multi_day_runs_are_identical() -> None:
     _, a = simulate(scenario(), days=2)
     _, b = simulate(scenario(), days=2)
@@ -151,6 +154,7 @@ def _add_gnb(raw):
     )
 
 
+@pytest.mark.slow  # several full-day runs
 def test_new_gnb_cell_leaves_every_existing_record_identical() -> None:
     scn_a, scn_b = scenario(), scenario(_add_gnb)
     a, b = records(scn_a, 30), records(scn_b, 30)

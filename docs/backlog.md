@@ -141,8 +141,3 @@ is expected to be picked up.
   pipeline-check name the stuck group) and the manual repair (`make kafka-reattach`) are done.
   Still open: repair it automatically, or avoid it with `kafka_num_consumers` or librdkafka
   reconnect settings.
-
-## Before the public release
-
-- **Split slow tests.** Mark the tests that simulate full days `@pytest.mark.slow`. The default
-  suite should run in about 2 minutes or less; run the slow tests before merge and nightly in CI.

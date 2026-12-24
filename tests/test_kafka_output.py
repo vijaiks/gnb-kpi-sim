@@ -161,6 +161,7 @@ def test_run_events_started_then_completed(one_day) -> None:
     assert done["config_hash"] == summary.config_hash
 
 
+@pytest.mark.slow  # a full day to a failing broker
 def test_delivery_error_fails_the_run(scn) -> None:
     w = kafka_writer(scn, FakeProducer(fail_topic="ran.pm.v1"))
     with pytest.raises(DeliveryError):
