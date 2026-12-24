@@ -159,9 +159,11 @@ def test_bad_params(kw) -> None:
         Params(**kw)
 
 
-def test_alert_record_matches_the_contract_sample() -> None:
-    """Same inputs as schemas/samples/rapp-action.alert.sample.json: same ids, valid record."""
+def test_alert_record_matches_the_contract_sample(monkeypatch) -> None:
+    """Same inputs as schemas/samples/rapp-action.alert.sample.json (its rApp version
+    included, which is part of the ids): same ids, valid record."""
     sample = json.loads((REPO_ROOT / "schemas/samples/rapp-action.alert.sample.json").read_text())
+    monkeypatch.setattr("rapps.sleeping_cell.app.RAPP_VERSION", sample["rapp_version"])
     cell = Cell("gnb1001-c003", 1001, sample["target_dn"], "CU", ())
     ev = Event(
         "sleeping_cell.detected",
@@ -172,8 +174,7 @@ def test_alert_record_matches_the_contract_sample() -> None:
         sample["evidence"],
     )
     rec = to_record("p4-90d", ev, sample["published_at"])
-    assert rec["rapp_version"] == RAPP_VERSION
-    assert {**rec, "rapp_version": sample["rapp_version"]} == sample  # the version is not in ids
+    assert rec == sample
     actions.Validator().check(rec)
     cleared = to_record("p4-90d", Event("sleeping_cell.cleared", cell, ev.episode_start,
                                         ev.data_time + timedelta(hours=10), "confirmed", {}),
@@ -243,3 +244,15 @@ def test_cells_need_a_timezone_from_the_topology() -> None:
     assert cell.timezone == "America/Los_Angeles" and hour_of_week(T0, cell.tz) == 0  # 00:00
     with pytest.raises(RuntimeError, match="no timezone"):
         cells_from_topology([dict(du[0], timezone=None)], cu)
+
+
+def test_rapp_versions_have_different_ids(monkeypatch) -> None:
+    cell = Cell(A, 1001, "DU", "CU", ())
+    ev = Event("sleeping_cell.detected", cell, T0, T0 + timedelta(minutes=4), "suspected", {})
+    recs = {}
+    for v in ("0.2.0", "0.2.1"):
+        monkeypatch.setattr("rapps.sleeping_cell.app.RAPP_VERSION", v)
+        recs[v] = to_record("r", ev, "2026-12-24T00:00:00.000Z")
+    assert recs["0.2.0"]["action_id"] != recs["0.2.1"]["action_id"]
+    assert recs["0.2.0"]["episode_id"] != recs["0.2.1"]["episode_id"]
+    assert RAPP_VERSION == recs[RAPP_VERSION]["rapp_version"]

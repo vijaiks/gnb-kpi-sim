@@ -1,6 +1,6 @@
 {
   "record_type": "alert",
-  "action_id": "d948be49-210e-5555-8753-caa7ac4dd51a",
+  "action_id": "510f9554-2a9d-5d26-beb1-f094ac66936e",
   "action_type": "sleeping_cell.detected",
   "run_id": "p4-90d",
   "rapp_id": "sleeping-cell",
@@ -9,7 +9,7 @@
   "target_dn": "ManagedElement=gnb1001,GNBDUFunction=1,NRCellDU=3",
   "cell_id": "gnb1001-c003",
   "gnb_id": 1001,
-  "episode_id": "2b9592c6-adb8-5f46-a669-bd64656e90b3",
+  "episode_id": "e94ca792-6cd2-5141-8373-b5386e558b77",
   "data_time": "2026-02-13T17:03:00Z",
   "published_at": "2026-12-19T12:00:00.000Z",
   "episode_start": "2026-02-13T16:59:00Z",

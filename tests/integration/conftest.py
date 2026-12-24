@@ -10,6 +10,8 @@ import pytest
 from ..conftest import REPO_ROOT
 
 DB = "gnb_it"
+# DETACH / ATTACH TABLE [IF [NOT] EXISTS] <db>.<name>_kafka, e.g. in 012 and 020
+KAFKA_DETACH_ATTACH = re.compile(r"(DETACH|ATTACH) TABLE (IF (NOT )?EXISTS )?\S+_kafka;?$")
 
 
 def statements(sql: str) -> list[str]:
@@ -39,8 +41,8 @@ def ch():
         if "_kafka_" in f.name or f.name.startswith("000_"):
             continue
         for stmt in statements(f.read_text().replace("default.", f"{DB}.")):
-            if "pm_kafka;" in stmt + ";" and "TABLE" in stmt and "pm_kafka_" not in stmt:
-                continue  # DETACH/ATTACH of the Kafka engine table, which is not built here
+            if KAFKA_DETACH_ATTACH.match(stmt.strip()):
+                continue  # DETACH/ATTACH of a Kafka engine table, which is not built here
             client.command(stmt)
     yield client
     client.command(f"DROP DATABASE IF EXISTS {DB}")

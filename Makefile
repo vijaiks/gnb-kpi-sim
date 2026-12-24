@@ -240,9 +240,9 @@ rapp-actions-drop: check-context ## Delete RAPP's rapp_actions records of RUN_ID
 topology-republish: check-context ## Publish RUN_ID's topology again with the current schema (adds timezone to runs from before topology v3)
 	deploy/scripts/topology-republish.sh $(EXPECTED_CONTEXT) $(CH_NS) $(SIM_NS) $(RUN_ID)
 
-score-rapp: check-context ## Score the sleeping-cell rApp's alerts on RUN_ID against the fault labels (LABEL=development|blind; needs evaluation on)
+score-rapp: check-context ## Score the sleeping-cell rApp's alerts on RUN_ID against the fault labels (LABEL=development|blind, RAPP_VERSION if the run has several; needs evaluation on)
 	$(KUBECTL) -n $(CH_NS) exec deploy/$(DATA_API_RELEASE) -- python -m scoring.sleeping_cell \
-		--api http://localhost:8080 --run-id $(RUN_ID) --label "$(or $(LABEL),development)" $(if $(JSON),--json -,)
+		--api http://localhost:8080 --run-id $(RUN_ID) --label "$(or $(LABEL),development)" $(if $(RAPP_VERSION),--rapp-version $(RAPP_VERSION),) $(if $(JSON),--json -,)
 
 sim-ctl: check-context ## Control API: make sim-ctl ARGS="start --run-id X --mode accelerated --speed max --days 90" (status|stop|speed N|seed N|run_id X|wait)
 	$(KUBECTL) -n $(SIM_NS) exec deploy/sim -- python -m sim.api.client $(ARGS)

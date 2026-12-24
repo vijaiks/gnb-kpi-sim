@@ -154,3 +154,28 @@ def test_rapp_actions_bad_records_go_to_errors(ch, label: str, changes: dict) ->
         == 0
     )
     assert errors(ch, f"it-bad-{label}") == 1
+
+
+def test_two_rapp_versions_keep_separate_records(ch) -> None:
+    """Migration 020: rapp_actions is keyed by rApp version too (and the ids include it), so a
+    replay by a new version does not collapse onto the old one's records."""
+    from rapps.common.actions import uid
+
+    a = SAMPLES["alert"]
+    recs = []
+    for v, conf in (("0.2.0", "suspected"), ("0.2.1", "confirmed")):
+        aid = uid(a["rapp_id"], v, "it-versions", a["target_dn"], a["action_type"],
+                  a["episode_start"])  # fmt: skip
+        eid = uid(a["rapp_id"], v, "it-versions", a["target_dn"], "episode", a["episode_start"])
+        recs.append(dict(a, run_id="it-versions", rapp_version=v, action_id=aid, episode_id=eid,
+                         confidence=conf))  # fmt: skip
+    insert(ch, "rapp_actions_ingest", recs)
+    rows = ch.query(
+        f"SELECT rapp_version, confidence FROM {DB}.rapp_actions FINAL "
+        "WHERE run_id = 'it-versions' ORDER BY rapp_version"
+    ).result_rows
+    assert rows == [("0.2.0", "suspected"), ("0.2.1", "confirmed")]
+    key = ch.command(
+        f"SELECT sorting_key FROM system.tables WHERE database = '{DB}' AND name = 'rapp_actions'"
+    )
+    assert key == "run_id, rapp_id, rapp_version, action_id, record_type"

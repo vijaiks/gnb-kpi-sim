@@ -183,6 +183,7 @@ def score_level(
 class Report:
     run_id: str
     label: str
+    rapp_version: str | None
     days: float
     cells: int
     cell_days: float
@@ -190,11 +191,17 @@ class Report:
 
 
 def score(
-    run_id: str, label: str, faults: list[Fault], alerts: list[Alert], cells: int, days: float
+    run_id: str,
+    label: str,
+    faults: list[Fault],
+    alerts: list[Alert],
+    cells: int,
+    days: float,
+    rapp_version: str | None = None,
 ) -> Report:
     cell_days = cells * days
     levels = [score_level(lv, faults, alerts, cell_days) for lv in LEVELS]
-    return Report(run_id, label, days, cells, cell_days, levels)
+    return Report(run_id, label, rapp_version, days, cells, cell_days, levels)
 
 
 # -- reading the run ------------------------------------------------------------------------
@@ -205,7 +212,11 @@ def windows(start: datetime, end: datetime):
         t += WINDOW
 
 
-def load(client: EvaluationClient, run_id: str) -> tuple[list[Fault], list[Alert], int, float]:
+def load(
+    client: EvaluationClient, run_id: str, rapp_version: str | None = None
+) -> tuple[list[Fault], list[Alert], int, float, str | None]:
+    """Faults, alerts of one rApp version, NRCellDU count, days and that version. Without
+    rapp_version, the run must hold alerts of one version only (else SystemExit)."""
     run = client.run(run_id)
     start = parse_time(run["start_utc"])
     days = float(run["days"])
@@ -213,6 +224,7 @@ def load(client: EvaluationClient, run_id: str) -> tuple[list[Fault], list[Alert
     du = {r["dn"] for r in client.topology(run_id, "NRCellDU")}
     faults: dict[str, Fault] = {}
     alerts: dict[tuple[str, str], Alert] = {}
+    versions: set[str] = set()
     for a, b in windows(start, end):
         for f in client.faults(run_id, a, b, type="sleeping_cell"):
             if f["label_status"] == "no_start":
@@ -226,7 +238,10 @@ def load(client: EvaluationClient, run_id: str) -> tuple[list[Fault], list[Alert
                     parse_time(f["start_time"]),
                     min(parse_time(f_end), end) if f_end else end,
                 )
-        for r in client.actions(run_id, a, b, rapp_id=RAPP_ID, record_type="alert"):
+        for r in client.actions(
+            run_id, a, b, rapp_id=RAPP_ID, rapp_version=rapp_version, record_type="alert"
+        ):
+            versions.add(r["rapp_version"])
             alerts[(r["action_id"], r["record_type"])] = Alert(
                 r["action_type"],
                 r["target_dn"],
@@ -235,7 +250,13 @@ def load(client: EvaluationClient, run_id: str) -> tuple[list[Fault], list[Alert
                 parse_time(r["data_time"]),
                 r["confidence"],
             )
-    return list(faults.values()), list(alerts.values()), len(du), days
+    if len(versions) > 1:
+        raise SystemExit(
+            f"{run_id} has {RAPP_ID} alerts of versions {', '.join(sorted(versions))}: "
+            "choose one with --rapp-version"
+        )
+    version = rapp_version or (next(iter(versions)) if versions else None)
+    return list(faults.values()), list(alerts.values()), len(du), days, version
 
 
 # -- report ---------------------------------------------------------------------------------
@@ -247,7 +268,8 @@ def _fmt(v: Any) -> str:
 
 def markdown(r: Report) -> str:
     out = [
-        f"## Sleeping-cell rApp score: {r.run_id} ({r.label})",
+        f"## Sleeping-cell rApp score: {r.run_id} ({r.label}"
+        + (f", rApp {r.rapp_version})" if r.rapp_version else ")"),
         "",
         f"{r.cells} cells x {r.days:g} days = {r.cell_days:g} cell-days; "
         f"{r.levels[0].faults} sleeping_cell faults. Each level scores the `detected` alerts "
@@ -287,17 +309,18 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--api", default="http://localhost:8080")
     p.add_argument("--run-id", required=True)
     p.add_argument("--label", default="development", help="e.g. development or blind")
+    p.add_argument("--rapp-version", help="score this rApp version (needed if the run has several)")
     p.add_argument("--json", help="also write the report as JSON to this file ('-': stdout)")
     a = p.parse_args(argv)
     client = EvaluationClient(a.api)
     try:
-        faults, alerts, cells, days = load(client, a.run_id)
+        faults, alerts, cells, days, version = load(client, a.run_id, a.rapp_version)
     finally:
         client.close()
     if not alerts:
         print(f"no {RAPP_ID} alerts for {a.run_id}: run make rapp-sleeping-cell", file=sys.stderr)
         return 1
-    rep = score(a.run_id, a.label, faults, alerts, cells, days)
+    rep = score(a.run_id, a.label, faults, alerts, cells, days, version)
     print(markdown(rep))
     if a.json:
         text = json.dumps(asdict(rep), indent=2)

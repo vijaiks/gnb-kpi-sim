@@ -275,6 +275,23 @@
           },
           {
             "in": "query",
+            "name": "rapp_version",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 32,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Rapp Version"
+            }
+          },
+          {
+            "in": "query",
             "name": "record_type",
             "required": false,
             "schema": {

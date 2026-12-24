@@ -72,7 +72,17 @@ Parameters: `--k`, `--clear-after`, `--mad-k`, `--mad-floor`, `--history-weeks` 
 ```bash
 make rapp-sleeping-cell RUN_ID=p4-90d     # Job in namespace data; alerts to rapp.action.v1 -> rapp_actions
 make rapp-sleeping-cell RUN_ID=p4-90d RAPP_OUTPUT=jsonl   # alerts in the Job log only
-make rapp-actions-drop RUN_ID=p4-90d     # before a replay with new settings: rapp_actions keeps the first record per action_id
+make rapp-actions-drop RUN_ID=p4-90d     # before replaying the SAME rApp version with other settings
+```
+
+Action ids include the rApp version (rapp.action.v1 schema version 2), and `rapp_actions` is
+keyed by rApp and version, so a new version replayed on a run keeps its own records next to
+the old ones. `make score-rapp ... RAPP_VERSION=0.2.1` picks one (required when a run has
+several). Records written before schema version 2 keep their ids, which were computed without
+the version. A replay of the same version with other settings makes the same ids, and the
+first record of an id wins, so drop that version's records first.
+
+```bash
 uv run python -m rapps.sleeping_cell --api http://localhost:8080 --run-id p4-90d --out alerts.jsonl
 ```
 

@@ -96,9 +96,10 @@ def test_markdown_has_both_tables(report) -> None:
 
 
 # -- reading a run through the data API ----------------------------------------------------
-def api_record(a: Alert, i: int) -> dict:
+def api_record(a: Alert, i: int, version: str = "0.2.1") -> dict:
     return {
         "record_type": "alert",
+        "rapp_version": version,
         "action_id": f"id{i}",
         "action_type": a.action_type,
         "target_dn": a.dn,
@@ -109,7 +110,7 @@ def api_record(a: Alert, i: int) -> dict:
     }
 
 
-def fake_api(days: int = 40):
+def fake_api(days: int = 40, mixed: bool = False):
     seen: list[tuple[str, dict]] = []
 
     def handler(req: httpx.Request) -> httpx.Response:
@@ -135,6 +136,10 @@ def fake_api(days: int = 40):
         if req.url.path == "/v1/actions":
             first = q["from"] == "2026-01-05T08:00:00Z"
             items = [api_record(a, i) for i, a in enumerate(ALERTS[:2])] if first else []
+            if first and mixed:
+                items.append(api_record(ALERTS[0], 99, "0.2.0"))
+            if "rapp_version" in q:
+                items = [r for r in items if r["rapp_version"] == q["rapp_version"]]
             return httpx.Response(200, json={"items": items, "next_page_token": None})
         return httpx.Response(404, json={"type": "x:not-found"})
 
@@ -143,7 +148,8 @@ def fake_api(days: int = 40):
 
 def test_load_reads_windows_of_31_days_and_dedups() -> None:
     http, seen = fake_api(days=40)
-    faults, alerts, cells, days = load(EvaluationClient(http=http), "r1")
+    faults, alerts, cells, days, version = load(EvaluationClient(http=http), "r1")
+    assert version == "0.2.1"
     assert cells == 3 and days == 40.0
     assert faults == [Fault("f1", "dn1", at(100), at(160))]  # only its NRCellDU, once
     assert len(alerts) == 2
@@ -171,5 +177,15 @@ def test_main_prints_the_report(monkeypatch, capsys, tmp_path) -> None:
     )
     out = tmp_path / "score.json"
     assert main(["--run-id", "r1", "--label", "blind", "--json", str(out)]) == 0
-    assert "r1 (blind)" in capsys.readouterr().out
+    assert "r1 (blind, rApp 0.2.1)" in capsys.readouterr().out
     assert '"level": "any"' in out.read_text()
+
+
+def test_several_rapp_versions_need_a_choice() -> None:
+    http, _ = fake_api(days=1, mixed=True)
+    with pytest.raises(SystemExit, match="0.2.0, 0.2.1"):
+        load(EvaluationClient(http=http), "r1")
+    http, seen = fake_api(days=1, mixed=True)
+    _, alerts, _, _, version = load(EvaluationClient(http=http), "r1", "0.2.0")
+    assert version == "0.2.0" and len(alerts) == 1
+    assert all(q["rapp_version"] == "0.2.0" for p, q in seen if p == "/v1/actions")

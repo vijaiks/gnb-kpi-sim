@@ -1,10 +1,11 @@
 """rapp.action.v1 records of rApps (schemas/rapp-action.schema.json) and where they go.
 
 Ids are deterministic (uuid5 in NAMESPACE, fields joined by '|'), so a replay of the same run
-produces the same ids, and ClickHouse keeps the first record of each id:
-  alert       action_id  = rapp_id|run_id|target_dn|action_type|episode_start
-  control     action_id  = rapp_id|run_id|target_dn|action_type|data_time
-  episode_id             = rapp_id|run_id|target_dn|episode|<episode start>
+by the same rApp version produces the same ids, and ClickHouse keeps the first record of each
+id. The rApp version is part of every id, so two versions replayed on one run do not collide:
+  alert       action_id  = rapp_id|rapp_version|run_id|target_dn|action_type|episode_start
+  control     action_id  = rapp_id|rapp_version|run_id|target_dn|action_type|data_time
+  episode_id             = rapp_id|rapp_version|run_id|target_dn|episode|<episode start>
 Every record is validated against the schema before it is written.
 """
 
@@ -37,8 +38,10 @@ def now_ms() -> str:
     return datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%S.%f")[:-3] + "Z"
 
 
-def episode_id(rapp_id: str, run_id: str, target_dn: str, start: datetime) -> str:
-    return uid(rapp_id, run_id, target_dn, "episode", ts(start))
+def episode_id(
+    rapp_id: str, rapp_version: str, run_id: str, target_dn: str, start: datetime
+) -> str:
+    return uid(rapp_id, rapp_version, run_id, target_dn, "episode", ts(start))
 
 
 def alert(
@@ -60,7 +63,7 @@ def alert(
     start = ts(episode_start)
     return {
         "record_type": "alert",
-        "action_id": uid(rapp_id, run_id, target_dn, action_type, start),
+        "action_id": uid(rapp_id, rapp_version, run_id, target_dn, action_type, start),
         "action_type": action_type,
         "run_id": run_id,
         "rapp_id": rapp_id,
@@ -69,7 +72,7 @@ def alert(
         "target_dn": target_dn,
         "cell_id": cell_id,
         "gnb_id": gnb_id,
-        "episode_id": episode_id(rapp_id, run_id, target_dn, episode_start),
+        "episode_id": episode_id(rapp_id, rapp_version, run_id, target_dn, episode_start),
         "data_time": ts(data_time),
         "published_at": published_at,
         "episode_start": start,

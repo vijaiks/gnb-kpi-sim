@@ -66,7 +66,7 @@ All notable changes to this project are listed here. The format follows
   optional field; ClickHouse migration 019; `/v1/topology`). `make topology-republish
   RUN_ID=...` publishes an older run's topology again to fill it in (same config hash only).
 - **`make rapp-actions-drop RUN_ID=... RAPP=...`:** deletes one rApp's records of one run from
-  `rapp_actions` before a replay with new settings.
+  `rapp_actions` before a replay of the same rApp version with other settings.
 - **Faults over KPIs dashboard: rApp episodes** as annotations, from `episode_start` to the
   `cleared` alert, one colour per confidence.
 - **Faults over KPIs dashboard:** two cell panels, "Active UEs (DRB.MeanActiveUeDl)" and
@@ -81,6 +81,13 @@ All notable changes to this project are listed here. The format follows
   `test` jobs run the fast suite, and a new required job `test-slow` runs the slow tests on
   every pull request; a nightly schedule runs every job, with the slow tests on Python 3.11
   and 3.12.
+- **Action ids include the rApp version** (rapp.action.v1 schema version 2; only the id rule in
+  the descriptions changed, so it stays BACKWARD-compatible): action_id and episode_id are
+  uuid5 of `rapp_id|rapp_version|run_id|...`. `rapp_actions` is rebuilt with the key
+  (run_id, rapp_id, rapp_version, action_id, record_type) (migration 020), `/v1/actions`
+  filters on `rapp_version`, and the scorer takes `--rapp-version` (`RAPP_VERSION=` in
+  `make score-rapp`). Two versions of an rApp replayed on one run no longer collide. Records
+  written earlier keep their ids.
 - **Sleeping-cell baselines use the cell's local hour of the week** (from `/v1/topology`),
   not UTC: traffic follows local time, and the 90-day runs cross the DST change of 2026-03-08.
   The rApp refuses cells without a time zone.
