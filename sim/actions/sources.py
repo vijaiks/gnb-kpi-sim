@@ -90,6 +90,8 @@ class ReplaySource:
             seen.add(r["action_id"])
             req = {k: r[k] for k in REQUEST_FIELDS}
             req.update(record_type="control", run_id=run_id)
+            if r.get("reason"):  # an overload wake must replay as one (never rate_limited)
+                req["reason"] = r["reason"]
             src.by_rop.setdefault(r["effective_rop"], []).append(req)
         return src
 

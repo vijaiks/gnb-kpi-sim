@@ -117,6 +117,29 @@ def test_reject_reasons(setup, req, minute: int, fault: bool, reason: str) -> No
     RecordValidator(REPO_ROOT / SCHEMAS["action"], mode="all").check_rop([res], 0)
 
 
+def test_an_overload_wake_is_never_rate_limited() -> None:
+    """A wake for an overloaded neighbour (reason neighbour_load_high) bypasses the dwell time;
+    a normal wake and a sleep do not. The result repeats the request's reason."""
+    h = handler()
+    other = BY_ID["gnb1001-c002"]
+    assert h.decide(request(CELL, "cell_sleep", 0), 1, no_fault).applied
+    d = h.decide(request(CELL, "cell_wake", 2, reason="neighbour_load_high"), 3, no_fault)
+    assert d is not None and d.applied
+    res = h.result(d)
+    assert res["reason"] == "neighbour_load_high"
+    RecordValidator(REPO_ROOT / SCHEMAS["action"], mode="all").check_rop([res], 0)
+    d = h.decide(request(CELL, "cell_sleep", 4, reason="night_low_load"), 5, no_fault)
+    assert d is not None and d.reject_reason == "rate_limited"
+    assert h.result(d)["reason"] == "night_low_load"
+    assert h.decide(request(other, "cell_sleep", 0), 1, no_fault).applied
+    d = h.decide(request(other, "cell_wake", 2, reason="window_end"), 3, no_fault)
+    assert d is not None and d.reject_reason == "rate_limited"
+    strict = handler(overload_wake_reasons=[])  # the exemption comes from config
+    assert strict.decide(request(CELL, "cell_sleep", 0), 1, no_fault).applied
+    d = strict.decide(request(CELL, "cell_wake", 2, reason="neighbour_load_high"), 3, no_fault)
+    assert d is not None and d.reject_reason == "rate_limited"
+
+
 def test_a_wake_is_never_rejected_for_a_fault() -> None:
     h = handler()
     assert h.decide(request(CELL, "cell_sleep", 0), 1, no_fault).applied

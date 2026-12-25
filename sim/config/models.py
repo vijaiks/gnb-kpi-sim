@@ -777,6 +777,9 @@ class ActionsConfig(Strict):
     max_age_rops: int = Field(15, ge=1)
     # a cell's sleep state changes at most once per this many ROPs: rate_limited
     min_dwell_rops: int = Field(15, ge=1)
+    # cell_wake reasons that mark an overload wake (a neighbour is overloaded): never
+    # rate_limited, so the rApp can always relieve an overloaded neighbour at once
+    overload_wake_reasons: list[str] = Field(default_factory=lambda: ["neighbour_load_high"])
 
 
 # --- root -------------------------------------------------------------------------------------

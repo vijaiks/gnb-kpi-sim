@@ -6,7 +6,9 @@ published when the run sees it). Checks, in this order (ASSUMPTIONS.md A2):
   unknown_cell               target_dn is not an NRCellDU of the run, or cell_id / gnb_id differ
   too_late                   data_time is more than max_age_rops ROPs before the effective ROP
   already_asleep / not_asleep  cell_sleep on a sleeping cell / cell_wake on an awake one
-  rate_limited               the cell's state changed less than min_dwell_rops ROPs ago
+  rate_limited               the cell's state changed less than min_dwell_rops ROPs ago; never for
+                             an overload wake (a cell_wake whose reason is one of
+                             overload_wake_reasons, e.g. neighbour_load_high)
   in_fault                   cell_sleep while a fault targets the cell in the effective ROP
 Otherwise the request is applied from the effective ROP on.
 
@@ -104,7 +106,8 @@ class ActionHandler:
         if not sleep and not asleep:
             return "not_asleep"
         last = self.state.last_change(pos)
-        if last is not None and minute - last < self._cfg.min_dwell_rops:
+        overload_wake = not sleep and req.get("reason") in self._cfg.overload_wake_reasons
+        if not overload_wake and last is not None and minute - last < self._cfg.min_dwell_rops:
             return "rate_limited"
         if sleep and in_fault(pos):
             return "in_fault"
@@ -113,7 +116,7 @@ class ActionHandler:
     def result(self, d: Decision, published_at: str | None = None) -> dict[str, Any]:
         """The control_result record (schemas/rapp-action.schema.json) of a decision."""
         r = d.request
-        return {
+        out = {
             "record_type": "control_result",
             "action_id": r["action_id"],
             "action_type": r["action_type"],
@@ -131,3 +134,6 @@ class ActionHandler:
             "effective_rop": iso_z(self.rop_time(d.minute)) if d.applied else None,
             "reject_reason": d.reject_reason,
         }
+        if r.get("reason") is not None:  # the request's reason, repeated
+            out["reason"] = r["reason"]
+        return out

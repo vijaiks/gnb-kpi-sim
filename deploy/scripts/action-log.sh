@@ -35,7 +35,8 @@ SELECT
     status,
     if(effective_rop IS NULL, NULL,
        formatDateTime(assumeNotNull(effective_rop), '%Y-%m-%dT%H:%i:%SZ', 'UTC')) AS effective_rop,
-    nullIf(reject_reason, '') AS reject_reason
+    nullIf(reject_reason, '') AS reject_reason,
+    reason
 FROM default.rapp_actions FINAL
 WHERE run_id = {run:String} AND record_type = 'control_result'
 ORDER BY published_at, action_id

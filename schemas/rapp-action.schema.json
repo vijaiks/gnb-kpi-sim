@@ -98,7 +98,7 @@
     },
     "reason": {
       "type": "string",
-      "description": "control: why the rApp asks for it (for example night_low_load, neighbour_load_high, window_end)"
+      "description": "control: why the rApp asks for it (for example night_low_load, neighbour_load_high, window_end). A cell_wake with reason neighbour_load_high is an overload wake: the simulator never rejects it as rate_limited. control_result: the reason of its request, repeated (schema version 3 had no reason in control_result)."
     },
     "status": {
       "enum": ["applied", "rejected"],
@@ -154,7 +154,7 @@
           "confidence": false,
           "recommended_action": false,
           "evidence": false,
-          "reason": false
+          "reason": {"type": "string"}
         },
         "oneOf": [
           {"properties": {"status": {"const": "applied"}, "effective_rop": {"type": "string"}, "reject_reason": {"type": "null"}}},
