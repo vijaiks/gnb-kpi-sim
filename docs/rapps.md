@@ -349,7 +349,8 @@ seed 42, against the same 14 days without the rApp.
 | Version | S1 energy saved | S2 traffic lost | S3 max neighbour PRB | S4 | S5 | Requests applied / rejected |
 |---|---|---|---|---|---|---|
 | v1: PRB rules only | 5.17 % (≈ 12 % per night) | −0.002 % | 68.6 % | pass | 2 of 45 gNB-nights fail | 1606 / 56 |
-| v2: + SINR rule (frozen) | 4.80 % (10–12 % per night) | −0.006 % | 55.6 % | pass | 1 of 45 gNB-nights fails | 1474 / 2 |
+| v2: + SINR rule | 4.80 % (10–12 % per night) | −0.006 % | 55.6 % | pass | 1 of 45 gNB-nights fails | 1474 / 2 |
+| v2 + overload wakes never rate-limited (frozen rApp 0.1.0; S4 / S5 one-sided with the exclusion) | 4.80 % | −0.006 % | 53.9 % | pass (0 of 43; 2 excluded) | pass (0 of 43; 2 excluded); gNB 1003 largest drop 0.245 pp, tolerance 0.252 pp | 1474 / 0 |
 
 - **v1** chose cells by load alone, which picked cells with good radio: the cells it put to
   sleep were 1.3–3 dB above their gNB's mean SINR. Their UEs moved to worse neighbours, which
