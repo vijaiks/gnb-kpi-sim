@@ -14,8 +14,12 @@ Nights are [20:00, 08:00) in the run's time zone, named by their start date.
   in total (< 0.1 %); per night reported.
 - S3 neighbour PRB: every cell and 15-minute period in which a same-carrier neighbour slept:
   dl_prb_util of the run <= 70 %, or <= baseline + 1 pp where the baseline is above 70 %.
-- S4 / S5: total_drb_accessibility and ho_success_rate per gNB and night, |run - baseline|
-  <= max(0.2 pp, 3 sigma), sigma = 100 sqrt(p (1 - p) (1/n_b + 1/n_r)).
+- S4 / S5: total_drb_accessibility and ho_success_rate per gNB and night: a drop
+  (baseline - run) <= max(0.2 pp, 3 sigma), sigma = 100 sqrt(p (1 - p) (1/n_b + 1/n_r)).
+  One-sided: a rise never fails. A gNB-night where a labelled fault (any type) is active on a
+  cell while it sleeps is excluded: the sleep hides the fault's effect (precedence (a),
+  docs/faults.md), so the baseline has the fault and the run does not. The report lists the
+  excluded gNB-nights with the cells and faults, and the expected false-failure rate.
 """
 
 from __future__ import annotations
@@ -28,6 +32,7 @@ import sys
 from collections.abc import Callable
 from dataclasses import asdict, dataclass, field
 from datetime import datetime, timedelta
+from statistics import NormalDist
 from typing import Any
 
 PRB_CEILING = 70.0
@@ -80,6 +85,20 @@ FROM default.pm_1m FINAL
 WHERE run_id = {{run:String}} AND meas_obj_class = 'NRCellDU'
   AND vendor_ext['VS.EsSleepTime'] > 0 AND {WINDOW}
 GROUP BY night ORDER BY night"""
+
+Q_HIDDEN = f"""SELECT h.gnb_id AS gnb_id, h.night AS night, h.cell_id AS cell_id,
+       h.fault_id AS fault_id, f.type AS type, h.minutes AS minutes
+FROM (
+    SELECT gnb_id, {NIGHT} AS night, cell_id, arrayJoin(active_faults) AS fault_id,
+           count() AS minutes
+    FROM default.pm_1m FINAL
+    WHERE run_id = {{run:String}} AND meas_obj_class = 'NRCellDU'
+      AND vendor_ext['VS.EsSleepTime'] > 0 AND notEmpty(active_faults) AND {WINDOW}
+    GROUP BY gnb_id, night, cell_id, fault_id) AS h
+LEFT JOIN (
+    SELECT fault_id, any(type) AS type FROM default.ran_events FINAL
+    WHERE run_id = {{run:String}} GROUP BY fault_id) AS f ON f.fault_id = h.fault_id
+ORDER BY gnb_id, night, cell_id, fault_id"""
 
 Q_PRB = f"""WITH
 cells AS (
@@ -145,6 +164,7 @@ class Compare:
     delta_pp: float | None
     tolerance_pp: float | None
     ok: bool
+    excluded: str | None = None  # why this gNB-night is not tested (a fault hidden by sleep)
 
 
 @dataclass
@@ -167,6 +187,8 @@ class Report:
     handover: list[Compare]
     s5_pass: bool
     sleep_minutes: int
+    excluded: list[dict[str, Any]] = field(default_factory=list)  # gNB-nights not in S4 / S5
+    false_failure_rate: dict[str, float] = field(default_factory=dict)  # S4 / S5, at most
     passed: bool = field(init=False)
 
     def __post_init__(self) -> None:
@@ -182,20 +204,58 @@ def _by(rows: list[dict[str, Any]], run: str, base: str, key: Callable) -> dict:
     return out
 
 
-def _compare(cu: dict, kpi: Callable) -> list[Compare]:
+def _compare(cu: dict, kpi: Callable, excluded: dict[tuple[int, str], str]) -> list[Compare]:
+    """One-sided: only a drop larger than the tolerance fails. Excluded gNB-nights pass and
+    carry the reason."""
     out = []
     for (gnb, night), sides in sorted(cu.items()):
         if not night or "run" not in sides or "base" not in sides:
             continue
+        why = excluded.get((gnb, night))
         (pb, nb), (pr, nr) = kpi(sides["base"]), kpi(sides["run"])
         if pb is None or pr is None:
-            out.append(Compare(gnb, night, pb, pr, None, None, True))
+            out.append(Compare(gnb, night, pb, pr, None, None, True, why))
             continue
         tol = tolerance_pp(pb, nb, pr, nr)
         d = pr - pb
         r4 = (round(pb, 4), round(pr, 4), round(d, 4), round(tol, 4))
-        out.append(Compare(gnb, night, *r4, abs(d) <= tol))
+        out.append(Compare(gnb, night, *r4, why is not None or d >= -tol, why))
     return out
+
+
+def tested(cs: list[Compare]) -> list[Compare]:
+    return [c for c in cs if c.excluded is None and c.delta_pp is not None]
+
+
+def false_failure_rate(n: int) -> float:
+    """Chance that at least one of n gNB-nights fails by noise alone, one-sided at
+    TOL_SIGMAS (an upper bound: where the 0.2 pp floor is wider than 3 sigma it is lower)."""
+    return 1.0 - (1.0 - NormalDist().cdf(-TOL_SIGMAS)) ** n
+
+
+def excluded_nights(hidden: list[dict[str, Any]]) -> tuple[dict, list[dict[str, Any]]]:
+    """gNB-nights where a labelled fault was active on a sleeping cell, with the reason."""
+    groups: dict[tuple[int, str], list[dict[str, Any]]] = {}
+    for h in hidden:
+        if h["night"]:
+            groups.setdefault((int(h["gnb_id"]), h["night"]), []).append(h)
+    why, rows = {}, []
+    for (gnb, night), hs in sorted(groups.items()):
+        parts = [
+            f"{h['type'] or 'fault'} {h['fault_id']} on {h['cell_id']} ({int(h['minutes'])} min)"
+            for h in hs
+        ]
+        why[(gnb, night)] = "fault hidden by sleep: " + "; ".join(parts)
+        rows.append(
+            {
+                "gnb_id": gnb,
+                "night": night,
+                "faults": [
+                    {k: h[k] for k in ("cell_id", "fault_id", "type", "minutes")} for h in hs
+                ],
+            }
+        )
+    return why, rows
 
 
 def evaluate(
@@ -206,6 +266,7 @@ def evaluate(
     cu: list[dict[str, Any]],
     prb: list[dict[str, Any]],
     sleep: list[dict[str, Any]],
+    hidden: list[dict[str, Any]] | None = None,
 ) -> Report:
     # S1: energy, per night (all gNBs) and in total
     e: dict[str, dict[str, float]] = {}
@@ -257,8 +318,9 @@ def evaluate(
         k: {side: {c: float(x[c]) for c in CU_SUMS} for side, x in d.items()}
         for k, d in cu_by.items()
     }
-    acc = _compare(cu_by, accessibility)
-    ho = _compare(cu_by, ho_success)
+    why, excluded = excluded_nights(hidden or [])
+    acc = _compare(cu_by, accessibility, why)
+    ho = _compare(cu_by, ho_success, why)
     return Report(
         run_id=run,
         baseline_id=base,
@@ -278,6 +340,11 @@ def evaluate(
         handover=ho,
         s5_pass=all(c.ok for c in ho),
         sleep_minutes=sum(int(r["sleep_minutes"]) for r in sleep),
+        excluded=excluded,
+        false_failure_rate={
+            "S4": round(false_failure_rate(len(tested(acc))), 4),
+            "S5": round(false_failure_rate(len(tested(ho))), 4),
+        },
     )
 
 
@@ -290,7 +357,9 @@ def markdown(r: Report) -> str:
     def ok(b: bool) -> str:
         return "pass" if b else "**FAIL**"
 
-    worst = lambda cs: max(cs, key=lambda c: abs(c.delta_pp or 0) - (c.tolerance_pp or 0))  # noqa: E731
+    def worst(cs: list[Compare]) -> Compare:  # the largest drop relative to its tolerance
+        return max(cs, key=lambda c: -(c.delta_pp or 0) - (c.tolerance_pp or 0))
+
     out = [
         f"## Energy-saving score: {r.run_id} vs {r.baseline_id} ({r.label})",
         "",
@@ -304,16 +373,18 @@ def markdown(r: Report) -> str:
         f"| S3 | Neighbour PRB | {len(r.prb_violations)} of {r.prb_periods} neighbour "
         f"periods above the ceiling; max {_f(r.prb_max_run)} % (≤ 70 %) | {ok(r.s3_pass)} |",
     ]
-    for name, cs, passed in (
-        ("S4 | Accessibility", r.accessibility, r.s4_pass),
-        ("S5 | Handover success", r.handover, r.s5_pass),
+    for name, key, cs, passed in (
+        ("S4 | Accessibility", "S4", r.accessibility, r.s4_pass),
+        ("S5 | Handover success", "S5", r.handover, r.s5_pass),
     ):
-        bad = sum(not c.ok for c in cs)
-        w = worst(cs) if cs else None
+        t = tested(cs)
+        bad = sum(not c.ok for c in t)
+        w = worst(t) if t else None
         detail = (
-            f"{bad} of {len(cs)} gNB-nights outside tolerance; largest |Δ| "
-            f"{_f(abs(w.delta_pp or 0), 3)} pp (tolerance {_f(w.tolerance_pp, 3)} pp, gNB "
-            f"{w.gnb_id}, night {w.night})"
+            f"{bad} of {len(t)} gNB-nights with a drop beyond tolerance ({len(cs) - len(t)} "
+            f"excluded); largest drop {_f(-(w.delta_pp or 0), 3)} pp (tolerance "
+            f"{_f(w.tolerance_pp, 3)} pp, gNB {w.gnb_id}, night {w.night}); false-failure "
+            f"chance ≤ {100 * r.false_failure_rate.get(key, 0.0):.1f} %"
             if w
             else "no data"
         )
@@ -329,6 +400,11 @@ def markdown(r: Report) -> str:
             f"{_f(n['energy_kwh_baseline'] - n['energy_kwh_run'], 1)} | {n['sleep_minutes']} | "
             f"{n['cells_slept']} | {_f(n['volume_lost_pct'], 4)} % |"
         )
+    out += ["", f"Excluded from S4 / S5: {len(r.excluded)} gNB-night(s)."]
+    for c in r.handover:
+        if c.excluded:
+            d = _f(c.delta_pp, 3)
+            out.append(f"- gNB {c.gnb_id}, night {c.night} (HO Δ {d} pp): {c.excluded}")
     out += ["", f"Overall: {'PASS' if r.passed else 'FAIL'} (S2–S5)."]
     return "\n".join(out) + "\n"
 
@@ -372,6 +448,7 @@ def load(query: Query, run: str, base: str) -> dict[str, list[dict[str, Any]]]:
         "cu": query(Q_CU, p),
         "prb": query(Q_PRB, p),
         "sleep": query(Q_SLEEP, p),
+        "hidden": query(Q_HIDDEN, p),
     }
 
 

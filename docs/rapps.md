@@ -285,8 +285,8 @@ date. Sums are over all 3 gNBs unless a row says otherwise.
 | S1 | Energy saved | Σ `PEE.Energy` (baseline − rApp) as % of the baseline: per night, and over the whole run | Reported (the objective); no threshold |
 | S2 | Traffic lost | Σ (`DRB.PdcpSduVolumeDL` + `DRB.PdcpSduVolumeUL`) over all NRCellCU, (baseline − rApp) / baseline, over the whole run (each night also reported) | < 0.1 % |
 | S3 | Neighbour PRB | Every n78 cell and 15-minute period in which at least one of its n78 neighbours slept (`VS.EsSleepTime` > 0): DL PRB utilisation (`dl_prb_util`, Σ `RRU.PrbUsedDl` / Σ `RRU.PrbAvailDl`) with the rApp | ≤ 70 %; where the baseline is already above 70 %, at most the baseline + 1 pp. Zero violations |
-| S4 | Accessibility | `total_drb_accessibility` (TS 28.554, from summed counters) per gNB and night, rApp − baseline | \|Δ\| ≤ max(0.2 pp, 3σ) in every gNB-night |
-| S5 | Handover success | `ho_success_rate` per gNB and night, rApp − baseline | \|Δ\| ≤ max(0.2 pp, 3σ) in every gNB-night |
+| S4 | Accessibility | `total_drb_accessibility` (TS 28.554, from summed counters) per gNB and night, rApp − baseline | A drop of at most max(0.2 pp, 3σ) in every tested gNB-night (one-sided: a rise never fails) |
+| S5 | Handover success | `ho_success_rate` per gNB and night, rApp − baseline | A drop of at most max(0.2 pp, 3σ) in every tested gNB-night (one-sided: a rise never fails) |
 
 σ in S4 and S5 is the sampling noise of the difference of two rates:
 σ = 100 × √(p (1 − p) (1/n_baseline + 1/n_rApp)), where p is the pooled rate and n the
@@ -294,6 +294,21 @@ attempts (`RRC.ConnEstabAtt` for S4, `MM.HoExeIntraReq` + `MM.HoExeInterReq` for
 runs follow different random paths on the cells around a sleep (ASSUMPTIONS.md A7), so a
 difference within 3σ is not evidence of a change. 0.2 pp is the floor where the counts are
 large.
+
+**Excluded from S4 and S5:** every gNB-night in which a labelled fault (any type) is active on
+a cell while it sleeps (`VS.EsSleepTime` > 0 and the fault in the record's `active_faults`).
+A fault during sleep keeps its label but has no effect (precedence (a),
+[faults.md](faults.md)), so the baseline has the fault and the rApp run does not; the same rule
+as the sleeping-cell scorer's hidden faults. The report lists each excluded gNB-night with its
+cells and faults.
+
+**False failures:** one-sided at 3σ, one gNB-night fails by noise alone with probability
+0.135 %. Over n tested gNB-nights that is 1 − (1 − 0.00135)^n per criterion and run: 5.9 % for
+45, 5.6 % for 42. It is an upper bound, because where the 0.2 pp floor is wider than 3σ the
+chance is lower. The report states it for each run.
+
+S4 and S5 were made one-sided, with the exclusion, after the development run and before the
+blind run (decided 2026-12-24). The first version tested |Δ| on every gNB-night.
 
 **Done when:** the Grafana dashboard "Energy saving" shows, for a run and its baseline, gNB
 power falling while cells sleep and the DL PRB of their n78 neighbours rising.
@@ -315,8 +330,17 @@ there (each has a `--flag` on `python -m rapps.energy_saving`). In short:
 - **Wake:** at once when an awake neighbour reaches 60 % DL PRB in any minute; otherwise after
   at least 30 min of sleep, from 06:00 local or when the next hour's load is above 15 %.
 - **Waits:** 60 min awake before the next sleep, 60 min after a rejected request.
+- **Overload wakes** (`neighbour_load_high`) are never `rate_limited` by the simulator
+  (ASSUMPTIONS.md A2): a neighbour at 60 % is relieved at once, even within 15 min of the
+  sleep. In the first development run, 4 such wakes were rejected (2 on the first night); the
+  handler was fixed before the blind run.
 
 ### Tuning on seed 42
+
+**Finding:** selection by load alone put the cells with the best radio to sleep. A rule that
+the absorbing n78 neighbours' mean SINR is at most 2 dB below the sleeping cell's fixed it:
+maximum neighbour PRB fell from 68.6 % to 55.6 %, at the cost of energy saved falling from
+5.17 % to 4.80 %.
 
 Tuning ran in-process: the simulator pipeline and the action handler, with the policy deciding
 every ROP from the records just produced (the same code as a paced run, without Kafka). 14 days,
@@ -338,10 +362,10 @@ seed 42, against the same 14 days without the rApp.
   put `gnb1001-c037` to sleep at 00:01 local. A `sleeping_cell` fault started on that cell at
   00:09. A fault during sleep keeps its label, but a sleeping cell has no traffic, so the fault
   has no effect (precedence (a), [faults.md](faults.md)). The baseline has the fault's failed
-  handovers and the rApp run does not, so handover success is +1.2 pp *better*. S5 as fixed
-  counts it as a failure; the criteria were not changed.
-- Each S4 and S5 test has a small chance of a false failure: 45 gNB-nights at 3σ give about
-  11 % per criterion per run.
+  handovers and the rApp run does not, so handover success is +1.2 pp *better*. The first,
+  two-sided S5 counted it as a failure. The one-sided S5 with the exclusion (above) does not.
+- With the two-sided test, 45 gNB-nights at 3σ gave about 11 % false-failure chance per
+  criterion and run; one-sided, about 5.9 %.
 
 ### Run it
 

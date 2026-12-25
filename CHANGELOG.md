@@ -29,6 +29,13 @@ All notable changes to this project are listed here. The format follows
 - **Energy-saving scorer** (`scoring/energy_saving.py`, `make score-es`): energy saved, traffic
   lost, neighbour PRB, accessibility and handover success against the same seed without the
   rApp. Grafana dashboard "Energy saving".
+- **Overload wakes are never rate-limited:** a `cell_wake` whose reason is in
+  `actions.overload_wake_reasons` (`neighbour_load_high`) skips the dwell-time check. Every
+  `control_result` repeats its request's `reason`. Schema `rapp.action.v1` version 4
+  (BACKWARD). The action log and replays carry the reason.
+- **Energy-saving S4 / S5:** one-sided (only a drop fails). gNB-nights where a labelled fault
+  is active on a sleeping cell are excluded and listed. The report states the false-failure
+  chance.
 - **Pacing:** after a day is computed again for a control action, an accelerated run continues
   at its speed from that point instead of catching up in a burst.
 - **Schema `rapp.action.v1` version 3** (BACKWARD): reject reason `in_fault`. It is the one

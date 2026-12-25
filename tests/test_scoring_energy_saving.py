@@ -8,9 +8,11 @@ from scoring.energy_saving import (
     CU_SUMS,
     Q_CU,
     Q_ENERGY,
+    Q_HIDDEN,
     Q_PRB,
     Q_SLEEP,
     evaluate,
+    false_failure_rate,
     load,
     markdown,
     tolerance_pp,
@@ -98,11 +100,50 @@ def test_accessibility_change_beyond_tolerance_fails() -> None:
     assert c.delta_pp == pytest.approx(-0.7 * 0.9989 * 0.9989, abs=1e-3) and not c.ok
 
 
+def test_s4_s5_are_one_sided() -> None:
+    """A rise in accessibility or HO success never fails; the same drop does."""
+    up = [*CU[:1], cu_row("r", 1, "2026-01-05", 1000.0, ho_succ=19_990), *CU[2:]]
+    r = evaluate("r", "b", "x", ENERGY, up, PRB, SLEEP)
+    assert r.handover[0].delta_pp == pytest.approx(0.95) and r.s5_pass
+    down = [*CU[:1], cu_row("r", 1, "2026-01-05", 1000.0, ho_succ=19_610), *CU[2:]]
+    r = evaluate("r", "b", "x", ENERGY, down, PRB, SLEEP)
+    assert r.handover[0].delta_pp == pytest.approx(-0.95) and not r.s5_pass
+
+
+HIDDEN = [
+    {"gnb_id": 1, "night": "2026-01-05", "cell_id": "c7", "fault_id": "f1",
+     "type": "sleeping_cell", "minutes": 40},
+    {"gnb_id": 1, "night": "", "cell_id": "c7", "fault_id": "f2", "type": "x", "minutes": 1},
+]  # fmt: skip
+
+
+def test_a_fault_hidden_by_sleep_excludes_the_gnb_night() -> None:
+    down = [*CU[:1], cu_row("r", 1, "2026-01-05", 1000.0, ho_succ=19_610), *CU[2:]]
+    r = evaluate("r", "b", "x", ENERGY, down, PRB, SLEEP, HIDDEN)
+    (c,) = r.handover
+    assert c.ok and c.excluded and "sleeping_cell f1 on c7 (40 min)" in c.excluded
+    assert r.s4_pass and r.s5_pass
+    assert [(e["gnb_id"], e["night"]) for e in r.excluded] == [(1, "2026-01-05")]  # not daytime
+    assert r.false_failure_rate == {"S4": 0.0, "S5": 0.0}  # nothing left to test
+    md = markdown(r)
+    assert "Excluded from S4 / S5: 1 gNB-night(s)." in md and "0 of 0 gNB-nights" not in md
+
+
+def test_false_failure_rate_one_sided_3_sigma() -> None:
+    assert false_failure_rate(1) == pytest.approx(0.00135, abs=1e-5)
+    assert false_failure_rate(45) == pytest.approx(0.0590, abs=1e-3)
+    r = evaluate("r", "b", "x", ENERGY, CU, PRB, SLEEP)
+    assert r.false_failure_rate["S5"] == pytest.approx(0.00135, abs=1e-4)
+    assert "false-failure chance ≤ 0.1 %" in markdown(r)
+
+
 def test_queries_filter_both_runs_and_the_window() -> None:
     for q in (Q_ENERGY, Q_CU, Q_PRB):
         assert "{run:String}" in q and "{base:String}" in q and "{from:String}" in q
     assert "{to:String}" in Q_SLEEP and "VS.EsSleepTime" in Q_SLEEP
     assert "a.carrier = s.carrier" in Q_PRB  # same-carrier neighbours only
+    assert "active_faults" in Q_HIDDEN and "VS.EsSleepTime" in Q_HIDDEN
+    assert "{to:String}" in Q_HIDDEN and "{base:String}" not in Q_HIDDEN
 
 
 def test_load_refuses_runs_that_do_not_start_together() -> None:
@@ -133,7 +174,7 @@ def test_load_passes_the_run_span_and_time_zone() -> None:
         return []
 
     data = load(query, "r", "b")
-    assert set(data) == {"energy", "cu", "prb", "sleep"}
+    assert set(data) == {"energy", "cu", "prb", "sleep", "hidden"}
     p = seen[-1]
     assert p["from"] == "2026-01-05T08:00:00" and p["to"] == "2026-01-19T08:00:00"
     assert p["tz"] == "America/Los_Angeles"
