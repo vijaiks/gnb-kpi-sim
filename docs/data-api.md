@@ -39,6 +39,8 @@ only, a 60 s and 2 GB limit per query, and at most 8 concurrent queries.
 | `GET /v1/actions` | rApp alerts, control requests and control results (`rapp.action.v1`), by `data_time` | `rapp_actions` |
 | `GET /v1/faults` | Fault labels: **evaluation data**, for scoring only | `fault_periods` |
 
+How each endpoint maps to the O-RAN R1 services, and what is missing: [r1-mapping.md](r1-mapping.md).
+
 `/v1/subscriptions` lists delivery details only: which topic carries a data type, its key
 and its schema. A consumer then reads the topic directly. Unlike a real DME, the API has no
 per-consumer create, read or delete of subscriptions (data jobs): Kafka consumer groups play
