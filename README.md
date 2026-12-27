@@ -14,7 +14,9 @@ is bit-for-bit reproducible from its seed and config.
 It is meant for RAN automation and data science developers, researchers and students who need
 realistic, labelled, standards-named PM data and the pipeline around it.
 
-**Status:** v0.1.0, the first public release. See the [roadmap](#roadmap) for what comes next.
+**Status:** v0.2.0 adds a DME-like data API, two rApps scored on held-out seeds
+(sleeping-cell detection and energy saving) and a simulator action handler that closes the
+loop. See the [roadmap](#roadmap) for what comes next.
 
 ## Highlights
 
@@ -28,8 +30,12 @@ realistic, labelled, standards-named PM data and the pipeline around it.
   ClickHouse: 1-minute data, 15-minute and 1-hour rollups, 16 KPIs at cell and gNB level.
 - **Reproducible:** same seed, config and `uv.lock` give bit-identical output on x86_64 (with
   or without AVX-512) and ARM64, checked in CI against a golden checksum.
+- **Data API and rApps:** a read-only REST API shaped like the O-RAN R1 data services, a
+  sleeping-cell detection rApp and an energy-saving rApp whose sleep and wake requests the
+  simulator applies from the next ROP, each scored once on a held-out seed ([rApps](#rapps)).
 - **Verified end to end:** `make verify-run` proves a run arrived complete and consistent;
-  `make e2e` builds the platform from nothing, runs 7 days and checks them.
+  `make e2e` builds the platform from nothing, runs 7 days, checks them, checks the data API
+  and closes the loop with one sleep and one wake.
 
 ## Who it's for
 
@@ -59,8 +65,8 @@ realistic, labelled, standards-named PM data and the pipeline around it.
 
 **rApp developers**
 - Standards-named PM data streamed on Kafka, KPIs over SQL, and fault labels for scoring.
-- A planned data API (v0.2.0) shaped like the O-RAN R1 data services, so rApps built here
-  move to a Non-RT RIC with little change.
+- A data API shaped like the O-RAN R1 data services ([docs/r1-mapping.md](docs/r1-mapping.md)),
+  so rApps built here move to a Non-RT RIC with little change.
 - *Use case:* build a sleeping-cell or energy-saving rApp, then measure its precision,
   recall and detection delay against the labelled faults.
 
@@ -70,24 +76,36 @@ realistic, labelled, standards-named PM data and the pipeline around it.
 flowchart LR
     cfg["config/scenario-1.v2.json<br/>topology, personas, faults"] --> sim
     subgraph k8s["Kubernetes (local kind cluster)"]
-        sim["Simulator<br/>traffic model → TS 28.552 counters<br/>control API"]
+        sim["Simulator<br/>traffic model → TS 28.552 counters<br/>action handler · control API"]
         reg["Apicurio<br/>schema registry"]
         kafka[("Kafka<br/>ran.pm.v1 · ran.event.v1<br/>ran.topology.v1 · sim.run.v1")]
-        ch[("ClickHouse<br/>pm_1m → pm_15m / pm_1h<br/>TS 28.554 KPI views")]
+        act[("Kafka<br/>rapp.action.v1<br/>alerts · requests · results")]
+        ch[("ClickHouse<br/>pm_1m → pm_15m / pm_1h<br/>TS 28.554 KPI views · rapp_actions")]
         redis[("Redis<br/>latest record per managed object")]
+        api["Data API<br/>DME-like REST, read-only"]
+        rapps["rApps<br/>sleeping-cell · energy-saving"]
         graf["Grafana"]
         sim -- "PM records, fault labels" --> kafka
         sim -. "schema ids" .- reg
-        sim -- "realtime mode" --> redis
+        sim -- "paced runs" --> redis
         kafka --> ch
+        ch --> api
+        redis --> api
+        reg -. "record schemas" .- api
+        api -- "PM, KPIs, topology, actions" --> rapps
+        rapps -- "alerts, cell_sleep / cell_wake" --> act
+        act -- "requests" --> sim
+        sim -- "control results" --> act
+        act --> ch
         ch --> graf
     end
-    ch --> consumers["rApps, ML models<br/>(roadmap)"]
-    kafka --> consumers
 ```
 
-The simulator only produces data. Consumers read it from Kafka topics or ClickHouse and never
-call into the simulator, except through its control API (start, stop, speed, seed).
+The simulator only produces data. Consumers read it from Kafka topics, ClickHouse or the data
+API and never call into the simulator, except through its control API (start, stop, speed,
+seed) and the control requests on `rapp.action.v1`, which its action handler decides at the
+next ROP and answers with a control result. rApps never see the fault labels: `/v1/pm` has no
+`active_faults`, and `/v1/faults` is evaluation data for the scorers only.
 
 ## Screenshot
 
@@ -97,6 +115,29 @@ is one local day (00:00 to 00:00) in the scenario's timezone, America/Los_Angele
 dashboard are UTC. More in [docs/dashboards.md](docs/dashboards.md).
 
 ![Faults over KPIs: cell outage](docs/images/faults-over-kpis-outage.png)
+
+The "Energy saving" dashboard: energy-saving rApp 0.1.0, blind run `es-blind-s43` vs. the
+no-rApp baseline, gNB 1001, night of 6 January local, times UTC. gNB power falls while up to 25
+cells sleep, and the DL PRB of their n78 neighbours rises.
+
+![Energy saving: gNB 1001, night of 6 January](docs/images/energy-saving-gnb1001.png)
+
+## rApps
+
+Two rApps read the simulator's data through the data API and write to `rapp.action.v1`. Each
+was tuned on seed 42 only and then run once on a held-out (blind) seed with frozen settings.
+Details, criteria and all runs: [docs/rapps.md](docs/rapps.md).
+
+| rApp | Versions behind the result | Blind result |
+|---|---|---|
+| **Sleeping-cell detection** | rApp 0.2.1, blind seed 44 (`p4-90d-s44`, 90 days, 28 faults) | Confirmed alerts: precision 0.81, recall 0.89 (25 of 28 faults), 0.44 false confirmations per 1,000 cell-days, median detection delay 4 min; every fault flagged at least as `suspected` |
+| **Energy saving** | rApp 0.1.0, blind seed 43 (`es-blind-s43`, 14 days), simulator before the `in_fault` alarm fix | **9–11 % energy saved per full night (4.23 % over 14 days), no traffic lost**; neighbour PRB at most 54 %, accessibility within tolerance; handover success **fails on 1 of 45 gNB-nights** (see below) |
+
+**Energy-saving limitation:** the one handover failure (gNB 1001, night of 8 January, −0.28 pp
+against a 0.22 pp tolerance) comes from an interaction the rApp does not handle. Sleeping
+neighbours concentrate handovers onto a cell with an undetected sleeping-cell fault, where
+every handover fails. The development run failed the same way. Re-evaluation with the
+`in_fault` alarm fix and coordination between the two rApps, on seed 44, is planned for v0.3.0.
 
 ## Requirements
 
@@ -121,6 +162,21 @@ make sim-ctl ARGS="start --run-id demo-7d --mode accelerated --speed max --days 
 make wait-ingested RUN_ID=demo-7d                    # run finished and fully in ClickHouse
 make verify-run RUN_ID=demo-7d                       # PASS on every check
 make grafana-port-forward    # http://localhost:3000, dashboard "Faults over KPIs", run demo-7d
+```
+
+Then the data API and the rApps on the same run:
+
+```bash
+make data-api-up                 # DME-like REST API in namespace data (read-only ClickHouse user)
+make data-api-port-forward       # http://localhost:8080, OpenAPI docs at /docs
+curl -s 'localhost:8080/v1/kpi?run_id=demo-7d&latest=true&gnb_id=1001&kpis=rrc_setup_sr,ho_success_rate'
+make rapp-sleeping-cell RUN_ID=demo-7d      # replays the run as a Job; alerts to rapp.action.v1
+make score-rapp RUN_ID=demo-7d LABEL=demo   # precision, recall and delays against the labels
+# energy saving: a 14-day baseline without the rApp, then a paced run the rApp follows live
+make sim-ctl ARGS="start --run-id demo-14d --mode accelerated --speed max --days 14"
+make sim-ctl ARGS="start --run-id es-demo --mode accelerated --speed 120 --days 14"  # after demo-14d
+make rapp-energy-saving RUN_ID=es-demo       # start it with the run; about 3 h at speed 120
+make score-es RUN_ID=es-demo BASELINE=demo-14d
 ```
 
 `make grafana-port-forward` prints how to read the admin password from the cluster.
@@ -209,8 +265,8 @@ Known deviations (details and reasons in
 | Reproducibility, golden checksum, `fp_probe` | [docs/reproducibility.md](docs/reproducibility.md) |
 | `make e2e` and measured resources | [docs/e2e.md](docs/e2e.md) |
 | Dead letters, replay, troubleshooting | [docs/operations.md](docs/operations.md) |
-| Data API for rApps (in progress for 0.2.0; no auth in dev) | [docs/data-api.md](docs/data-api.md) |
-| rApps: sleeping-cell detection (in progress for 0.2.0) | [docs/rapps.md](docs/rapps.md) |
+| Data API for rApps (no auth in dev) | [docs/data-api.md](docs/data-api.md) |
+| rApps: sleeping-cell detection and energy saving, criteria and scores | [docs/rapps.md](docs/rapps.md) |
 | How the data API maps to the O-RAN R1 interface (DME-like, not R1) | [docs/r1-mapping.md](docs/r1-mapping.md) |
 | Scenario config and record schemas | [config/scenario-1.v2.json](config/scenario-1.v2.json), [schemas/](schemas/) |
 | Changes | [CHANGELOG.md](CHANGELOG.md) |
@@ -219,8 +275,9 @@ Known deviations (details and reasons in
 
 | Version | Content |
 |---|---|
-| 0.1.0 (this release) | Simulator, faults and labels, Kafka → ClickHouse pipeline, KPIs, dashboards, `make e2e` |
-| 0.2.0 | A DME-like data API; a sleeping-cell detection rApp scored against the fault labels; an energy-saving rApp with a simulator action handler (planned energy-saving sleep, not the sleeping_cell fault) |
+| 0.1.0 (done) | Simulator, faults and labels, Kafka → ClickHouse pipeline, KPIs, dashboards, `make e2e` |
+| 0.2.0 (done, this release) | A DME-like data API; a sleeping-cell detection rApp scored against the fault labels; an energy-saving rApp with a simulator action handler (planned energy-saving sleep, not the sleeping_cell fault); `make e2e` checks the data API and the closed loop |
+| 0.3.0 (next) | Handover counters per neighbour relation (NRCellRelation); coordination between the rApps (energy saving avoids the neighbours of a confirmed sleeping cell), evaluated on seed 44 with the `in_fault` alarm fix; interrupted runs marked in `sim_runs` and `drop-run FORCE=1` |
 | later | Anomaly rApp; forecasting (models tracked in MLflow, a forecast topic); O-RAN SC Non-RT RIC integration (R1); observability and hardening (Prometheus, Loki, Tempo, alerts, an umbrella chart) |
 
 ## Development
