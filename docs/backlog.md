@@ -96,6 +96,17 @@ is expected to be picked up.
   the config's measurement list (`pm.phase_v1_ran`), and the engine must split each cell's
   handovers over its relations consistently with the per-cell totals.
 
+- **rApp coordination: energy saving avoids the neighbours of a suspected sleeping cell.** Both
+  S5 failures of rApp 0.1.0 (dev seed 42, blind seed 43) came from sleeping neighbours that
+  concentrated handovers onto an undetected `sleeping_cell` fault ([rapps.md](rapps.md),
+  "Development and blind results"). The energy-saving rApp reads the sleeping-cell rApp's
+  confirmed alerts from `rapp.action.v1` and does not put to sleep any neighbour of a cell with
+  a confirmed alert (and wakes those already asleep), until the alert clears. It must use only
+  what a real rApp sees: the alerts, never the fault labels or the simulator's
+  `control_result`s (the `in_fault` fix of v0.2.0 already hides unalarmed faults there).
+  Evaluate on **seed 44** (`p4-90d-s44`, not used for energy-saving tuning), together with the
+  `in_fault` alarm fix, with the S1–S5 criteria unchanged.
+
 ## Phase 6
 
 - **OAuth2 for the data API.** In dev the data API has no authentication (the README says so).

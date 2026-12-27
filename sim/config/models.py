@@ -762,6 +762,40 @@ class SpilloverEvent(Strict):
 ScenarioEvent = Annotated[CrowdEvent | SpilloverEvent, Field(discriminator="type")]
 
 
+# --- control actions (rapp.action.v1) --------------------------------------------------------
+
+
+class ActionsConfig(Strict):
+    """Control requests from rApps (cell_sleep / cell_wake), applied by a paced run
+    (sim/actions; ASSUMPTIONS.md A1-A8). Defaults apply when the section is absent."""
+
+    enabled: bool = True
+    # share of an energy-saving cell's offered load its same-carrier neighbours are asked to take
+    # (each up to its headroom, as for an outage); the rest is lost
+    es_absorb_share: float = Field(1.0, ge=0, le=1)
+    # a request whose data_time is more than this many ROPs before the effective ROP: too_late
+    max_age_rops: int = Field(15, ge=1)
+    # a cell's sleep state changes at most once per this many ROPs: rate_limited
+    min_dwell_rops: int = Field(15, ge=1)
+    # cell_wake reasons that mark an overload wake (a neighbour is overloaded): never
+    # rate_limited, so the rApp can always relieve an overloaded neighbour at once
+    overload_wake_reasons: list[str] = Field(default_factory=lambda: ["neighbour_load_high"])
+    # fault types that raise an alarm the operator (and an rApp) would see: only these reject a
+    # cell_sleep as in_fault. A fault type without an alarm (sleeping_cell, interference_spike,
+    # gradual_degradation) is never revealed by a control_result.
+    alarmed_fault_types: list[str] = Field(
+        default_factory=lambda: ["cell_outage", "transport_bottleneck"]
+    )
+
+    @field_validator("alarmed_fault_types")
+    @classmethod
+    def _known_fault_types(cls, v: list[str]) -> list[str]:
+        unknown = sorted(set(v) - set(FAULT_TYPES))
+        if unknown:
+            raise ValueError(f"unknown fault types {unknown}; known: {list(FAULT_TYPES)}")
+        return v
+
+
 # --- root -------------------------------------------------------------------------------------
 
 
@@ -809,6 +843,7 @@ class Scenario(Strict):
     events: list[ScenarioEvent] = []
     faults: FaultsConfig
     pm: PmConfig
+    actions: ActionsConfig = ActionsConfig()
 
     @model_validator(mode="after")
     def _cross_refs(self) -> Scenario:

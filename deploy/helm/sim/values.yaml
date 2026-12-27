@@ -50,4 +50,7 @@ resources:
     memory: 512Mi
   limits:
     cpu: "2"
-    memory: 1536Mi
+    # a run peaks at about 1.42 GB RSS without actions and 1.50 GB replaying an action log
+    # (2 days, output none); Kafka buffers come on top at speed max. 1536Mi was OOMKilled
+    # replaying es-dev2 (1451 control results) at speed max.
+    memory: 2Gi

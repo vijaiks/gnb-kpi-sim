@@ -75,6 +75,10 @@ make rapp-sleeping-cell RUN_ID=p4-90d RAPP_OUTPUT=jsonl   # alerts in the Job lo
 make score-rapp RUN_ID=p4-90d LABEL=development       # score the rApp's alerts against the labels (JSON=1 adds JSON)
 make rapp-actions-drop RUN_ID=p4-90d RAPP=sleeping-cell  # delete one rApp's actions of a run (replay of the same version)
 make score-rapp RUN_ID=p4-90d RAPP_VERSION=0.2.1       # pick one rApp version when a run has several
+make action-log RUN_ID=es-dev                           # save a run's control results to results/action-logs/RUN_ID.jsonl
+make sim-replay RUN_ID=es-dev-replay LOG=results/action-logs/es-dev.jsonl DAYS=14 SEED=42  # replay them (bit-identical PM)
+make rapp-energy-saving RUN_ID=es-dev                   # energy-saving rApp Job: follows a paced run live
+make score-es RUN_ID=es-dev BASELINE=p4-90d             # energy-saving criteria S1-S5 against the same seed without the rApp
 make topology-republish RUN_ID=p4-90d                # publish an older run's topology again (adds timezone)
 ```
 

@@ -1,0 +1,353 @@
+{
+  "uid": "gnb-energy-saving",
+  "title": "Energy saving",
+  "description": "Energy-saving rApp: a paced run with the rApp against its baseline (the same seed and config without it). gNB power falls while n78 cells sleep, and the DL PRB of their n78 neighbours rises. Pick the run, its baseline and a gNB.",
+  "tags": [
+    "gnb-kpi-sim",
+    "rapp",
+    "energy"
+  ],
+  "timezone": "utc",
+  "editable": false,
+  "graphTooltip": 1,
+  "schemaVersion": 39,
+  "version": 1,
+  "time": {
+    "from": "2026-01-06T06:00:00.000Z",
+    "to": "2026-01-06T16:00:00.000Z"
+  },
+  "refresh": "",
+  "links": [],
+  "annotations": {
+    "list": []
+  },
+  "templating": {
+    "list": [
+      {
+        "name": "run",
+        "label": "Run with rApp",
+        "type": "query",
+        "datasource": {
+          "type": "grafana-clickhouse-datasource",
+          "uid": "clickhouse"
+        },
+        "definition": "SELECT DISTINCT run_id FROM default.rapp_actions FINAL WHERE rapp_id = 'energy-saving' ORDER BY run_id",
+        "query": {
+          "editorType": "sql",
+          "format": 1,
+          "queryType": "table",
+          "rawSql": "SELECT DISTINCT run_id FROM default.rapp_actions FINAL WHERE rapp_id = 'energy-saving' ORDER BY run_id"
+        },
+        "refresh": 1,
+        "sort": 0,
+        "hide": 0,
+        "multi": false,
+        "includeAll": false
+      },
+      {
+        "name": "base",
+        "label": "Baseline",
+        "type": "query",
+        "datasource": {
+          "type": "grafana-clickhouse-datasource",
+          "uid": "clickhouse"
+        },
+        "definition": "SELECT run_id FROM default.sim_runs FINAL WHERE (start_utc, seed) = (SELECT start_utc, seed FROM default.sim_runs FINAL WHERE run_id = '${run}') AND run_id != '${run}' ORDER BY run_id",
+        "query": {
+          "editorType": "sql",
+          "format": 1,
+          "queryType": "table",
+          "rawSql": "SELECT run_id FROM default.sim_runs FINAL WHERE (start_utc, seed) = (SELECT start_utc, seed FROM default.sim_runs FINAL WHERE run_id = '${run}') AND run_id != '${run}' ORDER BY run_id"
+        },
+        "refresh": 1,
+        "sort": 0,
+        "hide": 0,
+        "multi": false,
+        "includeAll": false
+      },
+      {
+        "name": "gnb",
+        "label": "gNB",
+        "type": "query",
+        "datasource": {
+          "type": "grafana-clickhouse-datasource",
+          "uid": "clickhouse"
+        },
+        "definition": "SELECT DISTINCT gnb_id FROM default.topology FINAL WHERE run_id = '${run}' AND meas_obj_class = 'PEE' ORDER BY gnb_id",
+        "query": {
+          "editorType": "sql",
+          "format": 1,
+          "queryType": "table",
+          "rawSql": "SELECT DISTINCT gnb_id FROM default.topology FINAL WHERE run_id = '${run}' AND meas_obj_class = 'PEE' ORDER BY gnb_id"
+        },
+        "refresh": 1,
+        "sort": 0,
+        "hide": 0,
+        "multi": false,
+        "includeAll": false
+      }
+    ]
+  },
+  "panels": [
+    {
+      "id": 4,
+      "type": "stat",
+      "title": "Energy saved in the time range (this gNB)",
+      "description": "\u03a3 PEE.Energy of the baseline minus the run with the rApp, over the dashboard time range (criterion S1 per gNB).",
+      "gridPos": {
+        "h": 4,
+        "w": 24,
+        "x": 0,
+        "y": 0
+      },
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "clickhouse"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "clickhouse"
+          },
+          "editorType": "sql",
+          "format": 1,
+          "queryType": "table",
+          "rawSql": "SELECT\n    100 * (sumIf(counters['PEE.Energy'], run_id = '${base}') - sumIf(counters['PEE.Energy'], run_id = '${run}'))\n        / nullIf(sumIf(counters['PEE.Energy'], run_id = '${base}'), 0) AS \"energy saved (%)\",\n    sumIf(counters['PEE.Energy'], run_id = '${base}') - sumIf(counters['PEE.Energy'], run_id = '${run}') AS \"energy saved (kWh)\"\nFROM default.pm_1m FINAL\nWHERE run_id IN ('${run}', '${base}') AND meas_obj_class = 'PEE' AND gnb_id = ${gnb} AND begin_time >= $__fromTime AND begin_time < $__toTime"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "decimals": 2
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "energy saved (%)"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "percent"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "energy saved (kWh)"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "kwatth"
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "none",
+        "graphMode": "none",
+        "textMode": "value_and_name"
+      }
+    },
+    {
+      "id": 1,
+      "type": "timeseries",
+      "title": "gNB power: with the rApp and baseline (PEE.AvgPower)",
+      "description": "Average input power of the selected gNB per minute in the run with the energy-saving rApp and in its baseline (same seed, no rApp). Power falls while cells sleep.",
+      "gridPos": {
+        "h": 8,
+        "w": 24,
+        "x": 0,
+        "y": 4
+      },
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "clickhouse"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "clickhouse"
+          },
+          "editorType": "sql",
+          "format": 0,
+          "queryType": "timeseries",
+          "rawSql": "SELECT begin_time AS time,\n    anyIf(counters['PEE.AvgPower'], run_id = '${run}') AS \"with rApp (W)\",\n    anyIf(counters['PEE.AvgPower'], run_id = '${base}') AS \"baseline (W)\"\nFROM default.pm_1m FINAL\nWHERE run_id IN ('${run}', '${base}') AND meas_obj_class = 'PEE' AND gnb_id = ${gnb} AND begin_time >= $__fromTime AND begin_time < $__toTime\nGROUP BY time ORDER BY time"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "watt",
+          "custom": {
+            "lineWidth": 1,
+            "fillOpacity": 0,
+            "spanNulls": false
+          },
+          "decimals": 1
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "none"
+        }
+      }
+    },
+    {
+      "id": 2,
+      "type": "timeseries",
+      "title": "Cells in energy-saving sleep",
+      "description": "NRCellDU records of the gNB with VS.EsSleepTime > 0 in the run with the rApp.",
+      "gridPos": {
+        "h": 8,
+        "w": 24,
+        "x": 0,
+        "y": 12
+      },
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "clickhouse"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "clickhouse"
+          },
+          "editorType": "sql",
+          "format": 0,
+          "queryType": "timeseries",
+          "rawSql": "SELECT begin_time AS time, countIf(vendor_ext['VS.EsSleepTime'] > 0) AS \"cells asleep\"\nFROM default.pm_1m FINAL\nWHERE run_id = '${run}' AND meas_obj_class = 'NRCellDU' AND gnb_id = ${gnb} AND begin_time >= $__fromTime AND begin_time < $__toTime\nGROUP BY time ORDER BY time"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "custom": {
+            "lineWidth": 1,
+            "fillOpacity": 0,
+            "spanNulls": false
+          },
+          "decimals": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "none"
+        }
+      }
+    },
+    {
+      "id": 3,
+      "type": "timeseries",
+      "title": "DL PRB of the n78 neighbours of sleeping cells",
+      "description": "Per minute: mean DL PRB utilisation (RRU.PrbUsedDl / RRU.PrbAvailDl) of the cells with at least one same-carrier neighbour asleep, in the run with the rApp and for the same cells and minutes in the baseline. The gap is the load they took over. Criterion S3: 15-minute utilisation of these cells at most 70 %.",
+      "gridPos": {
+        "h": 8,
+        "w": 24,
+        "x": 0,
+        "y": 20
+      },
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "clickhouse"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "clickhouse"
+          },
+          "editorType": "sql",
+          "format": 0,
+          "queryType": "timeseries",
+          "rawSql": "WITH\ncells AS (\n    SELECT cell_id, carrier, neighbour_cell_ids FROM default.topology FINAL\n    WHERE run_id = '${run}' AND meas_obj_class = 'NRCellDU' AND gnb_id = ${gnb}),\npairs AS (\n    SELECT s.cell_id AS sleeper, n AS absorber\n    FROM cells AS s ARRAY JOIN s.neighbour_cell_ids AS n\n    INNER JOIN cells AS a ON a.cell_id = n WHERE a.carrier = s.carrier),\ntargets AS (\n    SELECT DISTINCT z.begin_time AS t, p.absorber AS cell_id\n    FROM default.pm_1m AS z FINAL INNER JOIN pairs AS p ON p.sleeper = z.cell_id\n    WHERE z.run_id = '${run}' AND z.meas_obj_class = 'NRCellDU' AND z.gnb_id = ${gnb}\n      AND z.vendor_ext['VS.EsSleepTime'] > 0 AND z.begin_time >= $__fromTime AND z.begin_time < $__toTime)\nSELECT begin_time AS time,\n    avgIf(prb, run_id = '${run}') AS \"with rApp (%)\",\n    avgIf(prb, run_id = '${base}') AS \"baseline, same cells (%)\",\n    uniqExactIf(cell_id, run_id = '${run}') AS \"neighbour cells\"\nFROM (\n    SELECT run_id, begin_time, cell_id,\n           counters['RRU.PrbUsedDl'] / nullIf(counters['RRU.PrbAvailDl'], 0) * 100 AS prb\n    FROM default.pm_1m FINAL\n    WHERE run_id IN ('${run}', '${base}') AND meas_obj_class = 'NRCellDU' AND gnb_id = ${gnb}\n      AND begin_time >= $__fromTime AND begin_time < $__toTime AND (begin_time, cell_id) IN (SELECT t, cell_id FROM targets))\nGROUP BY time ORDER BY time"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percent",
+          "custom": {
+            "lineWidth": 1,
+            "fillOpacity": 0,
+            "spanNulls": false
+          },
+          "decimals": 1,
+          "min": 0
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "neighbour cells"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "none"
+              },
+              {
+                "id": "decimals",
+                "value": 0
+              },
+              {
+                "id": "custom.axisPlacement",
+                "value": "right"
+              },
+              {
+                "id": "custom.lineStyle",
+                "value": {
+                  "fill": "dash",
+                  "dash": [
+                    4,
+                    4
+                  ]
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "none"
+        }
+      }
+    }
+  ]
+}

@@ -567,6 +567,14 @@
       }
     ]
   },
+  "actions": {
+    "enabled": true,
+    "es_absorb_share": 1.0,
+    "max_age_rops": 15,
+    "min_dwell_rops": 15,
+    "overload_wake_reasons": ["neighbour_load_high"],
+    "alarmed_fault_types": ["cell_outage", "transport_bottleneck"]
+  },
   "pm": {
     "spec": {
       "measurements": "3GPP TS 28.552 (Rel-18)",
@@ -1356,6 +1364,13 @@
         "object": "GNBCUUPFunction",
         "unit": "SDUs",
         "note": "number of DL PDCP SDUs behind DRB.PdcpSduDelayDl; not a reported 3GPP measurement, exposed so the delay can be rolled up as an SDU-weighted mean",
+        "aggregation": "sum"
+      },
+      {
+        "name": "VS.EsSleepTime",
+        "object": "NRCellDU",
+        "unit": "s",
+        "note": "seconds of the ROP the cell spent in energy-saving sleep (an applied cell_sleep request, rapp.action.v1); reported only when above 0. The cell stays available (CellAvailNRCellDU 100) but has no PRBs (RRU.PrbAvailDl 0) and draws sleep power",
         "aggregation": "sum"
       }
     ],

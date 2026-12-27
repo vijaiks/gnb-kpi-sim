@@ -2,6 +2,7 @@
 
 python -m sim.api.client status
 python -m sim.api.client start --run-id scn1-90d --mode accelerated --speed max --days 90
+python -m sim.api.client start --run-id r-replay --speed max --days 14 --seed 42 --replay - < LOG
 python -m sim.api.client speed 1440 | stop | seed 7 | run_id live
 python -m sim.api.client wait --timeout 7200      # until the run is no longer active
 """
@@ -14,6 +15,7 @@ import sys
 import time
 import urllib.error
 import urllib.request
+from pathlib import Path
 from typing import Any
 
 
@@ -41,6 +43,7 @@ def main(argv: list[str] | None = None) -> int:
     s.add_argument("--speed")
     s.add_argument("--days", type=int)
     s.add_argument("--seed", type=int)
+    s.add_argument("--replay", help="action log (JSON lines; '-' = stdin) to apply again")
     sub.add_parser("stop")
     sp = sub.add_parser("speed")
     sp.add_argument("speed")
@@ -57,7 +60,11 @@ def main(argv: list[str] | None = None) -> int:
         body = {
             k: v for k, v in vars(a).items() if k in ("run_id", "mode", "speed", "days", "seed")
         }
-        out = call(a.url, "POST", "/v1/start", {k: v for k, v in body.items() if v is not None})
+        body = {k: v for k, v in body.items() if v is not None}
+        if a.replay:
+            text = sys.stdin.read() if a.replay == "-" else Path(a.replay).read_text("utf-8")
+            body["replay"] = [json.loads(x) for x in text.splitlines() if x.strip()]
+        out = call(a.url, "POST", "/v1/start", body)
     elif a.cmd == "stop":
         out = call(a.url, "POST", "/v1/stop")
     elif a.cmd in ("speed", "seed", "run_id"):

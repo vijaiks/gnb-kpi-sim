@@ -14,6 +14,11 @@ Order: the crowd multiplier first (it changes what users demand), then the fault
   "Absorbed" is offered load handed over to the neighbour; the engine's processor-sharing model
   then decides how much of the neighbour's offered load is served.
 Per outage minute: served (0) + absorbed + lost = offered (Spill keeps all three).
+- energy-saving sleep (an applied cell_sleep; not a fault, ASSUMPTIONS.md A4): like an outage, but
+  the absorbers are the cell's same-carrier neighbours (es_absorbers) and the share asked is
+  es_share (actions.es_absorb_share, default 1.0). Its requests share each neighbour's headroom
+  pro-rata with the outage requests. A minute that is both outage and sleep is an outage minute.
+  Without sleep (es_sleep None) nothing here changes.
 """
 
 from __future__ import annotations
@@ -29,7 +34,9 @@ from sim.traffic.generate import TrafficDay
 
 @dataclass(frozen=True)
 class Spill:
-    """Spillover of one outage over day minutes [lo, hi)."""
+    """Spillover of one outage (kind "outage", fault_id = the fault) or one cell's energy-saving
+    sleep (kind "es", fault_id = "es:<cell position>") over day minutes [lo, hi). For "es",
+    minutes of [lo, hi) the cell is not asleep have offered = absorbed = lost = 0."""
 
     fault_id: str
     cell_pos: int
@@ -43,6 +50,7 @@ class Spill:
     offered_ues: np.ndarray
     absorbed_ues: np.ndarray
     lost_ues: np.ndarray
+    kind: str = "outage"
 
 
 def apply_events(t: TrafficDay, mult: np.ndarray) -> TrafficDay:
@@ -64,9 +72,15 @@ def apply_faults(
     absorb_share: float,
     capacity_dl: Callable[[int], np.ndarray],
     idle_floor: list[float],
+    es_absorbers: list[list[int]] | None = None,
+    es_share: float = 1.0,
 ) -> tuple[TrafficDay, list[Spill]]:
-    """capacity_dl(pos): the cell's interference-free DL capacity per minute (fault-adjusted)."""
+    """capacity_dl(pos): the cell's interference-free DL capacity per minute (fault-adjusted).
+    es_absorbers[pos]: the neighbours that take a sleeping cell's load (default: all)."""
+    es = eff.es_sleep
     off = eff.outage | eff.sleeping
+    if es is not None:
+        off = off | es
     if not off.any():
         return t, []
     own_active, own_dl, own_ul = t.active_ues, t.offered_dl_mbps, t.offered_ul_mbps
@@ -75,7 +89,7 @@ def apply_faults(
     pos_of = {s.fault_id: i for i, spans in enumerate(eff.cell_spans) for s in spans}
 
     # 1. requests of every outage, independent of the other outages
-    asks: list[tuple[str, int, int, int, list[int], np.ndarray]] = []
+    asks: list[tuple[str, int, int, int, list[int], np.ndarray, np.ndarray | None]] = []
     total: dict[int, np.ndarray] = {}
     for f in eff.faults:
         if f.type != "cell_outage":
@@ -92,7 +106,24 @@ def apply_faults(
             request = np.zeros((0, hi - lo))
         for k, j in enumerate(nbrs):
             total.setdefault(j, np.zeros(n_min))[lo:hi] += request[k]
-        asks.append((f.fault_id, p, lo, hi, nbrs, request))
+        asks.append((f.fault_id, p, lo, hi, nbrs, request, None))
+
+    # 1b. requests of every sleeping cell (after the outages: a day without sleep is unchanged)
+    if es is not None:
+        for p in map(int, np.flatnonzero(es.any(axis=1))):
+            on = np.flatnonzero(es[p])
+            lo, hi = int(on[0]), int(on[-1]) + 1
+            asleep = es[p, lo:hi]
+            nbrs = list(es_absorbers[p] if es_absorbers is not None else neighbours[p])
+            if nbrs:
+                elig = ~off[nbrs, lo:hi] & asleep
+                per = es_share * own_dl[p, lo:hi] / np.maximum(elig.sum(axis=0), 1)
+                request = np.where(elig, per, 0.0)
+            else:
+                request = np.zeros((0, hi - lo))
+            for k, j in enumerate(nbrs):
+                total.setdefault(j, np.zeros(n_min))[lo:hi] += request[k]
+            asks.append((f"es:{p}", p, lo, hi, nbrs, request, asleep))
 
     # 2. pro-rata share of each neighbour's headroom
     scale: dict[int, np.ndarray] = {}
@@ -104,8 +135,10 @@ def apply_faults(
 
     # 3. hand the absorbed load over
     spills: list[Spill] = []
-    for fault_id, p, lo, hi, nbrs, request in asks:
+    for fault_id, p, lo, hi, nbrs, request, asleep in asks:
         o_dl, o_ues, o_ul = own_dl[p, lo:hi], own_active[p, lo:hi], own_ul[p, lo:hi]
+        if asleep is not None:  # sleep: only the sleeping minutes are offered
+            o_dl, o_ues, o_ul = (np.where(asleep, a, 0.0) for a in (o_dl, o_ues, o_ul))
         absorbed = (
             np.stack([request[k] * scale[j][lo:hi] for k, j in enumerate(nbrs)])
             if nbrs
@@ -131,6 +164,7 @@ def apply_faults(
                 offered_ues=o_ues.copy(),
                 absorbed_ues=abs_ues,
                 lost_ues=o_ues - abs_ues.sum(axis=0),
+                kind="outage" if asleep is None else "es",
             )
         )
     return replace(t, active_ues=active, offered_dl_mbps=dl, offered_ul_mbps=ul), spills

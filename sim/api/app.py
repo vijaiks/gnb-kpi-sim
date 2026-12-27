@@ -41,6 +41,12 @@ class StartBody(BaseModel):
     speed: Speed | None = None
     days: int | None = Field(None, ge=1, le=3660)
     seed: int | None = Field(None, ge=0)
+    replay: list[dict[str, Any]] | None = Field(
+        None,
+        max_length=200_000,
+        description="an action log (control_result records): apply its applied requests again "
+        "at their effective ROPs instead of reading live requests (ASSUMPTIONS.md A8)",
+    )
 
     _speed = field_validator("speed", mode="before")(_check_speed)
 
@@ -82,7 +88,8 @@ def create_app(build: Callable[[], tuple[Runner, Bus]] | None = None) -> FastAPI
         err = runner.status.error
         if err and err != before:
             raise HTTPException(status_code=409, detail={"error": err, "status": runner_status})
-        return {"accepted": cmd, "status": runner_status}
+        shown = {**cmd, "replay": len(cmd["replay"])} if "replay" in cmd else cmd
+        return {"accepted": shown, "status": runner_status}
 
     @app.get("/healthz")
     def healthz() -> dict[str, str]:
@@ -119,7 +126,7 @@ def build_from_env() -> tuple[Runner, Bus]:
     from sim.config import config_hash, parse_scenario, read_config
     from sim.output import RecordValidator
     from sim.output.redis_latest import redis_client
-    from sim.run import make_cache, make_writer, schema_paths
+    from sim.run import live_source, make_cache, make_writer, schema_paths
     from sim.runner import RedisBus
 
     raw = read_config(os.environ.get("SIM_CONFIG", "config/scenario-1.v2.json"))
@@ -139,6 +146,7 @@ def build_from_env() -> tuple[Runner, Bus]:
             mode=os.environ.get("SIM_VALIDATE", "sample"),  # type: ignore[arg-type]
         ),
         make_cache=lambda: make_cache(scn),
+        make_actions=lambda run_id: live_source(scn, run_id),
     )
     return runner, bus
 

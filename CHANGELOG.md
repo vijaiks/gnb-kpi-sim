@@ -7,6 +7,56 @@ All notable changes to this project are listed here. The format follows
 
 ### Added
 
+- **Control actions: energy-saving sleep** (`sim/actions/`, ASSUMPTIONS.md A1–A8,
+  [docs/faults.md](docs/faults.md)). A paced run reads `cell_sleep` / `cell_wake` requests of
+  its `run_id` from `rapp.action.v1`. Each request is decided at the first ROP not yet
+  published and answered with a `control_result`. It is applied, or rejected as
+  `unknown_cell`, `too_late`, `already_asleep`, `not_asleep`, `rate_limited` or the new
+  `in_fault`. A repeated `action_id` is ignored.
+  - **A sleeping cell:** stays available (`CellAvailNRCellDU` 100), has no PRBs, draws sleep
+    power and reports the new vendor value `VS.EsSleepTime`. Its same-carrier neighbours take
+    its load up to their headroom.
+  - **Faults during sleep:** keep their labels. An outage wins over the sleep, and the cell
+    goes back to sleep when the outage ends.
+  - **Replay:** a run's action log (`make action-log`) replays bit-identically with
+    `python -m sim.run --actions LOG` or `make sim-replay`.
+  - **Runs without actions:** unchanged (goldens).
+  - **Sleeping-cell scorer:** ignores the sleep minutes.
+- **Energy-saving rApp 0.1.0** (`rapps/energy_saving`, [docs/rapps.md](docs/rapps.md)). It
+  follows a paced run live and puts n78 capacity cells to sleep at night, when their load is low
+  and at least 3 n78 neighbours with similar SINR can take it. n28 coverage cells never sleep.
+  `make rapp-energy-saving`. Tuned on seed 42 only, with the success criteria S1–S5 fixed first.
+- **Energy-saving scorer** (`scoring/energy_saving.py`, `make score-es`): energy saved, traffic
+  lost, neighbour PRB, accessibility and handover success against the same seed without the
+  rApp. Grafana dashboard "Energy saving".
+- **Energy-saving blind result (seed 43, rApp 0.1.0):** energy saved 4.23 %, traffic lost
+  −0.0032 %, maximum neighbour PRB 54.15 %, accessibility pass (0 of 45 gNB-nights).
+  **Handover success fails: 1 of 45 gNB-nights** (gNB 1001, night 2026-01-08, −0.283 pp
+  against a tolerance of 0.219 pp). Root cause: sleeping neighbours concentrate handovers onto
+  an undetected sleeping-cell fault. A cell with a `sleeping_cell` fault stays a handover target
+  where every handover fails, while an energy-saving sleep removes a cell from the targets, so
+  the faulty cell's awake neighbours send it a larger share of their handovers. The development
+  run (seed 42) failed the same way on one gNB-night. The blind result is reported as it came
+  out; details in [docs/rapps.md](docs/rapps.md). Action logs and scores are in `results/`.
+- **Overload wakes are never rate-limited:** a `cell_wake` whose reason is in
+  `actions.overload_wake_reasons` (`neighbour_load_high`) skips the dwell-time check. Every
+  `control_result` repeats its request's `reason`. Schema `rapp.action.v1` version 4
+  (BACKWARD). The action log and replays carry the reason.
+- **Energy-saving S4 / S5:** one-sided (only a drop fails). gNB-nights where a labelled fault
+  is active on a sleeping cell are excluded and listed. The report states the false-failure
+  chance.
+- **`in_fault` only for alarmed faults** (after the blind run): a `cell_sleep` is rejected as
+  `in_fault` only while a fault of a type in `actions.alarmed_fault_types` targets the cell
+  (default `cell_outage` and `transport_bottleneck`, the faults an operator sees as alarms).
+  `sleeping_cell`, `interference_spike` and `gradual_degradation` raise no alarm, so no
+  `control_result` (and nothing `/v1/actions` serves) reveals them any more. Schema
+  `rapp.action.v1` version 5 (description only). The blind seed-43 result above comes from
+  the version before this fix.
+- **Pacing:** after a day is computed again for a control action, an accelerated run continues
+  at its speed from that point instead of catching up in a burst.
+- **Schema `rapp.action.v1` version 3** (BACKWARD): reject reason `in_fault`. It is the one
+  reason that reveals an active fault, so rApps must not use control results as detector
+  input.
 - **[docs/r1-mapping.md](docs/r1-mapping.md):** how the data API and the Kafka topics map to the
   O-RAN R1 services (R1GAP ETSI TS 104 228 V11.0.0, R1AP ETSI TS 104 231 V8.0.0), and the
   gaps. `/v1/subscriptions` only lists delivery details: there is no per-consumer create or

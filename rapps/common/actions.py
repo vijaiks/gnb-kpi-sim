@@ -82,6 +82,43 @@ def alert(
     }
 
 
+def control(
+    *,
+    rapp_id: str,
+    rapp_version: str,
+    run_id: str,
+    action_type: str,
+    target_dn: str,
+    cell_id: str,
+    gnb_id: int,
+    episode_start: datetime,
+    data_time: datetime,
+    reason: str,
+    evidence: dict[str, Any],
+    published_at: str,
+) -> dict[str, Any]:
+    """A control request (cell_sleep / cell_wake). episode_start: data_time of the cell_sleep
+    that opened the episode (the cell_sleep itself: its own data_time)."""
+    t = ts(data_time)
+    return {
+        "record_type": "control",
+        "action_id": uid(rapp_id, rapp_version, run_id, target_dn, action_type, t),
+        "action_type": action_type,
+        "run_id": run_id,
+        "rapp_id": rapp_id,
+        "rapp_version": rapp_version,
+        "producer": rapp_id,
+        "target_dn": target_dn,
+        "cell_id": cell_id,
+        "gnb_id": gnb_id,
+        "episode_id": episode_id(rapp_id, rapp_version, run_id, target_dn, episode_start),
+        "data_time": t,
+        "published_at": published_at,
+        "reason": reason,
+        "evidence": evidence,
+    }
+
+
 def default_schema_path() -> Path:
     for root in (Path.cwd(), Path(__file__).resolve().parents[2]):
         p = root / "schemas" / "rapp-action.schema.json"

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Run an rApp replay as a Kubernetes Job and wait for it. Replaces any previous Job of that rApp.
 # Exits non-zero if the Job fails or times out.
-# Usage: rapp-job.sh <kube-context> <namespace> <rapp: sleeping-cell> <run-id> <output> <image-repo> <image-tag>
+# Usage: rapp-job.sh <kube-context> <namespace> <rapp: sleeping-cell|energy-saving> <run-id> <output> <image-repo> <image-tag>
 set -euo pipefail
 
 CONTEXT="$1"
@@ -15,6 +15,7 @@ K=(kubectl --context "$CONTEXT" -n "$NS")
 
 case "$RAPP" in
   sleeping-cell) KEY=sleepingCell ;;
+  energy-saving) KEY=energySaving ;;
   *) echo "unknown rApp: $RAPP" >&2; exit 2 ;;
 esac
 JOB="rapp-$RAPP"

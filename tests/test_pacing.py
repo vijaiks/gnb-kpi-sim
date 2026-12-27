@@ -47,3 +47,18 @@ def test_realtime_emits_when_the_minute_ends() -> None:
     assert p.seconds_until_due(0, begin) == pytest.approx(45.0)
     with pytest.raises(ValueError, match="accelerated"):
         p.set_speed(10.0, 0)
+
+
+def test_reanchor_shifts_an_accelerated_run_after_a_stall() -> None:
+    mono = Clock()
+    p = Pacer("accelerated", 60.0, 60, monotonic=mono)  # 1 ROP per second
+    begin = datetime(2026, 1, 5, 8, tzinfo=UTC)
+    assert p.seconds_until_due(0, begin) == pytest.approx(1.0)
+    mono.t += 10  # a recompute stalled the run while ROP 3 was due
+    assert p.seconds_until_due(3, begin) < 0  # without re-anchoring: a catch-up burst
+    p.reanchor(3)
+    assert p.seconds_until_due(3, begin) == pytest.approx(1.0)
+    assert p.seconds_until_due(5, begin) == pytest.approx(3.0)
+    for other in (Pacer("backfill", None, 60), Pacer("accelerated", None, 60)):
+        other.reanchor(3)
+        assert other.seconds_until_due(3, begin) == 0.0

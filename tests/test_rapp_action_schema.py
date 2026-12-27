@@ -109,7 +109,15 @@ def test_a_rejected_result_is_valid_without_effective_rop() -> None:
     assert errors(rec) == []
 
 
-def test_reject_reasons_never_mention_faults() -> None:
-    """A result must not reveal labels to the rApp: no reject reason depends on faults."""
+def test_in_fault_is_the_only_reject_reason_about_faults() -> None:
+    """in_fault (P4.5) is the one result that reveals a fault to the rApp; the schema says so,
+    and no other reason may depend on faults."""
     reasons = SCHEMA["properties"]["reject_reason"]["enum"]
-    assert not any(r and ("fault" in r or "sleeping_cell" in r) for r in reasons)
+    about_faults = [r for r in reasons if r and ("fault" in r or "sleeping_cell" in r)]
+    assert about_faults == ["in_fault"]
+    assert (
+        "must not use control results as detector input"
+        in (SCHEMA["properties"]["reject_reason"]["description"])
+    )
+    rec = mutate("control-result", status="rejected", effective_rop=None, reject_reason="in_fault")
+    assert errors(rec) == []
