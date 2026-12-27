@@ -40,8 +40,16 @@ America/Los_Angeles (`run.timezone`); the dashboard shows UTC.
 ![Energy saving: gNB 1001, night of 6 January](images/energy-saving-gnb1001.png)
 
 Energy-saving rApp 0.1.0, blind run `es-blind-s43` vs. no-rApp baseline `p4-90d-s43` (seed 43),
-gNB 1001, night of 6 January local (2026-01-07 04:00 to 16:00 UTC), times UTC. Up to 25 cells
-sleep from 00:30 to 06:00 local; gNB power falls from about 19 kW to about 12 kW (13.9 % of the
-gNB's energy in the window, 35.9 kWh), and the DL PRB of the n78 neighbours of the sleeping
-cells rises above the baseline (green vs. yellow). No fault is active on gNB 1001 (whose cells
-are all its own neighbours) in this window, in either run.
+gNB 1001, night of 6 January local (2026-01-07 04:00 to 16:00 UTC, i.e. 20:00 to 08:00 local),
+times UTC.
+
+- **Sleep:** up to 25 cells sleep from 00:30 to 06:00 local, within the rApp's cap of 60 % of
+  the gNB's n78 cells (30 of 50). All 50 cells of gNB 1001 are n78; no n28 cell slept anywhere
+  in the run.
+- **Energy:** gNB power falls from about 19 kW to about 12 kW, which saves 13.9 % of gNB 1001's
+  energy in this window (35.9 kWh). The headline 9–11 % per full night is over all three gNBs,
+  and gNB 1003 has only 10 n78 cells ([rapps.md](rapps.md)).
+- **Neighbours:** the DL PRB of the n78 neighbours of the sleeping cells rises above the
+  baseline (green vs. yellow).
+- **Faults:** none is active on gNB 1001 (whose cells are all its own neighbours) in this
+  window, in either run.
