@@ -141,7 +141,7 @@ every handover fails. The development run failed the same way. Re-evaluation wit
 
 ## Requirements
 
-- **Machine:** 16 GB RAM; the cluster uses about 7–8 GiB. Run one cluster at a time.
+- **Machine:** 16 GB RAM; the cluster uses about 7–8 GiB (8 GiB peak in `make e2e`). Run one cluster at a time.
 - **Disk:** about 15 GiB free (container images, Kafka, ClickHouse), plus the data of long runs
   (a 90-day run is about 7 GiB in ClickHouse).
 - **Time:** about 25 minutes for a first start, most of it pulling images.
