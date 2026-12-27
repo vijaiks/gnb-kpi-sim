@@ -33,7 +33,7 @@ make template           # render all releases locally, no cluster changes
 make down               # remove all releases, Strimzi CRDs and the sim, obs and data namespaces
 kind delete cluster --name dev
 
-make e2e STOP_DEV=1     # from zero on a throwaway cluster kind-e2e: deploy, 7-day run, verify-run, delete
+make e2e STOP_DEV=1     # from zero on a throwaway cluster kind-e2e: deploy, 7-day run, verify-run, data API, closed loop, delete
                         # (KEEP=1 keeps a failed cluster, E2E_DAYS=N); details in docs/e2e.md
 ```
 

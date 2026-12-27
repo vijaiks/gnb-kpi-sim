@@ -5,6 +5,24 @@ All notable changes to this project are listed here. The format follows
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-27
+
+v0.2.0 adds a DME-like data API, two rApps scored once on held-out seeds, and a simulator
+action handler that closes the loop between an rApp and the simulated network.
+
+**Results, with the versions behind them** ([docs/rapps.md](docs/rapps.md)):
+
+- **Sleeping-cell detection:** rApp 0.2.1, blind seed 44 (`p4-90d-s44`, 90 days, 28 faults).
+  Confirmed alerts: precision 0.81, recall 0.89 (25 of 28 faults), 0.44 false confirmations
+  per 1,000 cell-days, median detection delay 4 min. Every fault is flagged at least as
+  `suspected`.
+- **Energy saving:** rApp 0.1.0, blind seed 43 (`es-blind-s43`, 14 days), simulator before the
+  `in_fault` alarm fix below. 9–11 % energy saved per full night (4.23 % over 14 days), no
+  traffic lost, neighbour PRB at most 54 %, accessibility within tolerance. **Handover success
+  fails on 1 of 45 gNB-nights:** sleeping neighbours concentrate handovers onto an undetected
+  sleeping-cell fault. Re-evaluation with the fix and coordination between the two rApps, on
+  seed 44, is planned for v0.3.0.
+
 ### Added
 
 - **Control actions: energy-saving sleep** (`sim/actions/`, ASSUMPTIONS.md A1–A8,
@@ -52,6 +70,14 @@ All notable changes to this project are listed here. The format follows
   `control_result` (and nothing `/v1/actions` serves) reveals them any more. Schema
   `rapp.action.v1` version 5 (description only). The blind seed-43 result above comes from
   the version before this fix.
+- **`make e2e` checks the data API and the closed loop:** it deploys the data API on the
+  fresh cluster and checks `/v1/datatypes`, `/v1/kpi`, `/v1/pm` (no labels) and `/v1/faults`
+  with `DATA_API_EVALUATION` on and off. Then a paced run gets one `cell_sleep` and one
+  `cell_wake` on an n78 cell with no fault; both must be applied, with `VS.EsSleepTime` on
+  exactly the ROPs between. `make data-api-up DATA_API_EVALUATION=false` turns `/v1/faults`
+  off. PASS in 25.5 min, 8.0 GiB peak ([docs/e2e.md](docs/e2e.md)).
+- **Energy saving dashboard screenshot** in [docs/dashboards.md](docs/dashboards.md) and the
+  README.
 - **Pacing:** after a day is computed again for a control action, an accelerated run continues
   at its speed from that point instead of catching up in a burst.
 - **Schema `rapp.action.v1` version 3** (BACKWARD): reject reason `in_fault`. It is the one
@@ -130,6 +156,9 @@ All notable changes to this project are listed here. The format follows
 
 ### Changed
 
+- **Simulator pod memory limit 2 GiB** (was 1536 MiB): a replay of a 14-day action log at
+  speed max peaks at about 1.5 GiB and was OOMKilled at the old limit
+  ([docs/operations.md](docs/operations.md)).
 - **Fast and slow tests.** 20 tests that simulate full days or several days are marked `slow`.
   `pytest` and `make test` skip them and run the rest on several workers (pytest-xdist; about
   2 minutes instead of 18 locally). `make test-slow` / `make test-all` run them. In CI, the
@@ -349,5 +378,6 @@ Data from runs made before 0.1.0 is not supported: regenerate it from the seed a
   - Every counter has an aggregation rule.
   - KPIs have structured factors.
 
-[Unreleased]: https://github.com/vijaiks/gnb-kpi-sim/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/vijaiks/gnb-kpi-sim/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/vijaiks/gnb-kpi-sim/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/vijaiks/gnb-kpi-sim/releases/tag/v0.1.0
