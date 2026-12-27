@@ -17,12 +17,13 @@ from typing import Any
 import numpy as np
 import pytest
 
+from data_api.app import action_record
 from rapps.common.actions import episode_id, ts, uid
 from sim.actions.handler import ActionHandler
 from sim.actions.sources import KafkaSource, ReplaySource, ScriptedSource
 from sim.actions.state import SleepState
 from sim.config import parse_scenario
-from sim.config.models import ActionsConfig
+from sim.config.models import FAULT_TYPES, ActionsConfig
 from sim.output import NullWriter, RecordValidator
 from sim.pipeline import DayPipeline
 from sim.run import SCHEMAS, RunRequest, run_simulation
@@ -70,8 +71,12 @@ def handler(**cfg: Any) -> ActionHandler:
     return ActionHandler(ActionsConfig(**cfg), TOPO, START, SCN.pm.granularity_sec)
 
 
-def no_fault(_pos: int) -> bool:
-    return False
+def no_fault(_pos: int) -> frozenset[str]:
+    return frozenset()
+
+
+def faults(*types: str):
+    return lambda _pos: frozenset(types)
 
 
 def test_sleep_then_wake_is_applied() -> None:
@@ -95,22 +100,22 @@ def test_sleep_then_wake_is_applied() -> None:
             [],
             request(CELL, "cell_sleep", 0, target_dn="ManagedElement=x"),
             1,
-            False,
+            None,
             "unknown_cell",
         ),
-        ([], request(CELL, "cell_sleep", 0, cell_id="gnb1001-c002"), 1, False, "unknown_cell"),
-        ([], request(CELL, "cell_sleep", 0), 16, False, "too_late"),
-        ([("cell_sleep", 0, 1)], request(CELL, "cell_sleep", 30), 31, False, "already_asleep"),
-        ([], request(CELL, "cell_wake", 0), 1, False, "not_asleep"),
-        ([("cell_sleep", 0, 1)], request(CELL, "cell_wake", 10), 11, False, "rate_limited"),
-        ([], request(CELL, "cell_sleep", 0), 1, True, "in_fault"),
+        ([], request(CELL, "cell_sleep", 0, cell_id="gnb1001-c002"), 1, None, "unknown_cell"),
+        ([], request(CELL, "cell_sleep", 0), 16, None, "too_late"),
+        ([("cell_sleep", 0, 1)], request(CELL, "cell_sleep", 30), 31, None, "already_asleep"),
+        ([], request(CELL, "cell_wake", 0), 1, None, "not_asleep"),
+        ([("cell_sleep", 0, 1)], request(CELL, "cell_wake", 10), 11, None, "rate_limited"),
+        ([], request(CELL, "cell_sleep", 0), 1, {"cell_outage"}, "in_fault"),
     ],
 )
-def test_reject_reasons(setup, req, minute: int, fault: bool, reason: str) -> None:
+def test_reject_reasons(setup, req, minute: int, fault, reason: str) -> None:
     h = handler()
     for action_type, data_minute, at in setup:
         assert h.decide(request(CELL, action_type, data_minute), at, no_fault).applied
-    d = h.decide(req, minute, lambda _pos: fault)
+    d = h.decide(req, minute, faults(*(fault or ())))
     assert d is not None and d.status == "rejected" and d.reject_reason == reason
     res = h.result(d)
     assert res["effective_rop"] is None
@@ -143,7 +148,36 @@ def test_an_overload_wake_is_never_rate_limited() -> None:
 def test_a_wake_is_never_rejected_for_a_fault() -> None:
     h = handler()
     assert h.decide(request(CELL, "cell_sleep", 0), 1, no_fault).applied
-    assert h.decide(request(CELL, "cell_wake", 30), 31, lambda _pos: True).applied
+    assert h.decide(request(CELL, "cell_wake", 30), 31, faults(*FAULT_TYPES)).applied
+
+
+ALARMED = {"cell_outage", "transport_bottleneck"}
+
+
+@pytest.mark.parametrize("fault_type", FAULT_TYPES)
+def test_only_an_alarmed_fault_rejects_a_sleep(fault_type: str) -> None:
+    """A fault without an alarm never changes a decision: the result is the one the request gets
+    without any fault, so no control_result reveals it (A2)."""
+    with_fault, without = handler(), handler()
+    req = request(CELL, "cell_sleep", 0, reason="night_low_load")
+    d = with_fault.decide(req, 1, faults(fault_type))
+    ref = without.decide(dict(req), 1, no_fault)
+    assert d is not None and ref is not None
+    if fault_type in ALARMED:
+        assert d.reject_reason == "in_fault"
+    else:
+        assert d.applied
+        assert with_fault.result(d, "t") == without.result(ref, "t")
+
+
+def test_the_alarmed_fault_types_come_from_config() -> None:
+    assert set(ActionsConfig().alarmed_fault_types) == ALARMED
+    assert SCN.actions.alarmed_fault_types == ["cell_outage", "transport_bottleneck"]
+    strict = handler(alarmed_fault_types=list(FAULT_TYPES))
+    d = strict.decide(request(CELL, "cell_sleep", 0), 1, faults("sleeping_cell"))
+    assert d is not None and d.reject_reason == "in_fault"
+    with pytest.raises(ValueError, match="unknown fault types"):
+        ActionsConfig(alarmed_fault_types=["cell_on_fire"])
 
 
 def test_a_duplicate_action_id_is_ignored() -> None:
@@ -270,12 +304,12 @@ class HashWriter(NullWriter):
         return {k: v.hexdigest() for k, v in self.rop.items()}
 
 
-def run(source, days: int = 1) -> tuple[HashWriter, list[dict[str, Any]], Any]:
+def run(source, days: int = 1, scn=SCN) -> tuple[HashWriter, list[dict[str, Any]], Any]:
     gnb = next(o.ldn for o in TOPO.gnb_objects if o.gnb_id == CELL.gnb_id)
     w = HashWriter({CELL.du_ldn, gnb, *(o.ldn for o in TOPO.gnb_objects)})
     results: list[dict[str, Any]] = []
     summary = run_simulation(
-        SCN,
+        scn,
         RunRequest("act", "backfill", days=days),
         cfg_hash="test",
         validator=RecordValidator(REPO_ROOT / SCHEMAS["pm"], mode="off"),
@@ -375,6 +409,58 @@ def test_a_replayed_request_that_is_rejected_fails_the_run() -> None:
             writer=NullWriter(),
             actions=ReplaySource.from_results(log, "act"),
         )
+
+
+def test_no_control_result_reveals_an_unalarmed_fault() -> None:
+    """One scheduled fault of every type, each on its own n78 cell (the transport bottleneck on
+    gNB 1003), and a cell_sleep for each target while its fault is active. Only the alarmed
+    faults reject the sleep; the results of the others, as published and as served by the data
+    API (/v1/actions), are those of a cell without a fault and name no fault."""
+    n78 = lambda g: [c for c in TOPO.cells if c.gnb_id == g and c.carrier == "n78_100"]  # noqa: E731
+    cells = dict(zip(FAULT_TYPES, n78(1002)[:5], strict=False))
+    cells["transport_bottleneck"] = n78(1003)[0]
+    at = lambda m: (START + timedelta(minutes=m)).strftime("%Y-%m-%dT%H:%M:%S+00:00")  # noqa: E731
+    params = {
+        "interference_spike": {"sinr_drop_db": 8},
+        "gradual_degradation": {"sinr_drift_db_per_day": 1.5},
+        "transport_bottleneck": {"capacity_cap_pct": 30},
+    }
+    scheduled = []
+    for t, cell in cells.items():
+        f = {
+            "fault_id": "t-" + t.replace("_", "-"),
+            "type": t,
+            "start": at(60),
+            "duration_min": 120,
+        }
+        f |= {"gnb_id": cell.gnb_id} if t == "transport_bottleneck" else {"cell_id": cell.cell_id}
+        scheduled.append(f | params.get(t, {}))
+    raw = copy.deepcopy(RAW)
+    for f in raw["faults"]["random"].values():
+        for k in ("rate_per_cell_per_day", "rate_per_gnb_per_day"):
+            if k in f:
+                f[k] = 0
+    raw["faults"]["enabled"] = True
+    raw["faults"]["scheduled"] = scheduled
+    src = ScriptedSource({90: [request(c, "cell_sleep", 89) for c in cells.values()]})
+    _, results, _ = run(src, scn=parse_scenario(raw))
+    by_cell = {r["cell_id"]: r for r in results}
+    assert len(by_cell) == len(cells)
+    served = {c: action_record(r) for c, r in by_cell.items()}
+    for t, cell in cells.items():
+        res, out = by_cell[cell.cell_id], served[cell.cell_id]
+        if t in ALARMED:
+            assert res["reject_reason"] == out["reject_reason"] == "in_fault"
+            continue
+        assert res["status"] == out["status"] == "applied", t
+        assert res["reject_reason"] is None and out["reject_reason"] is None
+        text = json.dumps([res, out])
+        assert not any(name in text for name in (*FAULT_TYPES, "t-", "fault")), text
+    # control: with every type alarmed, every sleep is rejected, so each fault is active then
+    raw["actions"]["alarmed_fault_types"] = list(FAULT_TYPES)
+    src = ScriptedSource({90: [request(c, "cell_sleep", 89) for c in cells.values()]})
+    _, strict, _ = run(src, scn=parse_scenario(raw))
+    assert sorted(r["reject_reason"] for r in strict) == ["in_fault"] * len(cells)
 
 
 @pytest.mark.slow

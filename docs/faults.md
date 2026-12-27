@@ -37,8 +37,10 @@ SELECT problem, count() FROM default.fault_label_mismatch(run_id = 'demo-7d') GR
 
 An rApp can put a cell into energy-saving sleep (`cell_sleep` on `rapp.action.v1`; see
 [ASSUMPTIONS](../sim/engine/ASSUMPTIONS.md) A1–A8). Sleep is not a fault and has no label. The
-simulator refuses to put a cell to sleep while a fault targets it (`in_fault`), but a fault can
-start while the cell sleeps. Then every label is kept (`active_faults` and `ran.event.v1` are
+simulator refuses to put a cell to sleep while an alarmed fault targets it (`in_fault`;
+`actions.alarmed_fault_types`, by default `cell_outage` and `transport_bottleneck`). A fault
+without an alarm (`sleeping_cell`, `interference_spike`, `gradual_degradation`) does not stop
+the sleep, so the simulator never reveals it. A fault can also start while the cell sleeps. Then every label is kept (`active_faults` and `ran.event.v1` are
 unchanged), the effect follows this table, and scoring ignores the cell's sleep minutes:
 
 | Fault starting during sleep | Effect | After the fault |

@@ -45,6 +45,13 @@ All notable changes to this project are listed here. The format follows
 - **Energy-saving S4 / S5:** one-sided (only a drop fails). gNB-nights where a labelled fault
   is active on a sleeping cell are excluded and listed. The report states the false-failure
   chance.
+- **`in_fault` only for alarmed faults** (after the blind run): a `cell_sleep` is rejected as
+  `in_fault` only while a fault of a type in `actions.alarmed_fault_types` targets the cell
+  (default `cell_outage` and `transport_bottleneck`, the faults an operator sees as alarms).
+  `sleeping_cell`, `interference_spike` and `gradual_degradation` raise no alarm, so no
+  `control_result` (and nothing `/v1/actions` serves) reveals them any more. Schema
+  `rapp.action.v1` version 5 (description only). The blind seed-43 result above comes from
+  the version before this fix.
 - **Pacing:** after a day is computed again for a control action, an accelerated run continues
   at its speed from that point instead of catching up in a burst.
 - **Schema `rapp.action.v1` version 3** (BACKWARD): reject reason `in_fault`. It is the one

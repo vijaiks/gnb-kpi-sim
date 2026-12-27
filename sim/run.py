@@ -38,6 +38,7 @@ from sim.config import ConfigError, config_hash, parse_scenario, read_config
 from sim.config.models import Scenario
 from sim.counters import RecordBuilder
 from sim.engine import InvariantError
+from sim.faults.apply import DayFaults
 from sim.labels import LabelTracker
 from sim.output import (
     ClickHouseWriter,
@@ -210,8 +211,9 @@ def run_simulation(
                 if handler is not None and actions is not None:
                     reqs = actions.poll(rop_index, t_day.grid.begin_utc[i])
                     if reqs:
-                        spans = sim_day.faults.cell_spans
-                        decided = _decide(handler, reqs, rop_index, spans, i, actions.replay)
+                        decided = _decide(
+                            handler, reqs, rop_index, sim_day.faults, i, actions.replay
+                        )
                         results = [handler.result(d) for d in decided]
                         assert result_check is not None
                         result_check.check_rop(results, 0)
@@ -298,18 +300,19 @@ def _decide(
     handler: ActionHandler,
     reqs: list[dict],
     minute: int,
-    spans: tuple,
+    faults: DayFaults,
     day_minute: int,
     replay: bool,
 ) -> list[Decision]:
     """Decide the requests seen at ROP `minute` (minute `day_minute` of the day)."""
+    types = {f.fault_id: f.type for f in faults.faults}
 
-    def in_fault(pos: int) -> bool:
-        return any(s.lo <= day_minute < s.hi for s in spans[pos])
+    def faults_at(pos: int) -> set[str]:
+        return {types[s.fault_id] for s in faults.cell_spans[pos] if s.lo <= day_minute < s.hi}
 
     out = []
     for r in reqs:
-        d = handler.decide(r, minute, in_fault)
+        d = handler.decide(r, minute, faults_at)
         if d is None:
             continue
         if replay and not d.applied:

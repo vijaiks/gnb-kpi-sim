@@ -780,6 +780,20 @@ class ActionsConfig(Strict):
     # cell_wake reasons that mark an overload wake (a neighbour is overloaded): never
     # rate_limited, so the rApp can always relieve an overloaded neighbour at once
     overload_wake_reasons: list[str] = Field(default_factory=lambda: ["neighbour_load_high"])
+    # fault types that raise an alarm the operator (and an rApp) would see: only these reject a
+    # cell_sleep as in_fault. A fault type without an alarm (sleeping_cell, interference_spike,
+    # gradual_degradation) is never revealed by a control_result.
+    alarmed_fault_types: list[str] = Field(
+        default_factory=lambda: ["cell_outage", "transport_bottleneck"]
+    )
+
+    @field_validator("alarmed_fault_types")
+    @classmethod
+    def _known_fault_types(cls, v: list[str]) -> list[str]:
+        unknown = sorted(set(v) - set(FAULT_TYPES))
+        if unknown:
+            raise ValueError(f"unknown fault types {unknown}; known: {list(FAULT_TYPES)}")
+        return v
 
 
 # --- root -------------------------------------------------------------------------------------

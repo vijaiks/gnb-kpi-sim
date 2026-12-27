@@ -264,9 +264,12 @@ Policy, fixed before tuning:
 
 - **Which cells may sleep:** only n78 cells (capacity layer). Their n78 neighbours take the
   load. n28 cells (coverage layer) never sleep.
-- **Faults:** the simulator refuses sleep for a cell with an active fault (`in_fault`). The rApp
-  does not use control results to detect anything; after a rejection it only waits before it
-  asks again for that cell.
+- **Faults:** the simulator refuses sleep for a cell with an active alarmed fault (`in_fault`:
+  `cell_outage`, `transport_bottleneck`). A fault without an alarm (`sleeping_cell`,
+  `interference_spike`, `gradual_degradation`) does not stop a sleep. Until the version after
+  the blind run, `in_fault` applied to every fault type (see below). The rApp does not use
+  control results to detect anything; after a rejection it only waits before it asks again for
+  that cell.
 
 ### Success criteria (fixed before tuning)
 
@@ -406,7 +409,12 @@ this: the fault is on an awake cell.
   455 to 1207 on c034 and from 483 to 893 on c039.
 
 The rApp itself tried to put the faulty cell to sleep and was refused (`in_fault`): 5 times on
-c037, 2 times on c049. Coordination with the sleeping-cell rApp is in the backlog (v0.3.0).
+c037, 2 times on c049. That refusal revealed a fault that raises no alarm. After the blind run
+`in_fault` was limited to alarmed fault types (`cell_outage`, `transport_bottleneck`;
+ASSUMPTIONS.md A2), so the simulator no longer reveals a `sleeping_cell` fault. **The dev and
+blind seed-43 numbers above come from the version before that fix**: they were not re-run.
+Coordination with the sleeping-cell rApp is in the backlog (v0.3.0), to be evaluated on seed 44
+together with the fix.
 
 ### Run it
 

@@ -111,7 +111,7 @@
     },
     "reject_reason": {
       "enum": ["unknown_cell", "already_asleep", "not_asleep", "too_late", "rate_limited", "in_fault", null],
-      "description": "control_result: why a request was rejected; null when applied. in_fault (a cell_sleep while a fault targets the cell in the effective ROP) is the only reason that depends on the cell's faults: it reveals that a fault is active, so rApps must not use control results as detector input. (Schema version 2 had no in_fault.)"
+      "description": "control_result: why a request was rejected; null when applied. in_fault (a cell_sleep while an alarmed fault, by default cell_outage or transport_bottleneck, targets the cell in the effective ROP) is the only reason that depends on the cell's faults; a fault without an alarm (sleeping_cell, interference_spike, gradual_degradation) never causes it, so control results reveal no such fault. rApps must not use control results as detector input. (Schema version 2 had no in_fault; before version 5 every fault type gave in_fault.)"
     }
   },
   "allOf": [

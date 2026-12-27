@@ -572,7 +572,8 @@
     "es_absorb_share": 1.0,
     "max_age_rops": 15,
     "min_dwell_rops": 15,
-    "overload_wake_reasons": ["neighbour_load_high"]
+    "overload_wake_reasons": ["neighbour_load_high"],
+    "alarmed_fault_types": ["cell_outage", "transport_bottleneck"]
   },
   "pm": {
     "spec": {

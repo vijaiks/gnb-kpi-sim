@@ -9,16 +9,20 @@ published when the run sees it). Checks, in this order (ASSUMPTIONS.md A2):
   rate_limited               the cell's state changed less than min_dwell_rops ROPs ago; never for
                              an overload wake (a cell_wake whose reason is one of
                              overload_wake_reasons, e.g. neighbour_load_high)
-  in_fault                   cell_sleep while a fault targets the cell in the effective ROP
+  in_fault                   cell_sleep while an alarmed fault (alarmed_fault_types: by default
+                             cell_outage and transport_bottleneck) targets the cell in the
+                             effective ROP
 Otherwise the request is applied from the effective ROP on.
 
-in_fault is the one reason that depends on the faults: a control_result can tell an rApp that a
-cell has an active fault (a label). rApps must not use it as a detector input.
+in_fault is the one reason that depends on the faults. It only reflects faults that raise an
+alarm, which the operator (and an rApp) would see anyway. A fault without an alarm
+(sleeping_cell, interference_spike, gradual_degradation) never changes a decision, so no
+control_result reveals it.
 """
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Collection
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -58,6 +62,7 @@ class Decision:
 class ActionHandler:
     def __init__(self, cfg: ActionsConfig, topo: Topology, start_utc: datetime, gran_s: int):
         self._cfg = cfg
+        self._alarmed = frozenset(cfg.alarmed_fault_types)
         self._cells = {c.du_ldn: c for c in topo.cells}
         self._start = start_utc
         self._gran = gran_s
@@ -71,10 +76,10 @@ class ActionHandler:
         return self._start + timedelta(seconds=minute * self._gran)
 
     def decide(
-        self, req: dict[str, Any], minute: int, in_fault: Callable[[int], bool]
+        self, req: dict[str, Any], minute: int, faults_at: Callable[[int], Collection[str]]
     ) -> Decision | None:
-        """in_fault(pos): a fault targets the cell at position pos in ROP `minute`.
-        None: a duplicate action_id (no result)."""
+        """faults_at(pos): the types of the faults that target the cell at position pos in ROP
+        `minute`. None: a duplicate action_id (no result)."""
         if req.get("record_type") != "control" or req.get("action_type") not in ACTION_TYPES:
             raise ValueError(f"not a control request: {req.get('record_type')!r}")
         action_id = req["action_id"]
@@ -85,7 +90,7 @@ class ActionHandler:
         if cell is None or cell.cell_id != req["cell_id"] or cell.gnb_id != req["gnb_id"]:
             return Decision(req, minute, "rejected", "unknown_cell", None)
         pos = cell.pos
-        reason = self._reject_reason(req, minute, pos, in_fault)
+        reason = self._reject_reason(req, minute, pos, faults_at)
         if reason is not None:
             return Decision(req, minute, "rejected", reason, pos)
         if req["action_type"] == "cell_sleep":
@@ -95,7 +100,11 @@ class ActionHandler:
         return Decision(req, minute, "applied", None, pos)
 
     def _reject_reason(
-        self, req: dict[str, Any], minute: int, pos: int, in_fault: Callable[[int], bool]
+        self,
+        req: dict[str, Any],
+        minute: int,
+        pos: int,
+        faults_at: Callable[[int], Collection[str]],
     ) -> str | None:
         if minute - self.minute_of(parse_time(req["data_time"])) > self._cfg.max_age_rops:
             return "too_late"
@@ -109,7 +118,7 @@ class ActionHandler:
         overload_wake = not sleep and req.get("reason") in self._cfg.overload_wake_reasons
         if not overload_wake and last is not None and minute - last < self._cfg.min_dwell_rops:
             return "rate_limited"
-        if sleep and in_fault(pos):
+        if sleep and self._alarmed.intersection(faults_at(pos)):
             return "in_fault"
         return None
 
