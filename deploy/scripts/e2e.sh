@@ -5,6 +5,11 @@
 #   -> make up-dev -> make migrate -> make register-schemas -> make sim-up
 #   -> E2E_DAYS-day run (default 7; accelerated, speed max) -> wait until fully ingested
 #   -> rows = objects per ROP x 1440 x days (from the config) -> make verify-run (incl. labels)
+#   -> make data-api-up: /v1/datatypes, /v1/kpi, /v1/pm return the run's data and /v1/faults
+#      follows DATA_API_EVALUATION (on: labels; redeployed off: 404 evaluation-disabled)
+#   -> closed loop: a paced 1-day run (speed 60), one cell_sleep and one cell_wake on an n78
+#      cell without a fault (deploy/scripts/closed-loop-smoke.py in the sim pod), then both
+#      control_results applied and VS.EsSleepTime = 60 on exactly the ROPs in between
 #   -> make down -> kind delete cluster
 #
 # One command, exit 1 on any failure, per-step and total times at the end. While it runs it
@@ -106,7 +111,7 @@ ch() { # query the e2e ClickHouse
   # shellcheck disable=SC2016  # $CLICKHOUSE_* must expand inside the pod, not locally
   kubectl --context "$CTX" -n data exec -i clickhouse-0 -- \
     sh -c 'exec clickhouse-client --user "$CLICKHOUSE_USER" --password "$CLICKHOUSE_PASSWORD" "$@"' _ \
-    --param_run="$RUN_ID" --format TSV
+    --param_run="$RUN_ID" --format TSV "$@"
 }
 
 finish() {
@@ -247,6 +252,58 @@ SQL
 kafka_b="$(kubectl --context "$CTX" -n data exec ran-kafka-dual-role-0 -c kafka -- \
   du -sb /var/lib/kafka | awk '{print $1}')"
 echo "  kafka log dir $(gib "$kafka_b")" | tee -a "$WORK/final"
+
+# ---------------------------------------------------------------- data API and closed loop
+step "make data-api-up"
+"${M[@]}" data-api-up
+t_from="$(ch <<'SQL'
+SELECT formatDateTime(min(begin_time), '%Y-%m-%dT%H:%i:%SZ') FROM default.pm_1m WHERE run_id = {run:String}
+SQL
+)"
+t_to="$(date -u -d "$t_from + $DAYS days" +%Y-%m-%dT%H:%M:%SZ)" # the whole run (first pages)
+
+step "data API checks (evaluation on)"
+kubectl --context "$CTX" -n data exec -i deploy/data-api -- \
+  python - "$RUN_ID" "$t_from" "$t_to" true <deploy/scripts/data-api-check.py
+
+step "data API checks (evaluation off)"
+"${M[@]}" data-api-up DATA_API_EVALUATION=false
+kubectl --context "$CTX" -n data exec -i deploy/data-api -- \
+  python - "$RUN_ID" "$t_from" "$t_to" false <deploy/scripts/data-api-check.py
+
+LOOP_ID="e2e-loop"
+step "closed loop: run $LOOP_ID (paced, speed 60), one sleep and one wake"
+"${M[@]}" sim-ctl ARGS="start --run-id $LOOP_ID --mode accelerated --speed 60 --days 1"
+kubectl --context "$CTX" -n sim exec -i deploy/sim -- \
+  python - "$LOOP_ID" <deploy/scripts/closed-loop-smoke.py | tee "$WORK/loop.json"
+"${M[@]}" sim-ctl ARGS="stop"
+deploy/scripts/wait-ingested.sh "$CTX" data "$LOOP_ID" 300
+dn="$(sed -n 's/.*"du_ldn": "\([^"]*\)".*/\1/p' "$WORK/loop.json")"
+[ -n "$dn" ] || { echo "closed-loop smoke printed no cell" >&2; exit 1; }
+loop="$(RUN_ID="$LOOP_ID" ch --param_dn="$dn" <<'SQL'
+WITH
+  (SELECT groupArray(status) FROM default.rapp_actions FINAL WHERE run_id = {run:String}
+   AND record_type = 'control_result' AND target_dn = {dn:String}) AS res,
+  (SELECT anyIf(effective_rop, action_type = 'cell_sleep' AND status = 'applied')
+   FROM default.rapp_actions FINAL WHERE run_id = {run:String}
+   AND record_type = 'control_result' AND target_dn = {dn:String}) AS s,
+  (SELECT anyIf(effective_rop, action_type = 'cell_wake' AND status = 'applied')
+   FROM default.rapp_actions FINAL WHERE run_id = {run:String}
+   AND record_type = 'control_result' AND target_dn = {dn:String}) AS w
+SELECT length(res), arrayCount(x -> x = 'applied', res), s, w,
+  countIf(vendor_ext['VS.EsSleepTime'] = 60), dateDiff('minute', s, w),
+  minIf(begin_time, vendor_ext['VS.EsSleepTime'] > 0) = s
+    AND maxIf(begin_time, vendor_ext['VS.EsSleepTime'] > 0) = w - INTERVAL 1 MINUTE
+FROM default.pm_1m FINAL WHERE run_id = {run:String} AND meas_obj_ldn = {dn:String}
+SQL
+)"
+IFS=$'\t' read -r n_res n_applied s_rop w_rop asleep expect edges <<<"$loop"
+echo "control_results $n_res, applied $n_applied; asleep $s_rop .. $w_rop: $asleep ROPs (expected $expect), edges ok: $edges"
+if ! { [ "$n_res" = 2 ] && [ "$n_applied" = 2 ] && [ "$asleep" = "$expect" ] &&
+  [ "$asleep" -gt 0 ] && [ "$edges" = 1 ]; }; then
+  echo "closed loop check failed" >&2
+  exit 1
+fi
 
 # ---------------------------------------------------------------- teardown
 step "make down"

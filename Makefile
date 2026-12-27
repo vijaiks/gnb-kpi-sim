@@ -67,10 +67,11 @@ SIM_ARGS := $(SIM_RELEASE) deploy/helm/sim \
 	--set image.tag=$(SIM_IMAGE_TAG)
 
 # The data API runs in the ClickHouse namespace from the simulator image
-DATA_API_ARGS := $(DATA_API_RELEASE) deploy/helm/data-api \
+DATA_API_ARGS = $(DATA_API_RELEASE) deploy/helm/data-api \
 	--namespace $(CH_NS) \
 	--set image.repository=$(SIM_IMAGE_REPO) \
-	--set image.tag=$(SIM_IMAGE_TAG)
+	--set image.tag=$(SIM_IMAGE_TAG) \
+	$(if $(DATA_API_EVALUATION),--set evaluation.enabled=$(DATA_API_EVALUATION))
 
 .PHONY: help install lock lint format test test-slow test-all versions check-context template up-dev migrate verify-dev \
 	grafana-port-forward down docker-build kind-load ch-port-forward backfill-local pm-check \
@@ -218,7 +219,7 @@ sim-up: check-context docker-build kind-load ## Build, load and (re)deploy the s
 	$(KUBECTL) -n $(SIM_NS) rollout restart deploy/sim
 	$(KUBECTL) -n $(SIM_NS) rollout status deploy/sim --timeout=180s
 
-data-api-up: check-context docker-build kind-load ## Build, load and (re)deploy the data API (ns data; read-only ClickHouse user)
+data-api-up: check-context docker-build kind-load ## Build, load and (re)deploy the data API (ns data; read-only ClickHouse user; DATA_API_EVALUATION=false turns /v1/faults off)
 	deploy/scripts/ensure-secrets.sh $(EXPECTED_CONTEXT) $(CH_NS) $(OBS_NS) $(SIM_NS)
 	$(HELM) upgrade --install $(DATA_API_ARGS) --wait --timeout 5m
 	$(KUBECTL) -n $(CH_NS) rollout restart deploy/data-api
@@ -285,7 +286,7 @@ drop-run: check-context ## Delete RUN_ID (pm_1m, sim_runs, ran_events, topology,
 test-integration: check-context ## Run tests/integration against the kind-dev ClickHouse (throwaway db gnb_it)
 	deploy/scripts/test-integration.sh $(EXPECTED_CONTEXT) $(CH_NS)
 
-e2e: ## From zero: new kind cluster kind-e2e, up-dev, migrate, schemas, 7-day run, verify-run, down (STOP_DEV=1, KEEP=1, E2E_DAYS)
+e2e: ## From zero: new kind cluster kind-e2e, up-dev, migrate, schemas, 7-day run, verify-run, data API, closed loop, down (STOP_DEV=1, KEEP=1, E2E_DAYS)
 	deploy/scripts/e2e.sh
 
 golden-check: ## 1-day Parquet run (no cluster), schema-validated; canonical checksum vs tests/golden/scn1-1d.json

@@ -107,6 +107,17 @@ is expected to be picked up.
   Evaluate on **seed 44** (`p4-90d-s44`, not used for energy-saving tuning), together with the
   `in_fault` alarm fix, with the S1–S5 criteria unchanged.
 
+- **Interrupted runs are marked as such.** A run whose simulator process ended without a
+  `run_completed` / `run_stopped` / `run_failed` record (pod restart, OOMKilled, host reboot)
+  stays `running` in `sim_runs` forever (seen with `es-dev` and `es-dev2-replay`, 2026-12-26). On
+  startup the simulator service publishes a `run_interrupted` record on `sim.run.v1` for every
+  run it left `running` (it knows them from its own state, or from `sim_runs` through the
+  consumer side), so `sim_runs` shows status `interrupted`. `make verify-run` fails on it, and
+  `drop-run` accepts it as finished.
+- **`make drop-run FORCE=1`** for a run stuck at `running` (from before the item above). It
+  skips the run-status check only: lag 0 on every ClickHouse consumer group is still required,
+  and it still refuses while the simulator is running that run (control API status).
+
 ## Phase 6
 
 - **OAuth2 for the data API.** In dev the data API has no authentication (the README says so).

@@ -4,8 +4,22 @@
 (`kind-e2e`, `deploy/kind/e2e.yaml`, node image pinned in `deploy/versions.env`), runs
 `make up-dev`, `migrate`, `register-schemas` and `sim-up`, a 7-day accelerated run, waits until
 ClickHouse has ingested everything, checks the row count against the config
-(306 × 10,080 = 3,084,480) and `make verify-run` (including the label checks), then
-`make down` and deletes the cluster. It prints the time of each step and the total, and exits
+(306 × 10,080 = 3,084,480) and `make verify-run` (including the label checks). Then it checks
+the data API and the closed loop, runs `make down` and deletes the cluster:
+
+- **Data API** (`make data-api-up`, `deploy/scripts/data-api-check.py` in the data-api pod):
+  `/v1/datatypes` lists `pm`, `kpi`, `topology`, `run`, `action` and, with evaluation on,
+  `fault`; `/v1/kpi` and `/v1/pm` return the run's data, and no PM record has
+  `active_faults`; `/v1/faults` returns the run's labels. Then the data API is deployed again
+  with `DATA_API_EVALUATION=false`: `fault` is no longer listed and `/v1/faults` answers 404
+  `evaluation-disabled`.
+- **Closed loop** (`deploy/scripts/closed-loop-smoke.py` in the sim pod): a paced 1-day run
+  `e2e-loop` (accelerated, speed 60). The script picks an n78 capacity cell with no fault on
+  the cell or its gNB in the first 3 hours (from the run's own fault schedule), sends one
+  `cell_sleep` and, 25 ROPs later, one `cell_wake` on `rapp.action.v1` with the rApps' record
+  builder and Kafka sink. The run is then stopped, and ClickHouse must hold 2 `control_result`
+  records, both applied, with `VS.EsSleepTime` = 60 on exactly the ROPs from the sleep's
+  effective ROP to the one before the wake's. It prints the time of each step and the total, and exits
 non-zero on any failure. Cleanup runs from an `EXIT` trap, so a failed step, Ctrl-C or a
 kill all end the same way: `make down`, `kind-e2e` deleted, the dev cluster started again (with
 `STOP_DEV=1`) and waited for until its pods are ready. `KEEP=1` keeps a failed cluster for
@@ -15,14 +29,15 @@ It never touches the dev cluster silently: while `kind-dev` runs, e2e refuses un
 `STOP_DEV=1`, which stops dev's node containers for the run and starts them again at the end
 (their data is kept). It also refuses with less than 10 GiB free (`E2E_MIN_FREE_GIB`).
 
-Resources measured over four `make e2e` runs (kind v0.33.0, 3 nodes, 12 CPUs, Docker Desktop on WSL2):
+Resources measured (kind v0.33.0, 3 nodes, 12 CPUs, Docker Desktop on WSL2): four runs of
+v0.1.0, and one run of v0.2.0 with the data API and closed-loop checks (2026-12-27):
 
-| | Peak |
-|---|---|
-| RAM, the three kind node containers | 7.0–7.7 GiB (plan for 8 GiB free) |
-| Disk, node `/var` (container images, PVs, logs) | 12.4–13.4 GiB (plan for 15 GiB) |
-| of which ClickHouse `pm_1m` (7 days, compressed) | 0.54 GiB |
-| of which Kafka log directory | 2.0 GiB |
-| Total time | 17–22 min: `make up-dev` (image pulls) about 12 min, the 7-day run 2–3 min; plan for 20–25 min |
+| | Peak, v0.1.0 (4 runs) | Peak, v0.2.0 |
+|---|---|---|
+| RAM, the three kind node containers | 7.0–7.7 GiB | 8.0 GiB (plan for 9 GiB free) |
+| Disk, node `/var` (container images, PVs, logs) | 12.4–13.4 GiB | 13.4 GiB (plan for 15 GiB) |
+| of which ClickHouse `pm_1m` (7 days, compressed) | 0.54 GiB | 0.54 GiB |
+| of which Kafka log directory | 2.0 GiB | 2.0 GiB |
+| Total time | 17–22 min | 25.5 min: `make up-dev` (image pulls) 15 min, the 7-day run 2 min, data API checks 1 min, closed loop 1 min; plan for 25–30 min |
 
 The lighter, cluster-free CI check is described in [reproducibility.md](reproducibility.md#golden-checksum-ci-job-golden).
