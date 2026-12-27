@@ -368,6 +368,46 @@ seed 42, against the same 14 days without the rApp.
 - With the two-sided test, 45 gNB-nights at 3σ gave about 11 % false-failure chance per
   criterion and run; one-sided, about 5.9 %.
 
+### Development and blind results (rApp 0.1.0, paced runs)
+
+Both are live paced runs (speed 120, 14 days) with the frozen rApp 0.1.0, scored against the
+first 14 days of `p4-90d` / `p4-90d-s43`. Action logs and scores are in
+`results/action-logs/` and `results/scores/`; each run replays bit-identically from its log
+(same hash over every data column of all 6,168,960 rows). The blind numbers were accepted as
+they came out; nothing was changed after the blind run.
+
+| Run | S1 energy saved | S2 traffic lost | S3 max neighbour PRB | S4 | S5 | Requests applied / rejected |
+|---|---|---|---|---|---|---|
+| es-dev2 (seed 42, development) | 4.47 % (967.5 kWh) | −0.0056 % | 54.47 % (0 of 31,016 over) | pass (0 of 44; 1 excluded) | **FAIL**: 1 of 44 (1 excluded); gNB 1001, night 2026-01-06, −1.025 pp, tolerance 0.291 pp | 1446 / 5 (`in_fault`) |
+| **es-blind-s43 (seed 43, blind)** | **4.23 %** (933.7 kWh) | **−0.0032 %** | **54.15 %** (0 of 29,934 over) | **pass** (0 of 45; 0 excluded) | **FAIL**: 1 of 45 (0 excluded); gNB 1001, night 2026-01-08, −0.283 pp, tolerance 0.219 pp | 1418 / 15 (`in_fault`) |
+
+- **False-failure chance:** at most 5.8 % (dev) and 5.9 % (blind) per criterion and run.
+- **gNB 1003's handover margin** (tolerance − drop, tightest night): dev 0.027 pp (night
+  2026-01-06: −0.210 pp, tolerance 0.238 pp); blind 0.150 pp (night 2026-01-14: −0.050 pp,
+  tolerance 0.200 pp).
+- **No overload wake was rate-limited** in either run (the 4 such rejections of the first
+  development run were fixed before these runs).
+
+**Root cause of both S5 failures: sleeping neighbours concentrate handovers onto an
+undetected sleeping-cell fault.** A cell with a `sleeping_cell` fault is still on air, so it
+stays a handover target and every handover into it fails (ASSUMPTIONS.md C28). An
+energy-saving sleep removes a cell from the target list (A5). When the rApp puts some of an
+awake cell's other neighbours to sleep, that cell sends a larger share of its handovers to the
+faulty neighbour, and more of them fail. The exclusion rule does not cover
+this: the fault is on an awake cell.
+
+- **Blind:** `fr-004-1001c049-1` on `gnb1001-c049`, 2026-01-09 01:31–05:39 local. Three of the
+  eight neighbours of `gnb1001-c041` (c031, c038, c039) slept for 227 min in that window, so
+  c041's share of handovers to c049 rose from 1/8 to 1/5. c041's handover failure rate in those
+  hours went from 9–11 % to 19–22 % with unchanged SINR and load; c040 (same neighbours) added
+  97 failures.
+- **Development:** `fr-002-1001c037-1` on `gnb1001-c037`, 2026-01-07 00:09–08:11 local. The rApp
+  had 5 of c037's neighbours asleep (c035, c036, c038, c040, c048); failed handovers rose from
+  455 to 1207 on c034 and from 483 to 893 on c039.
+
+The rApp itself tried to put the faulty cell to sleep and was refused (`in_fault`): 5 times on
+c037, 2 times on c049. Coordination with the sleeping-cell rApp is in the backlog (v0.3.0).
+
 ### Run it
 
 ```bash

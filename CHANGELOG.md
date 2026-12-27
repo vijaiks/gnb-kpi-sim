@@ -29,6 +29,15 @@ All notable changes to this project are listed here. The format follows
 - **Energy-saving scorer** (`scoring/energy_saving.py`, `make score-es`): energy saved, traffic
   lost, neighbour PRB, accessibility and handover success against the same seed without the
   rApp. Grafana dashboard "Energy saving".
+- **Energy-saving blind result (seed 43, rApp 0.1.0):** energy saved 4.23 %, traffic lost
+  −0.0032 %, maximum neighbour PRB 54.15 %, accessibility pass (0 of 45 gNB-nights).
+  **Handover success fails: 1 of 45 gNB-nights** (gNB 1001, night 2026-01-08, −0.283 pp
+  against a tolerance of 0.219 pp). Root cause: sleeping neighbours concentrate handovers onto
+  an undetected sleeping-cell fault. A cell with a `sleeping_cell` fault stays a handover target
+  where every handover fails, while an energy-saving sleep removes a cell from the targets, so
+  the faulty cell's awake neighbours send it a larger share of their handovers. The development
+  run (seed 42) failed the same way on one gNB-night. The blind result is reported as it came
+  out; details in [docs/rapps.md](docs/rapps.md). Action logs and scores are in `results/`.
 - **Overload wakes are never rate-limited:** a `cell_wake` whose reason is in
   `actions.overload_wake_reasons` (`neighbour_load_high`) skips the dwell-time check. Every
   `control_result` repeats its request's `reason`. Schema `rapp.action.v1` version 4
