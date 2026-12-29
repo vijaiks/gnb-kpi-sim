@@ -100,6 +100,33 @@
         "pattern": "^VS\\."
       }
     },
+    "relations": {
+      "type": "array",
+      "description": "NRCellRelation measurements of an NRCellCU record: one element per neighbour relation of the cell (a child object of the NRCellCU, TS 28.541), in a fixed order. They are carried in the parent record instead of records of their own (a transport choice, ASSUMPTIONS.md C31); each element has its own DN and TS 28.552 names (V18.6.0, measurement object class 'NRCellCU; NRCellRelation', as listed in pm.phase_v1_ran.NRCellRelation of the config). Only NRCellCU records carry it, and only when the config lists NRCellRelation measurements. Added in schema version 3 (optional).",
+      "items": {
+        "type": "object",
+        "required": [
+          "meas_obj_ldn",
+          "measurements"
+        ],
+        "properties": {
+          "meas_obj_ldn": {
+            "type": "string",
+            "description": "DN of the relation, e.g. ManagedElement=gnb1001,GNBCUCPFunction=1,NRCellCU=17,NRCellRelation=18 (the RDN value is the adjacent cell's index in the same gNB)"
+          },
+          "measurements": {
+            "type": "object",
+            "patternProperties": {
+              "^[A-Z][A-Za-z0-9]*(\\.[A-Za-z0-9.\\-_]+)?$": {
+                "type": "number"
+              }
+            },
+            "additionalProperties": false
+          }
+        },
+        "additionalProperties": false
+      }
+    },
     "active_faults": {
       "type": "array",
       "items": {

@@ -40,6 +40,8 @@ PM_SCHEMA = pa.schema(
         ("dists", pa.map_(pa.string(), pa.list_(pa.int64()))),
         ("vendor_ext", pa.map_(pa.string(), pa.float64())),
         ("active_faults", pa.list_(pa.string())),
+        ("rel_ldn", pa.list_(pa.string())),
+        ("rel_counters", pa.list_(pa.map_(pa.string(), pa.float64()))),
     ]
 )
 assert PM_SCHEMA.names == list(COLUMNS)
@@ -71,6 +73,8 @@ def _pm_table(records: list[dict[str, Any]]) -> pa.Table:
     for field, values in zip(PM_SCHEMA, cols, strict=True):
         if pa.types.is_map(field.type):
             values = [list(v.items()) for v in values]
+        elif pa.types.is_list(field.type) and pa.types.is_map(field.type.value_type):
+            values = [[list(m.items()) for m in v] for v in values]
         arrays.append(pa.array(values, type=field.type))
     return pa.Table.from_arrays(arrays, schema=PM_SCHEMA)
 

@@ -76,6 +76,8 @@ is expected to be picked up.
 
 ## v0.3.0
 
+Planned as Phase 5 ([phase-prompts.md](phase-prompts.md)), with its steps and success criteria.
+
 - **Handover counters per neighbour relation.** Operators spot a sleeping cell by the
   handovers its neighbours fail *toward it*. Today signal (b) only sees each neighbour's total
   failures (to any target), which dilutes the signal (see the breakdown in
@@ -96,6 +98,10 @@ is expected to be picked up.
   the config's measurement list (`pm.phase_v1_ran`), and the engine must split each cell's
   handovers over its relations consistently with the per-cell totals.
 
+  Status: the intra-gNB counters are produced since P5.0 a (ASSUMPTIONS.md C31). Inter-gNB
+  counters per relation need relations to cells of other gNBs (`neighbours.cross_gnb`, today
+  every inter-gNB handover goes outside the scenario): not planned yet.
+
 - **rApp coordination: energy saving avoids the neighbours of a suspected sleeping cell.** Both
   S5 failures of rApp 0.1.0 (dev seed 42, blind seed 43) came from sleeping neighbours that
   concentrated handovers onto an undetected `sleeping_cell` fault ([rapps.md](rapps.md),
@@ -104,8 +110,8 @@ is expected to be picked up.
   a confirmed alert (and wakes those already asleep), until the alert clears. It must use only
   what a real rApp sees: the alerts, never the fault labels or the simulator's
   `control_result`s (the `in_fault` fix of v0.2.0 already hides unalarmed faults there).
-  Evaluate on **seed 44** (`p4-90d-s44`, not used for energy-saving tuning), together with the
-  `in_fault` alarm fix, with the S1–S5 criteria unchanged.
+  Evaluate on a fresh blind seed (**46**; the sleeping-cell rApp on **45**), with the `in_fault`
+  alarm fix and the criteria in [phase-prompts.md](phase-prompts.md), Phase 5.
 
 - **Interrupted runs are marked as such.** A run whose simulator process ended without a
   `run_completed` / `run_stopped` / `run_failed` record (pod restart, OOMKilled, host reboot)
@@ -118,7 +124,7 @@ is expected to be picked up.
   skips the run-status check only: lag 0 on every ClickHouse consumer group is still required,
   and it still refuses while the simulator is running that run (control API status).
 
-## Phase 6
+## Phase 7
 
 - **OAuth2 for the data API.** In dev the data API has no authentication (the README says so).
   O-RAN R1 uses OAuth2 client credentials; add it with the R1 adapter or the hardening work,

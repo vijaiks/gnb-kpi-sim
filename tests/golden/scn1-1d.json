@@ -5,6 +5,10 @@
   "days": 1,
   "pm": {
     "rows": 440640,
+    "sha256": "ca1278dacc7b5ee002c5e31b93a5c0443427a4cd2a3b2f085f33c2a1ac9c115d"
+  },
+  "pm_base": {
+    "rows": 440640,
     "sha256": "60776318a69ad43d304309a6eef7e0c219452dcb3e66c192c82b74251a552294"
   },
   "events": {

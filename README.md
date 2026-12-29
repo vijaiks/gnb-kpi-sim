@@ -239,7 +239,10 @@ pinned below 2.5 because a numpy minor version can change sampling. Details:
   BLER, DL initial BLER, RRC setup success rate, and mean DL and UL PRB utilisation.
 - **Records:** one JSON record per managed object and ROP, with a 3GPP-style DN
   (`ManagedElement=…,GNBDUFunction=…,NRCellDU=…`), validated against
-  `schemas/pm-record.schema.json`. This is not the TS 32.432 XML file format.
+  `schemas/pm-record.schema.json`. This is not the TS 32.432 XML file format. Per-relation
+  handover counters (NRCellRelation, since v0.3.0) travel in the `relations` array of their
+  NRCellCU record, each with its own DN, instead of records of their own
+  ([ASSUMPTIONS.md](sim/engine/ASSUMPTIONS.md) C31).
 
 Known deviations (details and reasons in
 [`sim/engine/ASSUMPTIONS.md`](sim/engine/ASSUMPTIONS.md), "Not modelled"):

@@ -25,6 +25,8 @@ COLUMNS = (
     "dists",
     "vendor_ext",
     "active_faults",
+    "rel_ldn",  # NRCellRelation measurements of an NRCellCU record (migration 021)
+    "rel_counters",
 )
 
 
@@ -52,6 +54,8 @@ def record_to_row(rec: dict[str, Any]) -> tuple:
         dists,
         {k: float(v) for k, v in rec.get("vendor_ext", {}).items()},
         list(rec.get("active_faults", [])),
+        [r["meas_obj_ldn"] for r in rec.get("relations", [])],
+        [{k: float(v) for k, v in r["measurements"].items()} for r in rec.get("relations", [])],
     )
 
 

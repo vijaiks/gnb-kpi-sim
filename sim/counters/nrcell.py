@@ -1,5 +1,7 @@
 """Build PM records (schemas/pm-record.schema.json) from engine output: NRCellDU and NRCellCU
-per cell, GNBCUUPFunction and PEE per gNB.
+per cell, GNBCUUPFunction and PEE per gNB. NRCellRelation measurements (one per neighbour
+relation, when pm.phase_v1_ran lists the class) travel in the `relations` array of their
+NRCellCU record (ASSUMPTIONS.md C31).
 
 Every counter name below must exist in pm.phase_v1_ran of the config; this is checked when the
 builder is created, so a renamed or missing counter fails before any data is produced.
@@ -68,6 +70,8 @@ CU_FIELDS = {
     "DRB.PdcpSduVolumeUL": "pdcp_vol_ul_mbit",
 }
 CU_COUNTERS += tuple(CU_FIELDS)
+# NRCellRelation measurements: name -> CellCu field of shape (relations, minutes)
+REL_FIELDS = {"MM.HoExeIntraReq": "ho_rel_req", "MM.HoExeIntraSucc": "ho_rel_succ"}
 CUUP_COUNTERS = ("DRB.PdcpSduDelayDl",)
 CUUP_VENDOR = ("VS.PdcpSduNbrDl",)
 PEE_COUNTERS = ("PEE.AvgPower", "PEE.MinPower", "PEE.MaxPower", "PEE.Energy")
@@ -159,6 +163,11 @@ def check_names_against_config(scn: Scenario) -> None:
                 raise ValueError(
                     f"{name}: config unit '{unit}' != produced '{EXPECTED_UNITS[name]}'"
                 )
+    for m in scn.pm.relation_measurements:
+        if m.name not in REL_FIELDS:
+            raise ValueError(f"NRCellRelation.{m.name}: listed in the config but not produced")
+        if m.unit != EXPECTED_UNITS[m.name]:
+            raise ValueError(f"NRCellRelation.{m.name}: config unit '{m.unit}' != produced")
     for name in DU_DISTS:
         if scn.pm.measurement("NRCellDU", name).bin_count is None:
             raise ValueError(f"{name}: no bin_count in the config")
@@ -187,6 +196,19 @@ class RecordBuilder:
         self._topo = topo
         self._run_id = run_id
         self._gran = scn.pm.granularity_sec
+        self._rel_names = [m.name for m in scn.pm.relation_measurements]
+        index = topo.by_id()
+        fmt = scn.pm.dn_format.NRCellRelation
+        # DNs of each cell's relations, in neighbour order (empty when relations are off)
+        self._rel_dns = [
+            [
+                fmt.format(gnb_id=c.gnb_id, index=c.index, target_index=index[n].index)
+                for n in c.neighbours
+            ]
+            if self._rel_names and fmt is not None
+            else []
+            for c in topo.cells
+        ]
 
     def day(
         self,
@@ -209,6 +231,7 @@ class RecordBuilder:
         begins = [_iso(b) for b in t.grid.begin_utc]
         ends = [_iso(b + gran) for b in t.grid.begin_utc]
         cols = [self._columns(c.carrier, r) for c, r in zip(self._topo.cells, res, strict=True)]
+        rels = [self._relations(r, dns) for r, dns in zip(res, self._rel_dns, strict=True)]
         static = [self._static(c) for c in self._topo.cells]
         gnb_static = [self._gnb_static(g.gnb_id) for g in gnbs]
         gnb_cols = [self._gnb_columns(g) for g in gnbs]
@@ -218,8 +241,8 @@ class RecordBuilder:
         es_s = [None if r.es_sleep is None else r.es_sleep.tolist() for r in res]
         for i in range(start, len(begins)):
             rop: list[dict[str, Any]] = []
-            for (du_base, cu_base), col, spans, es in zip(
-                static, cols, cell_spans, es_s, strict=True
+            for (du_base, cu_base), col, spans, es, rel in zip(
+                static, cols, cell_spans, es_s, rels, strict=True
             ):
                 active = [s.fault_id for s in spans if s.lo <= i < s.hi]
                 du = dict(du_base)
@@ -232,6 +255,11 @@ class RecordBuilder:
                 cu = dict(cu_base)
                 cu["begin_time"], cu["end_time"] = begins[i], ends[i]
                 cu["measurements"] = {k: v[i] for k, v in col["cu"].items()}
+                if rel:
+                    cu["relations"] = [
+                        {"meas_obj_ldn": dn, "measurements": {k: v[i] for k, v in ms.items()}}
+                        for dn, ms in rel
+                    ]
                 cu["active_faults"] = list(active)
                 rop.append(du)
                 rop.append(cu)
@@ -252,6 +280,14 @@ class RecordBuilder:
                 rop.append(cuup)
                 rop.append(pee)
             yield rop
+
+    def _relations(self, r: CellMinutes, dns: list[str]) -> list[tuple[str, dict[str, list]]]:
+        """(relation DN, name -> per-minute values) per relation, in neighbour order."""
+        if not dns:
+            return []
+        assert r.cu is not None
+        arrays = {name: getattr(r.cu, REL_FIELDS[name]) for name in self._rel_names}
+        return [(dn, {n: a[k].tolist() for n, a in arrays.items()}) for k, dn in enumerate(dns)]
 
     def _gnb_static(self, gnb_id: int) -> tuple[dict[str, Any], dict[str, Any]]:
         dn = self._scn.pm.dn_format

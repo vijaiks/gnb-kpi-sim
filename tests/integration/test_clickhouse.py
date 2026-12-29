@@ -70,6 +70,30 @@ def test_parser_keeps_every_record_and_value(ch, loaded) -> None:
     assert vendor == {k: float(v) for k, v in rec["vendor_ext"].items()}
 
 
+def test_parser_keeps_the_relations_of_an_nrcellcu_record(ch, loaded) -> None:
+    du, cu = loaded[17][0], loaded[17][1]  # gnb1001-c001 at 08:17
+    rows = {
+        r[0]: (r[1], r[2])
+        for r in ch.query(
+            f"SELECT meas_obj_class, rel_ldn, rel_counters FROM {DB}.pm_1m FINAL "
+            f"WHERE run_id = '{RUN}' AND meas_obj_ldn IN ({{du:String}}, {{cu:String}}) "
+            "AND begin_time = {t:DateTime64(0)}",
+            parameters={
+                "du": du["meas_obj_ldn"],
+                "cu": cu["meas_obj_ldn"],
+                "t": cu["begin_time"][:19].replace("T", " "),
+            },
+        ).result_rows
+    }
+    assert rows["NRCellDU"] == ([], [])
+    rels = cu["relations"]
+    assert len(rels) == 8
+    assert rows["NRCellCU"] == (
+        [r["meas_obj_ldn"] for r in rels],
+        [{k: float(v) for k, v in r["measurements"].items()} for r in rels],
+    )
+
+
 def test_bad_messages_go_to_the_error_table(ch, loaded) -> None:
     before = int(ch.command(f"SELECT count() FROM {DB}.pm_1m"))
     ch.insert(f"{DB}.pm_ingest", [["not json"], ['{"run_id": "x"}']], column_names=["raw"])

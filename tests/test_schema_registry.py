@@ -53,7 +53,7 @@ def test_manifest_covers_every_topic_schema_with_versions() -> None:
         schema = json.loads((SCHEMAS / a.file).read_text())
         # draft-07: the newest draft Apicurio 3.x runs compatibility checks on
         assert schema["$schema"] == "http://json-schema.org/draft-07/schema#"
-    assert (m.artifacts["pm"].version, m.artifacts["event"].version) == ("2", "1")
+    assert (m.artifacts["pm"].version, m.artifacts["event"].version) == ("3", "1")
 
 
 def test_register_is_strict_and_resolve_checks_content(tmp_path) -> None:
