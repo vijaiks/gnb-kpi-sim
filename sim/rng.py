@@ -25,6 +25,7 @@ class Purpose(IntEnum):
     ACTIVE_UES = 8  # active-UE session counts (initial, arrivals per minute), per cell and day
     ACTIVE_UES_UL = 9  # UL-active share of the per-second samples
     ACTIVE_UES_TIMES = 10  # arrival offsets and lifetimes of those sessions
+    RELATIONS = 11  # fixed per-relation handover failure rates of the source cell (C32)
 
 
 def cell_stream(seed: int, gnb_id: int, index: int, purpose: Purpose) -> np.random.Generator:

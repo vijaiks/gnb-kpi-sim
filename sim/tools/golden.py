@@ -14,7 +14,10 @@ version and encoding): PM rows sorted by (meas_obj_ldn, begin_time), labels by (
 phase), without ``published_at`` (wall clock of publishing, not simulated data); each row is
 JSON with sorted keys, no spaces, begin_time as ISO 8601 UTC, and every
 float written as format(x, ".17g") (a string, so the JSON float formatting never matters);
-one line per row, SHA-256 over all lines. The output for a seed depends on the numpy version
+one line per row, SHA-256 over all lines. ``pm_base`` is the same digest without the
+NRCellRelation columns (rel_ldn, rel_counters): the pm_1m columns before v0.3.0. When only
+relation output changes, ``pm`` changes and ``pm_base`` must not (every other value of every
+record is bit-identical). The output for a seed depends on the numpy version
 (docs/reproducibility.md): moving to another numpy minor version means running ``update`` in
 the same PR.
 """
@@ -51,6 +54,8 @@ from sim.topology import build_topology
 REPO_ROOT = Path(__file__).resolve().parents[2]
 GOLDEN = REPO_ROOT / "tests/golden/scn1-1d.json"
 BATCH = 20_000
+RELATION_COLUMNS = ["rel_ldn", "rel_counters"]  # added in v0.3.0 (pm-record schema version 3)
+DIGESTS = ("pm", "pm_base", "events")
 WALL_CLOCK = frozenset({"published_at"})  # label fields set from the wall clock, not the seed
 
 
@@ -139,6 +144,7 @@ def run_golden(golden: dict[str, Any], out: Path) -> dict[str, Any]:
     print("  schemas as expected; every record schema-validated (--validate all)")
     return {
         "pm": {"rows": pm.num_rows, "sha256": pm_digest(pm)},
+        "pm_base": {"rows": pm.num_rows, "sha256": pm_digest(pm.drop_columns(RELATION_COLUMNS))},
         "events": {"rows": events.num_rows, "sha256": event_digest(events)},
     }
 
@@ -159,9 +165,9 @@ def main(argv: list[str] | None = None) -> int:
         a.golden.write_text(json.dumps(golden, indent=2) + "\n")
         print(f"updated {a.golden.relative_to(REPO_ROOT)}: {json.dumps(got)}")
         return 0
-    bad = [k for k in ("pm", "events") if got[k] != golden[k]]
-    for k in ("pm", "events"):
-        print(f"{'FAIL' if k in bad else 'PASS'}  {k:6s} rows {got[k]['rows']}  {got[k]['sha256']}")
+    bad = [k for k in DIGESTS if got[k] != golden[k]]
+    for k in DIGESTS:
+        print(f"{'FAIL' if k in bad else 'PASS'}  {k:7s} rows {got[k]['rows']}  {got[k]['sha256']}")
     if bad:
         print(f"golden:   {json.dumps({k: golden[k] for k in bad})}", file=sys.stderr)
         print(

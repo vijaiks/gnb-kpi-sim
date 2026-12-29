@@ -5,6 +5,32 @@ All notable changes to this project are listed here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- **Handover counters per neighbour relation** (ASSUMPTIONS.md C31): `MM.HoExeIntraReq` and
+  `MM.HoExeIntraSucc` per NRCellRelation (TS 28.552 V18.6.0 5.1.1.6.2.1–2), one relation per
+  neighbour (1,190 in scenario 1, all intra-gNB). They travel in the new `relations` array of
+  each NRCellCU record, each with its own DN (`pm.dn_format.NRCellRelation`): a transport
+  deviation, documented; records per minute stay 306. TS 28.552 has no intra-gNB failure
+  measurement: failures are Req − Succ. Toward a cell with a `sleeping_cell` fault every
+  handover fails; a cell in energy-saving sleep gets no attempts.
+  - **No other value changed:** the relations are the existing allocation and outcome draws,
+    and sum to the cell's counters (checked every minute). The golden check gains `pm_base`, the
+    digest without the relation columns, which is unchanged from v0.2.0.
+  - **Schema `ran.pm.v1-value` version 3** (BACKWARD): optional `relations`.
+  - **ClickHouse migration 021:** `pm_1m.rel_ldn` and `rel_counters`, filled by the ingest view;
+    also in the direct ClickHouse and Parquet outputs. Relation views and the data API type
+    follow in P5.0 c.
+- **Relation variation** (ASSUMPTIONS.md C32, `engine.relation_variation`, off in scenario 1 for
+  now): a fixed failure rate per relation, with about 1 % problem relations failing 30–60 % of
+  handovers, from a new random stream; on, it changes only `MM.HoExeIntraSucc`.
+
+### Changed
+
+- **Phases renumbered:** Phase 5 is network realism and rApp coordination (v0.3.0), Forecasting
+  moves to Phase 6, Observability and hardening to Phase 7 (CLAUDE.md, docs/phase-prompts.md,
+  README roadmap).
+
 ## [0.2.0] - 2026-12-27
 
 v0.2.0 adds a DME-like data API, two rApps scored once on held-out seeds, and a simulator

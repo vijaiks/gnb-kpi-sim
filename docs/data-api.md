@@ -9,7 +9,7 @@ The OpenAPI document is committed as [data_api/openapi.json](../data_api/openapi
 API is running, `/docs` shows it.
 
 **No authentication in dev.** Anyone who can reach the service can read every run. OAuth2 is in
-the [backlog](backlog.md) (Phase 6).
+the [backlog](backlog.md) (Phase 7).
 
 ## Deploy and open
 

@@ -44,6 +44,10 @@ class CellCu:
     rach_ded: np.ndarray  # RACH.PreambleDedCell = rint(ho_in_cfra / 60)
     pdcp_vol_dl_mbit: np.ndarray
     pdcp_vol_ul_mbit: np.ndarray
+    # per neighbour relation (k, T), in the cell's neighbour order (C31); they sum to
+    # ho_intra_req / ho_intra_succ
+    ho_rel_req: np.ndarray
+    ho_rel_succ: np.ndarray
 
 
 @dataclass(frozen=True)
@@ -55,6 +59,8 @@ class Handovers:
     in_intra: np.ndarray
     in_ext: np.ndarray
     in_cfra: np.ndarray
+    rel_req: list[np.ndarray]  # per source cell (k, T): attempts to each neighbour
+    rel_succ: list[np.ndarray]
 
 
 def low_sinr(sinr_db: np.ndarray, m: ModelConfig) -> np.ndarray:
@@ -77,13 +83,20 @@ def handovers(
     rate_per_conn_min: np.ndarray,
     m: ModelConfig,
     rngs: list[np.random.Generator],
+    rel_fail_base: list[np.ndarray] | None = None,
 ) -> Handovers:
     """All arrays (n_cells, T). Targets are neighbours not in outage, chosen with equal
-    probability; a handover to a sleeping target always fails."""
+    probability; a handover to a sleeping target always fails.
+
+    rel_fail_base: per source cell, the base failure probability of each relation (C32);
+    None = m.ho_fail_base for every relation. The per-relation counts are the allocation and
+    outcome draws the cell totals are made of (no extra draws)."""
     n, t = conn.shape
     z = np.zeros((n, t), dtype=np.int64)
     intra_req, intra_succ, inter_req, inter_succ = z.copy(), z.copy(), z.copy(), z.copy()
     in_intra, in_ext, in_cfra = z.copy(), z.copy(), z.copy()
+    rel_req = [np.zeros((len(nb), t), dtype=np.int64) for nb in neighbours]
+    rel_succ = [np.zeros((len(nb), t), dtype=np.int64) for nb in neighbours]
     load_fail = m.ho_fail_load_max * load_term(util_dl, m.ho_fail_load_start_util)
     for i in range(n):
         rng = rngs[i]
@@ -101,8 +114,15 @@ def handovers(
             alloc = rng.binomial(remaining, p)
             remaining -= alloc
             remaining_elig -= elig[k]
-            p_fail = np.where(sleeping[j], 1.0, m.ho_fail_base + load_fail[j] + radio_fail)
-            intra_succ[i] += rng.binomial(alloc, 1.0 - p_fail)
+            if rel_fail_base is None:
+                p_fail = np.where(sleeping[j], 1.0, m.ho_fail_base + load_fail[j] + radio_fail)
+            else:
+                p_rel = np.minimum(rel_fail_base[i][k] + load_fail[j] + radio_fail, 1.0)
+                p_fail = np.where(sleeping[j], 1.0, p_rel)
+            succ = rng.binomial(alloc, 1.0 - p_fail)
+            intra_succ[i] += succ
+            rel_req[i][k] = alloc
+            rel_succ[i][k] = succ
             in_intra[j] += alloc
         intra_req[i] = intra
         inter_req[i] = inter
@@ -110,7 +130,9 @@ def handovers(
         in_ext[i] = rng.poisson(lam * m.ho_inter_gnb_share)  # symmetric exchange with outside
     for j in range(n):
         in_cfra[j] = rngs[j].binomial(in_intra[j] + in_ext[j], m.ho_cfra_share)
-    return Handovers(intra_req, intra_succ, inter_req, inter_succ, in_intra, in_ext, in_cfra)
+    return Handovers(
+        intra_req, intra_succ, inter_req, inter_succ, in_intra, in_ext, in_cfra, rel_req, rel_succ
+    )
 
 
 def outage_bursts(
@@ -197,6 +219,8 @@ def cell_cu(
         rach_ded=np.rint(ho.in_cfra[i] / 60.0).astype(np.int64),
         pdcp_vol_dl_mbit=np.rint(vol_dl_kbit / 1000.0).astype(np.int64),
         pdcp_vol_ul_mbit=np.rint(vol_ul_kbit / 1000.0).astype(np.int64),
+        ho_rel_req=ho.rel_req[i],
+        ho_rel_succ=ho.rel_succ[i],
     )
 
 
@@ -217,6 +241,13 @@ def check_cu(cell_id: str, c: CellCu) -> list[str]:
         problems.append("RACH.PreambleDedCell != rint(VS.RACH.PreambleDedCellCnt / 60)")
     if (c.ho_in_cfra > c.ho_in_intra + c.ho_in_ext).any():
         problems.append("contention-free incoming HOs > incoming HOs")
+    if (c.ho_rel_succ > c.ho_rel_req).any():
+        problems.append("NRCellRelation MM.HoExeIntraSucc > MM.HoExeIntraReq")
+    if not (
+        np.array_equal(c.ho_rel_req.sum(axis=0), c.ho_intra_req)
+        and np.array_equal(c.ho_rel_succ.sum(axis=0), c.ho_intra_succ)
+    ):
+        problems.append("per-relation handovers do not sum to the cell's MM.HoExeIntra*")
     arrays = (c.drb_rel_act, c.drb_session_s, c.reestab_att, c.pdcp_vol_dl_mbit, c.uecntx_att)
     if any((a < 0).any() for a in arrays):
         problems.append("negative CU counter")

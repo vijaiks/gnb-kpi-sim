@@ -21,7 +21,7 @@ from sim.engine.model import (
 from sim.faults.apply import DayFaults
 from sim.rng import Purpose, cell_stream
 from sim.topology.build import Topology
-from sim.topology.variation import CellVariation, cell_variations
+from sim.topology.variation import CellVariation, cell_variations, relation_fail_base
 from sim.traffic.active_ues import ActiveUeMinutes
 from sim.traffic.generate import TrafficDay
 
@@ -56,6 +56,7 @@ class Engine:
         self._rngs_ho = [
             cell_stream(scn.run.seed, c.gnb_id, c.index, Purpose.MOBILITY) for c in topo.cells
         ]
+        self._rel_fail = relation_fail_base(scn, topo)  # None: relation variation off
         index = topo.by_id()
         self._nbrs = [[index[n].pos for n in c.neighbours] for c in topo.cells]
         rate = m.ho_rate_per_conn_hour  # per RRC-connected UE and hour, by persona mobility
@@ -213,6 +214,7 @@ class Engine:
             self._ho_rate,
             m,
             self._rngs_ho,
+            self._rel_fail,
         )
         if faults is not None and faults.outage.any():
             # UEs of the minute before each start (sampled, L7); at the day's first minute the

@@ -114,7 +114,7 @@ def test_pm_records_keyed_by_ldn_and_exactly_the_schema_record(one_day, scn) -> 
         v.validate(rec)
         assert m["headers"]["apicurio.value.artifactId"] == b"ran.pm.v1-value"
         assert len(m["headers"]["schema.sha256"]) == 64
-        assert m["headers"]["apicurio.value.version"] == b"2"
+        assert m["headers"]["apicurio.value.version"] == b"3"
         # Apicurio 3.x DefaultHeadersHandler: globalId as an 8-byte big-endian long
         assert m["headers"]["apicurio.value.globalId"] == (101).to_bytes(8, "big")
         assert m["headers"]["apicurio.value.groupId"] == b"gnb-kpi-sim"
@@ -313,7 +313,7 @@ def test_with_registry_url_the_ids_are_resolved_strictly(scn, monkeypatch) -> No
     monkeypatch.setattr(run_mod, "resolve", lambda reg, m, root: calls.append(root) or RESOLVED)
     w = run_mod.make_writer("kafka", scn, SCHEMAS)
     try:
-        assert calls and dict(w._headers["pm"])["apicurio.value.version"] == b"2"
+        assert calls and dict(w._headers["pm"])["apicurio.value.version"] == b"3"
     finally:
         w.close()
 

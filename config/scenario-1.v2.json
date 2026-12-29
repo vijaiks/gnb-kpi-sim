@@ -23,6 +23,13 @@
       "load_sigma": 0.25,
       "sinr_offset_sd_db": 3.0
     },
+    "relation_variation": {
+      "enabled": false,
+      "fail_sigma": 0.5,
+      "problem_share": 0.01,
+      "problem_fail_min": 0.3,
+      "problem_fail_max": 0.6
+    },
     "model": {
       "ar1_phi": 0.95,
       "rrc_conn_night_boost": 0.8,
@@ -589,7 +596,8 @@
       "NRCellDU": "ManagedElement=gnb{gnb_id},GNBDUFunction=1,NRCellDU={index}",
       "NRCellCU": "ManagedElement=gnb{gnb_id},GNBCUCPFunction=1,NRCellCU={index}",
       "GNBCUUPFunction": "ManagedElement=gnb{gnb_id},GNBCUUPFunction=1",
-      "PEE": "ManagedElement=gnb{gnb_id}"
+      "PEE": "ManagedElement=gnb{gnb_id}",
+      "NRCellRelation": "ManagedElement=gnb{gnb_id},GNBCUCPFunction=1,NRCellCU={index},NRCellRelation={target_index}"
     },
     "phase_v1_ran": {
       "NRCellDU": [
@@ -945,6 +953,22 @@
           "clause": "5.1.2.1.2.1",
           "unit": "Mbit",
           "aggregation": "sum"
+        }
+      ],
+      "NRCellRelation": [
+        {
+          "name": "MM.HoExeIntraReq",
+          "clause": "5.1.1.6.2.1",
+          "unit": "handovers",
+          "aggregation": "sum",
+          "note": "Per neighbour relation (object class 'NRCellCU; NRCellRelation'); carried in the parent NRCellCU record's relations array."
+        },
+        {
+          "name": "MM.HoExeIntraSucc",
+          "clause": "5.1.1.6.2.2",
+          "unit": "handovers",
+          "aggregation": "sum",
+          "note": "Per neighbour relation; failures are MM.HoExeIntraReq - MM.HoExeIntraSucc (TS 28.552 has no intra-gNB failure measurement)."
         }
       ],
       "GNBCUUPFunction": [

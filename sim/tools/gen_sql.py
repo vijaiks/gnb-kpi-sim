@@ -119,7 +119,7 @@ def _class_select(scn: Scenario, cls: str, minutes: int) -> str:
     counters: list[tuple[str, str]] = []
     dists: list[tuple[str, str]] = []
     vendor: list[tuple[str, str]] = []
-    for m in scn.pm.phase_v1_ran.get(cls, []):  # type: ignore[call-overload]
+    for m in scn.pm.record_classes.get(cls, []):  # type: ignore[call-overload]
         if not _produced(scn, m.name):
             continue
         if m.aggregation == "bin_sum":
@@ -154,7 +154,7 @@ def _class_select(scn: Scenario, cls: str, minutes: int) -> str:
 
 def _rolled_classes(scn: Scenario) -> list[str]:
     out = []
-    for cls, ms in scn.pm.phase_v1_ran.items():
+    for cls, ms in scn.pm.record_classes.items():
         if any(_produced(scn, m.name) for m in ms):
             out.append(cls)
     return out
@@ -273,7 +273,7 @@ def _kpi_view(
         keys = "    any(gnb_id) AS gnb_id,\n    cell_id,\n    any(persona) AS persona,\n"
         group = "bucket_start, run_id, cell_id"
     else:
-        classes = list(scn.pm.phase_v1_ran)
+        classes = list(scn.pm.record_classes)
         keys = "    gnb_id,\n"
         group = "bucket_start, run_id, gnb_id"
     rops = "".join(f"    countIf(meas_obj_class = {_q(c)}) AS {ROPS[c]},\n" for c in classes)

@@ -15,6 +15,8 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 from sim.timeutil import load_zone, local_to_utc_strict
 
 MANAGED_OBJECT_CLASSES = ("NRCellDU", "NRCellCU", "GNBCUUPFunction", "PEE")
+# Measured per neighbour relation; carried inside the parent NRCellCU record (ASSUMPTIONS.md C31)
+RELATION_CLASS = "NRCellRelation"
 SUPPORTED_SCHEMA_VERSIONS = ("2.3",)
 FAULT_TYPES = (
     "cell_outage",
@@ -172,12 +174,31 @@ class CellVariationConfig(Strict):
     sinr_offset_sd_db: float = Field(3.0, ge=0)
 
 
+class RelationVariationConfig(Strict):
+    """Fixed per-relation handover failure rates, drawn once per relation (ASSUMPTIONS.md C32).
+
+    Off: every relation uses model.ho_fail_base (the v0.2.0 model, bit-identical output)."""
+
+    enabled: bool = False
+    fail_sigma: float = Field(0.5, ge=0, lt=2)  # lognormal (mean 1) multiplier on ho_fail_base
+    problem_share: float = Field(0.01, ge=0, le=1)  # relations with a persistent problem
+    problem_fail_min: float = Field(0.3, ge=0, lt=1)
+    problem_fail_max: float = Field(0.6, ge=0, lt=1)
+
+    @model_validator(mode="after")
+    def _range(self) -> RelationVariationConfig:
+        if self.problem_fail_min > self.problem_fail_max:
+            raise ValueError("problem_fail_min must be <= problem_fail_max")
+        return self
+
+
 class EngineConfig(Strict):
     type: Literal["statistical"]
     noise: NoiseConfig
     interference_coupling: float = Field(ge=0, le=1)
     consistency_checks: bool = True
     cell_variation: CellVariationConfig = CellVariationConfig()
+    relation_variation: RelationVariationConfig = RelationVariationConfig()
     model: ModelConfig = ModelConfig()
 
 
@@ -357,6 +378,8 @@ class DnFormat(Strict):
     NRCellCU: str
     GNBCUUPFunction: str
     PEE: str
+    # child of NRCellCU (TS 28.541); {target_index} = the adjacent cell's index (same gNB)
+    NRCellRelation: str | None = None
 
 
 class VendorExt(_Aggregated):
@@ -480,7 +503,10 @@ class PmConfig(Strict):
     granularity_sec: int = Field(gt=0)
     rollups_sec: list[int]
     dn_format: DnFormat
-    phase_v1_ran: dict[Literal["NRCellDU", "NRCellCU", "GNBCUUPFunction", "PEE"], list[Measurement]]
+    phase_v1_ran: dict[
+        Literal["NRCellDU", "NRCellCU", "GNBCUUPFunction", "PEE", "NRCellRelation"],
+        list[Measurement],
+    ]
     derived_kpis_clickhouse: list[DerivedKpi] = []
     vendor_ext: list[VendorExt] = []
     phase_v2_core: PhaseV2Core
@@ -491,12 +517,23 @@ class PmConfig(Strict):
                 return m
         raise KeyError(f"{name} is not listed in pm.phase_v1_ran.{obj_class}")
 
+    @property
+    def record_classes(self) -> dict[str, list[Measurement]]:
+        """phase_v1_ran without NRCellRelation: the classes with their own PM records (and
+        pm_1m rows). Relation measurements travel inside their NRCellCU record."""
+        return {c: ms for c, ms in self.phase_v1_ran.items() if c != RELATION_CLASS}
+
+    @property
+    def relation_measurements(self) -> list[Measurement]:
+        return self.phase_v1_ran.get(RELATION_CLASS, [])  # type: ignore[call-overload]
+
     def locate(self, name: str) -> tuple[str, str, _Aggregated]:
-        """(object class, pm_1m map column, entry) of a measurement or vendor extension."""
+        """(object class, pm_1m map column, entry) of a measurement or vendor extension.
+        NRCellRelation entries are not searched: their names are NRCellCU names too."""
         for v in self.vendor_ext:
             if v.name == name:
                 return v.object, "vendor_ext", v
-        for cls_name, ms in self.phase_v1_ran.items():
+        for cls_name, ms in self.record_classes.items():
             for m in ms:
                 if m.name == name:
                     column = "dists" if m.aggregation == "bin_sum" else "counters"
@@ -877,6 +914,7 @@ class Scenario(Strict):
             self.cell_naming.cell_id_format
         ):
             errors.append("cell_naming.cell_id_format must use {gnb_id} and {index}")
+        errors += self._check_relations()
         if not errors:
             errors += self._check_pm_tables() + self._check_events() + self._check_faults()
         if errors:
@@ -896,6 +934,28 @@ class Scenario(Strict):
     @property
     def spillover_share(self) -> float:
         return next((e.absorb_share for e in self.events if isinstance(e, SpilloverEvent)), 0.0)
+
+    def _check_relations(self) -> list[str]:
+        """NRCellRelation measurements need a DN format, and each must also be an NRCellCU
+        measurement: a relation counter is the per-relation split of the cell's counter."""
+        rel = self.pm.relation_measurements
+        fmt = self.pm.dn_format.NRCellRelation
+        if not rel:
+            return []
+        errors = []
+        if fmt is None:
+            errors.append("pm.phase_v1_ran.NRCellRelation needs pm.dn_format.NRCellRelation")
+        elif not all(k in fmt for k in ("{gnb_id}", "{index}", "{target_index}")):
+            errors.append(
+                "pm.dn_format.NRCellRelation must contain {gnb_id}, {index}, {target_index}"
+            )
+        cu = {m.name: m for m in self.pm.phase_v1_ran.get("NRCellCU", [])}
+        for m in rel:
+            if m.name not in cu:
+                errors.append(f"NRCellRelation.{m.name} is not an NRCellCU measurement")
+            elif (cu[m.name].clause, cu[m.name].unit) != (m.clause, m.unit):
+                errors.append(f"NRCellRelation.{m.name}: clause and unit must match NRCellCU")
+        return errors
 
     def _check_pm_tables(self) -> list[str]:
         errors = []

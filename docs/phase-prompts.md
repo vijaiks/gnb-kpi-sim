@@ -86,9 +86,45 @@ Done when: Grafana shows energy falling on slept cells and neighbour PRB rising 
 
 ---
 
-## Phase 5: Forecasting
+## Phase 5: Network realism and rApp coordination (v0.3.0)
 
-Read CLAUDE.md. We are in Phase 5.
+Read CLAUDE.md. We are in Phase 5. Fix the two weaknesses of v0.2.0 the way a real network would,
+and smooth operations. One PR per step; the criteria are fixed before any tuning.
+0. Model, schema and migrations, before any dataset:
+   a. NRCellRelation handover counters (`MM.HoExeIntraReq/Succ`, TS 28.552 5.1.1.6.2.1–2), intra-gNB
+      only, carried in the parent NRCellCU record (`relations`, a documented transport deviation);
+      every existing counter bit-identical. Per-relation failure variation and about 1 % problem
+      relations (30–60 % failures) behind `engine.relation_variation`.
+   b. Active UEs from served load (Little's law) behind `engine.active_ues` (default `"traffic"`),
+      bounded (cap or abandonment); check the fault signatures at high load first; recalibrate.
+      Time-boxed: if calibration overruns, ship it off and move it to v0.4.0.
+   c. ClickHouse relation views and rollups, data API NRCellRelation type, materialized columns for
+      the KPI counters (bytes read before and after).
+   d. Interrupted runs marked on startup (`run_interrupted`), `make drop-run FORCE=1`.
+1. Datasets: dev seed 42 (90 days and a 14-day baseline); blind seed 45 (90 days) and seed-46
+   baseline (14 days), checked with `verify-run` only.
+2. Sleeping-cell rApp 0.3.0: per-relation signal (handovers toward the silent cell fail), a live
+   follow mode with the same alerts as a replay; tuned on seed 42; scored once on seed 45.
+3. Coordination: the energy-saving rApp reads confirmed sleeping-cell alerts from `rapp.action.v1`
+   only, wakes the sleeping neighbours of an alerted cell and sleeps none of them until it clears;
+   tuned on seed 42; one closed-loop run on seed 46 with both rApps live, plus rApp 0.1.0 as the
+   same-seed reference.
+4. Performance: bytes read and `make e2e` figures. 5. Release v0.3.0.
+Plan first.
+
+Done when, fixed before tuning:
+- Sleeping cell (seed 45): confirmed precision ≥ 0.80 and recall ≥ 0.90, median detection delay
+  ≤ 5 min, false confirmations ≤ 0.5 per 1,000 cell-days; the fault count is published before
+  scoring and every rate has a confidence interval.
+- Energy saving (seed 46): S5 passes on every gNB-night; S1 ≥ 0.95 × rApp 0.1.0 on seed 46 with
+  the v0.3.0 simulator; S2–S4 as in v0.2.0; no confirmed sleeping-cell alert on a cell in
+  energy-saving sleep.
+
+---
+
+## Phase 6: Forecasting
+
+Read CLAUDE.md. We are in Phase 6.
 1. Deploy MLflow (Helm values).
 2. `ml/dataset`: build features from `pm_15m` + events + topology into Parquet (hour, weekday, persona, lags, neighbour load, fault flags).
 3. `ml/train`: seasonal naive, Holt-Winters, then global LightGBM for RRU.PrbTotDl and RRC.ConnMean at 1 h and 24 h horizons; log to MLflow.
@@ -100,9 +136,9 @@ Done when: LightGBM beats seasonal naive (MAE) on held-out weeks.
 
 ---
 
-## Phase 6: Observability and hardening
+## Phase 7: Observability and hardening
 
-Read CLAUDE.md. We are in Phase 6.
+Read CLAUDE.md. We are in Phase 7.
 1. kube-prometheus-stack, Loki, Tempo values; OpenTelemetry SDK in every service.
 2. Metrics: records produced per second, Kafka consumer lag, ClickHouse insert rate, API latency.
 3. Alerts: consumer lag, simulator stopped, ClickHouse disk usage.
