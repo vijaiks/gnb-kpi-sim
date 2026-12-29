@@ -14,9 +14,11 @@ from sim.engine.model import (
     CellFaults,
     CellMinutes,
     CellRadio,
+    interference_loss_db,
     link_capacity_mbps,
     nominal_utilisation,
     simulate_cell,
+    ue_stretch,
 )
 from sim.faults.apply import DayFaults
 from sim.rng import Purpose, cell_stream
@@ -94,6 +96,37 @@ class Engine:
     def idle_floors(self) -> list[float]:
         return [r.idle_prb_floor for r in self._radios]
 
+    def stretch(self, t: TrafficDay, faults: DayFaults | None = None) -> np.ndarray:
+        """Little's law time-in-system factors (n_cells, minutes), ASSUMPTIONS.md L8.
+
+        rho = offered DL / effective DL capacity of the minute: the SINR after the neighbours'
+        interference (from their nominal load, as in day_with_gnbs), the fault SINR drop and
+        the transport cap. Computed from the traffic model's load (before the integer UEs),
+        so it is closed form: no iteration. A cell off air (outage, energy-saving sleep) gets 1.
+        """
+        m = self._scn.engine.model
+        coupling = self._scn.engine.interference_coupling
+        u0 = [nominal_utilisation(t.offered_dl_mbps[i], r, m) for i, r in enumerate(self._radios)]
+        off = faults.radio_off if faults is not None else None
+        if off is not None and off.any():
+            u0 = [np.where(off[i], 0.0, u) for i, u in enumerate(u0)]
+        n = len(t.grid)
+        out = np.ones((len(self._radios), n))
+        for i, r in enumerate(self._radios):
+            u_nbr = neighbour_mean(u0, self._nbrs[i], n)
+            loss = interference_loss_db(u_nbr, coupling, m.inr_full_load)
+            sinr = r.sinr_mean_db - loss
+            cap = 1.0
+            if faults is not None:
+                sinr = sinr - faults.sinr_drop_db[i]
+                cap = faults.capacity_cap[i]
+            c_dl, _ = link_capacity_mbps(sinr, r, m, uplink=False)
+            eff = c_dl * cap
+            rho = np.divide(t.offered_dl_mbps[i], eff, out=np.zeros(n), where=eff > 0)
+            s = ue_stretch(rho, m.ue_stretch_rho_max, m.ue_stretch_max)
+            out[i] = s if off is None else np.where(off[i], 1.0, s)
+        return out
+
     def day(
         self, t: TrafficDay, faults: DayFaults | None = None, pre: TrafficDay | None = None
     ) -> list[CellMinutes]:
@@ -106,6 +139,7 @@ class Engine:
         faults: DayFaults | None = None,
         pre: TrafficDay | None = None,
         ues: list[ActiveUeMinutes] | None = None,
+        stretch: np.ndarray | None = None,
     ) -> tuple[list[CellMinutes], list[GnbMinutes]]:
         """Cell results (NRCellDU / NRCellCU) and gNB results (GNBCUUPFunction / PEE), in
         topology and config order.
@@ -113,7 +147,8 @@ class Engine:
         faults: the day's fault effects; a cell in outage adds no interference to its
         neighbours, a sleeping cell (no traffic) still radiates its idle common channels.
         pre: the traffic before fault effects (after events), for the outage-start bursts.
-        ues: per-cell statistics of the integer active-UE samples (t.active_ues is their mean)."""
+        ues: per-cell statistics of the integer active-UE samples (t.active_ues is their mean).
+        stretch: Little's law factors from Engine.stretch (L8); None: the v0.2.0 model."""
         m = self._scn.engine.model
         coupling = self._scn.engine.interference_coupling
         u0 = [nominal_utilisation(t.offered_dl_mbps[i], r, m) for i, r in enumerate(self._radios)]
@@ -149,11 +184,12 @@ class Engine:
                 self._rngs_p3[i],
                 fx,
                 ues[i] if ues is not None else None,
+                stretch[i] if stretch is not None else None,
             )
             # per-second power of the cell's radio unit; the samples are not kept (memory)
             power_s[self._gnb_of[i]] += cell_power_s(res.prb_samples, res.outage, self._power[i])
             out.append(replace(res, prb_samples=None))
-        out = self._cu(t, out, faults, pre if pre is not None else t)
+        out = self._cu(t, out, faults, pre if pre is not None else t, stretch)
         gnbs = self._gnbs(out, power_s)
         if self._scn.engine.consistency_checks:
             for c, res in zip(self._topo.cells, out, strict=True):
@@ -164,6 +200,19 @@ class Engine:
                 if problems:
                     raise InvariantError(f"gNB {g.gnb_id}: " + "; ".join(problems))
         return out, gnbs
+
+    def _abandon_releases(self, out: list[CellMinutes], stretch: np.ndarray) -> np.ndarray:
+        """Abnormal DRB releases of abandoning sessions (L8), deterministic: rint(arrivals x
+        abandoned share x DRBs per context); arrivals per minute = UEs / stretch x 60 / tau."""
+        m = self._scn.engine.model
+        rows = []
+        for i, r in enumerate(out):
+            if r.abandoned_share is None:
+                rows.append(np.zeros(len(r.active_ues), dtype=np.int64))
+                continue
+            arrivals = r.active_ues / stretch[i] * 60.0 / m.active_session_s
+            rows.append(np.rint(arrivals * r.abandoned_share * m.drbs_per_context).astype(np.int64))
+        return np.stack(rows)
 
     def _cells_of(self, k: int) -> list[int]:
         return [i for i, g in enumerate(self._gnb_of) if g == k]
@@ -196,7 +245,12 @@ class Engine:
         return result
 
     def _cu(
-        self, t: TrafficDay, out: list[CellMinutes], faults: DayFaults | None, pre: TrafficDay
+        self,
+        t: TrafficDay,
+        out: list[CellMinutes],
+        faults: DayFaults | None,
+        pre: TrafficDay,
+        stretch: np.ndarray | None = None,
     ) -> list[CellMinutes]:
         m = self._scn.engine.model
         n_cells, n = len(out), len(t.grid)
@@ -237,6 +291,8 @@ class Engine:
             )
         else:
             rel = reest = np.zeros((n_cells, n), dtype=np.int64)
+        if stretch is not None:
+            rel = rel + self._abandon_releases(out, stretch)
         return [
             replace(
                 r,

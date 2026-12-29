@@ -41,7 +41,11 @@ class ActiveUeMinutes:
 
 
 def session_samples(
-    lam: np.ndarray, tau_s: float, rng_n: np.random.Generator, rng_t: np.random.Generator
+    lam: np.ndarray,
+    tau_s: float,
+    rng_n: np.random.Generator,
+    rng_t: np.random.Generator,
+    stretch: np.ndarray | None = None,
 ) -> np.ndarray:
     """Active DL sessions at each second of the day (int, n_minutes x 60), from the per-minute
     mean lam (>= 0).
@@ -49,7 +53,11 @@ def session_samples(
     Two streams, so a change of lam from some minute on (a fault) never changes the samples of
     earlier minutes: rng_n draws the counts (initial sessions, then arrivals per minute, in
     minute order); rng_t draws one row of two uniforms per session in the same order (offset in
-    its minute, lifetime by inverse CDF). Neither stream's position depends on later minutes."""
+    its minute, lifetime by inverse CDF). Neither stream's position depends on later minutes.
+
+    stretch (Little's law, ASSUMPTIONS.md L8): per-minute time-in-system factor. Arrivals stay
+    at lam / tau_s per second; a session arriving in minute k lasts Exp(tau_s x stretch[k]), so
+    the stationary mean is lam x stretch. None: no stretch (the v0.2.0 draws, unchanged)."""
     n_min = len(lam)
     n_s = n_min * SECONDS_PER_MINUTE
     dead = lam <= 0
@@ -57,13 +65,15 @@ def session_samples(
     nxt = np.append(np.minimum.accumulate(idx[::-1])[::-1], n_min)  # first dead minute >= k
     cut_after = nxt[1:] * SECONDS_PER_MINUTE  # sessions of minute k end by the next dead one
 
-    n0 = int(rng_n.poisson(lam[0])) if not dead[0] else 0
+    s0 = 1.0 if stretch is None else float(stretch[0])
+    n0 = int(rng_n.poisson(lam[0] if stretch is None else lam[0] * s0)) if not dead[0] else 0
     counts = rng_n.poisson(np.where(dead, 0.0, lam) * SECONDS_PER_MINUTE / tau_s)
-    life0 = -tau_s * np.log1p(-rng_t.random(n0))
+    life0 = -(tau_s if stretch is None else tau_s * s0) * np.log1p(-rng_t.random(n0))
     minute = np.repeat(np.arange(n_min), counts)
     u = rng_t.random((len(minute), 2))
     start = minute * SECONDS_PER_MINUTE + u[:, 0] * SECONDS_PER_MINUTE
-    end = np.minimum(start - tau_s * np.log1p(-u[:, 1]), cut_after[minute])
+    tau_k = tau_s if stretch is None else tau_s * stretch[minute]
+    end = np.minimum(start - tau_k * np.log1p(-u[:, 1]), cut_after[minute])
 
     end0 = np.minimum(life0, cut_after[0] if not dead[0] else 0)
     starts = np.concatenate([np.zeros(n0), start])
@@ -97,16 +107,21 @@ class ActiveUeSampler:
         self._tau = scn.engine.model.active_session_s
         self._ul_ratio = scn.engine.model.ul_active_ue_ratio
 
-    def day(self, t: TrafficDay, index: int) -> tuple[TrafficDay, list[ActiveUeMinutes]]:
+    def day(
+        self, t: TrafficDay, index: int, stretch: np.ndarray | None = None
+    ) -> tuple[TrafficDay, list[ActiveUeMinutes]]:
+        """stretch (n_cells, minutes): Little's law time-in-system factors (L8); the sampled
+        mean is then about lam x stretch, and the offered load still follows lam."""
         stats = []
         for c in self._cells:
             n = day_stream(self._seed, c.gnb_id, c.index, Purpose.ACTIVE_UES, index)
             tm = day_stream(self._seed, c.gnb_id, c.index, Purpose.ACTIVE_UES_TIMES, index)
             ul = day_stream(self._seed, c.gnb_id, c.index, Purpose.ACTIVE_UES_UL, index)
-            samples = session_samples(t.active_ues[c.pos], self._tau, n, tm)
+            st = None if stretch is None else stretch[c.pos]
+            samples = session_samples(t.active_ues[c.pos], self._tau, n, tm, st)
             stats.append(minute_stats(samples, self._ul_ratio, ul))
         mean = np.stack([s.mean_dl for s in stats])
-        lam = t.active_ues
+        lam = t.active_ues if stretch is None else t.active_ues * stretch
         scale = np.divide(mean, lam, out=np.zeros_like(mean), where=lam > 0)
         return (
             replace(

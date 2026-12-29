@@ -21,9 +21,24 @@ All notable changes to this project are listed here. The format follows
   - **ClickHouse migration 021:** `pm_1m.rel_ldn` and `rel_counters`, filled by the ingest view;
     also in the direct ClickHouse and Parquet outputs. Relation views and the data API type
     follow in P5.0 c.
-- **Relation variation** (ASSUMPTIONS.md C32, `engine.relation_variation`, off in scenario 1 for
-  now): a fixed failure rate per relation, with about 1 % problem relations failing 30–60 % of
-  handovers, from a new random stream; on, it changes only `MM.HoExeIntraSucc`.
+- **Relation variation** (ASSUMPTIONS.md C32, `engine.relation_variation`, on in scenario 1): a
+  fixed failure rate per relation, with about 1 % problem relations failing 30–60 % of
+  handovers, from a new random stream; it changes only `MM.HoExeIntraSucc`.
+- **Little's law for active UEs** (ASSUMPTIONS.md L8, `engine.active_ues`, `"littles_law"` in
+  scenario 1; the default `"traffic"` reproduces v0.2.0 exactly, checked by a stored digest and
+  the 6-day Phase 2 regression). Active UEs = arrivals × time in system; time in system is the
+  session time × 1 / (1 − ρ) (processor sharing), ρ = load ÷ effective capacity, capped at 0.95,
+  stretch capped at 4×; closed form per minute. Above the cap, sessions abandon: their volume
+  is lost and each adds abnormal DRB releases (`DRB.RelActNbr`).
+  - **What changes:** active and connected UEs (× 1.9 over a day, × 2.3–2.5 at the busy hour),
+    handover attempts, `DRB.SessionTime`, abnormal DRB releases. RRC attempts, busy-hour PRB,
+    UE throughput and night silence stay within the stated tolerances of v0.2.0 (ASSUMPTIONS.md
+    "Calibration: Little's law").
+  - **Fault signatures:** interference spikes and transport bottlenecks now raise active UEs
+    (× 2.4 and × 1.7 in the test windows), connected UEs and abnormal releases (docs/faults.md).
+  - **New goldens** (`tests/golden/scn1-1d.json`): every PM value can change; the labels are
+    unchanged.
+  - New `engine.model` settings: `ue_stretch_rho_max` (0.95) and `ue_stretch_max` (4).
 
 ### Changed
 

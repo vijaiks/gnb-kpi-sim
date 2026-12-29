@@ -66,7 +66,8 @@ def records(scn, topo, day, start: int = WINDOW[0], n: int = ROPS) -> list[list[
 
 @pytest.fixture(scope="module")
 def base():
-    scn = scenario()
+    """Relation variation off: the per-relation rates are the cell's (the P5.0 a model)."""
+    scn = scenario(variation=False)
     topo, day = run_day(scn)
     return scn, topo, day
 
@@ -103,10 +104,11 @@ def test_relation_measurements_are_nrcellcu_measurements_with_a_dn_format() -> N
     assert "clause and unit must match" in broken(lambda p: rel(p)[0].update(clause="5.1.1.6.1.7"))
 
 
-def test_relation_variation_is_off_in_the_scenario_and_drawn_per_relation_when_on() -> None:
-    off = scenario()
+def test_relation_variation_is_on_in_the_scenario_and_drawn_per_relation() -> None:
+    assert parse_scenario(RAW).engine.relation_variation.enabled
+    off = scenario(variation=False)
     assert relation_fail_base(off, build_topology(off)) is None
-    on = scenario(variation=True)
+    on = scenario()
     topo = build_topology(on)
     a, b = relation_fail_base(on, topo), relation_fail_base(on, topo)
     assert a is not None and b is not None
@@ -195,7 +197,7 @@ def test_relations_change_no_other_value(base) -> None:
     """Same seed without NRCellRelation in the config: every record is the same apart from
     the relations array (the golden check does this for a whole day: pm_base)."""
     scn, topo, day = base
-    scn0 = scenario(relations=False)
+    scn0 = scenario(variation=False, relations=False)
     topo0, day0 = run_day(scn0)
     with_rel, without = records(scn, topo, day), records(scn0, topo0, day0)
     for a, b in zip(with_rel, without, strict=True):
@@ -205,7 +207,7 @@ def test_relations_change_no_other_value(base) -> None:
 
 def test_relation_variation_changes_only_handover_successes(base) -> None:
     scn, topo, day = base
-    scn1 = scenario(variation=True)
+    scn1 = scenario()
     topo1, day1 = run_day(scn1)
     for r0, r1 in zip(day.results, day1.results, strict=True):
         assert np.array_equal(r0.cu.ho_rel_req, r1.cu.ho_rel_req)

@@ -147,6 +147,9 @@ class ModelConfig(Strict):
     ho_fail_load_max: float = Field(0.1, ge=0, lt=1)
     ho_fail_low_sinr_extra: float = Field(0.1, ge=0, lt=1)
     ho_cfra_share: float = Field(0.8, ge=0, le=1)
+    # Active UEs from served load (engine.active_ues = "littles_law", ASSUMPTIONS.md L8)
+    ue_stretch_rho_max: float = Field(0.95, gt=0, lt=1)  # load cap; above it sessions abandon
+    ue_stretch_max: float = Field(4.0, ge=1)  # cap on the time-in-system factor
     pdcp_delay_base_ms: float = Field(1.0, gt=0)
     pdcp_sdu_kbit: float = Field(11.2, gt=0)
     gnb_baseband_w: float = Field(800.0, ge=0)
@@ -199,6 +202,9 @@ class EngineConfig(Strict):
     consistency_checks: bool = True
     cell_variation: CellVariationConfig = CellVariationConfig()
     relation_variation: RelationVariationConfig = RelationVariationConfig()
+    # "traffic": active UEs = the traffic model's mean (v0.2.0). "littles_law": arrivals from
+    # the traffic model, time in system stretched by the cell load (ASSUMPTIONS.md L8)
+    active_ues: Literal["traffic", "littles_law"] = "traffic"
     model: ModelConfig = ModelConfig()
 
 

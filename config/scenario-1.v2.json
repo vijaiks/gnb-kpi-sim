@@ -23,8 +23,9 @@
       "load_sigma": 0.25,
       "sinr_offset_sd_db": 3.0
     },
+    "active_ues": "littles_law",
     "relation_variation": {
-      "enabled": false,
+      "enabled": true,
       "fail_sigma": 0.5,
       "problem_share": 0.01,
       "problem_fail_min": 0.3,
