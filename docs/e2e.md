@@ -30,14 +30,15 @@ It never touches the dev cluster silently: while `kind-dev` runs, e2e refuses un
 (their data is kept). It also refuses with less than 10 GiB free (`E2E_MIN_FREE_GIB`).
 
 Resources measured (kind v0.33.0, 3 nodes, 12 CPUs, Docker Desktop on WSL2): four runs of
-v0.1.0, and one run of v0.2.0 with the data API and closed-loop checks (2026-12-27):
+v0.1.0, one run of v0.2.0 with the data API and closed-loop checks (2026-12-27), and one run
+after the NRCellRelation counters of v0.3.0 P5.0 a (2026-12-28):
 
-| | Peak, v0.1.0 (4 runs) | Peak, v0.2.0 |
-|---|---|---|
-| RAM, the three kind node containers | 7.0–7.7 GiB | 8.0 GiB (plan for 9 GiB free) |
-| Disk, node `/var` (container images, PVs, logs) | 12.4–13.4 GiB | 13.4 GiB (plan for 15 GiB) |
-| of which ClickHouse `pm_1m` (7 days, compressed) | 0.54 GiB | 0.54 GiB |
-| of which Kafka log directory | 2.0 GiB | 2.0 GiB |
-| Total time | 17–22 min | 25.5 min: `make up-dev` (image pulls) 15 min, the 7-day run 2 min, data API checks 1 min, closed loop 1 min; plan for 25–30 min |
+| | Peak, v0.1.0 (4 runs) | Peak, v0.2.0 | Peak, v0.3.0 P5.0 a |
+|---|---|---|---|
+| RAM, the three kind node containers | 7.0–7.7 GiB | 8.0 GiB (plan for 9 GiB free) | 7.9 GiB |
+| Disk, node `/var` (container images, PVs, logs) | 12.4–13.4 GiB | 13.4 GiB (plan for 15 GiB) | 13.5 GiB |
+| of which ClickHouse `pm_1m` (7 days, compressed) | 0.54 GiB | 0.54 GiB | 0.54 GiB (554.8 MiB; relations +2.3 %) |
+| of which Kafka log directory | 2.0 GiB | 2.0 GiB | 2.0 GiB |
+| Total time | 17–22 min | 25.5 min: `make up-dev` (image pulls) 15 min, the 7-day run 2 min, data API checks 1 min, closed loop 1 min; plan for 25–30 min | 23.8 min: `make up-dev` 10.5 min, the 7-day run 3.7 min (records with relations: NRCellCU JSON 2.6×), data API checks 0.7 min, closed loop 1.2 min |
 
 The lighter, cluster-free CI check is described in [reproducibility.md](reproducibility.md#golden-checksum-ci-job-golden).
