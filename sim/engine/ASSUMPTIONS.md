@@ -63,7 +63,7 @@ protect the physics: ranges, success <= attempts, distributions, energy identiti
 | L5 | Each cell has independent RNG streams from `SeedSequence(run.seed, spawn_key=(gnb_id, index, purpose))`, with separate streams for traffic, engine, the fixed per-cell offsets and the RRC ratio noise. Other cells never affect a cell's random numbers. | `sim/rng.py` | `run.seed` |
 | L6 | Each cell has a fixed load multiplier for the whole run, on top of its group's `load_scale` (hot spots and quiet cells in the same group). Lognormal with mean 1. Drawn once from the cell's `CELL_STATIC` stream (first draw). | `cell_load_mult = exp(σ·Z − σ²/2)`, σ = 0.25 | `engine.cell_variation.load_sigma` |
 | L7 | Active UEs are integers. The traffic model gives the mean active DL UEs of a minute (λ, L1, after events and faults); an M/M/∞ process per cell turns it into whole UEs: sessions arrive at λ / τ per second (Poisson count per minute, uniform offset) and last Exp(τ) s, so the stationary mean is λ (Little's law). The process is sampled at every second (a session counts at second s when start ≤ s < end): `DRB.MeanActiveUeDl` = mean of the 60 samples (0 only when all are 0), `DRB.MaxActiveUeDl` = their max; UL: Binomial(N_s, `ul_active_ue_ratio`) per second, mean and max likewise. The engine then works with the sampled mean m instead of λ: offered DL / UL load × m / λ (demand per UE unchanged), connected UEs = m × conn ratio, RRC attempts ~ Poisson(connected × 60 / `rrc_session_s`); a minute with m = 0 has no traffic, no connection and no RRC attempt. Quiet cells therefore have truly silent minutes: P(silent minute) = exp(−λ (1 + 60 / τ)) at steady load. A minute with λ = 0 (outage, sleeping cell) ends every session at its start. Each run day starts from a stationary draw (Poisson(λ) sessions, Exp(τ) residual lifetimes), so a day never depends on the one before. Streams per cell and day: counts, times (offset and lifetime, by inverse CDF) and UL are separate, so a change of λ from some minute on never changes earlier minutes; from that minute on the cell (and, through interference, its neighbours) follows a different random path. τ = 20 s is a modelling choice (bursty data sessions), not a measured value. With Little's law on (L8), sessions arriving in minute k last Exp(τ × s_k) instead, and the initial draw is Poisson(λ s); arrivals are unchanged. | `sim/traffic/active_ues.py` | `engine.model.active_session_s` (20), `ul_active_ue_ratio` |
-| L8 | **Little's law** (switch `engine.active_ues`: `"traffic"`, the default, is the v0.2.0 model, where active UEs follow the traffic model only; scenario 1 uses `"littles_law"` from v0.3.0). Active UEs = arrival rate × time in system. Arrivals stay at λ / τ per second (the traffic model's demand, L1, L7). Time in system = τ × s, with s the processor-sharing stretch 1 / (1 − ρ): ρ = offered DL ÷ effective DL capacity of the minute (the SINR after the neighbours' interference from their nominal load, the fault SINR drop, R-model capacity, and the transport cap). ρ is capped at `ue_stretch_rho_max` (0.95) and s at `ue_stretch_max` (4), so s ∈ [1, 4] (s = 4 from ρ = 0.75). The feedback "more UEs → less throughput per UE → longer sessions" is the fixed point of processor sharing, so s is closed form per minute: no iteration, no random draw (`Engine.stretch`, from the traffic model's load before the integer UEs; a cell off air gets s = 1). Effects: mean active DL UEs λ × s (integer samples, L7), connected UEs and every count that follows them (handover attempts, CQI reports, `DRB.SessionTime`, Poisson DRB releases C25) × s; RRC attempts come from the arrivals (connected / s, C5), so they do not change; offered and served load, PRB and UE throughput do not change below the cap. **Abandonment:** above ρ_max the cell cannot carry the load: the share α = 1 − ρ_max × capacity / offered of the offered load abandons. Its volume is lost (served DL = min(offered × (1 − α), capacity), UL in the same proportion), and it adds rint(arrivals × α × `drbs_per_context`) abnormal DRB releases (`DRB.RelActNbr`), arrivals = active UEs / s × 60 / τ; deterministic. Healthy cells abandon only in their overload minutes (about 2 % of cell-minutes on day 0); interference and transport faults push ρ up, so active UEs, connected UEs and abnormal releases rise there (docs/faults.md). Calibration: "Calibration: Little's law". | `sim/engine/model.py::ue_stretch`, `abandoned_share`; `sim/engine/day.py::Engine.stretch`, `_abandon_releases` | `engine.active_ues`, `engine.model.ue_stretch_rho_max` (0.95), `ue_stretch_max` (4) |
+| L8 | **Little's law** (switch `engine.active_ues`: `"traffic"`, the default, is the v0.2.0 model, where active UEs follow the traffic model only; scenario 1 uses `"littles_law"` from v0.3.0). Active UEs = arrival rate × time in system. Arrivals stay at λ / τ per second (the traffic model's demand, L1, L7). Time in system = τ × s, with s the processor-sharing stretch relative to a reference load: s = (1 − ρ_ref) / (1 − min(ρ, ρ_max)), clipped to [1, `ue_stretch_max`]. ρ = offered DL ÷ effective DL capacity of the minute (the SINR after the neighbours' interference from their nominal load, the fault SINR drop, and the transport cap). Why a reference: the traffic model's λ is calibrated on cells at their usual load, so it already includes the time in system at that load; only load above ρ_ref (0.7) makes sessions last longer than the model assumes. Scenario 1: ρ_ref 0.7, ρ_max 0.95, cap 1.5 (reached at ρ = 0.8); the cap is the largest that keeps busy-hour DRB retainability within ±10 % of v0.2.0 for every persona ("Calibration: Little's law"). The feedback "more UEs → less throughput per UE → longer sessions" is the fixed point of processor sharing, so s is closed form per minute: no iteration, no random draw (`Engine.stretch`, from the traffic model's load before the integer UEs; a cell off air gets s = 1). Effects: mean active DL UEs λ × s (integer samples, L7; s = 1 gives the v0.2.0 draws), connected UEs and every count that follows them (handover attempts, CQI reports, `DRB.SessionTime`, abnormal DRB releases C25) × s; RRC attempts come from the arrivals (connected / s, C5), so they do not change; offered and served load, PRB and UE throughput do not change below ρ_max. **Abandonment:** above ρ_max the cell cannot carry the load: the share α = 1 − ρ_max × capacity / offered of the offered load abandons. Its volume is lost (served DL = min(offered × (1 − α), capacity), UL in the same proportion). Users who give up stop sending, and their DRBs are released normally on inactivity, so abandonment adds no abnormal release (`DRB.RelActNbr`); TS 28.552 has no measurement for normal DRB releases. Healthy cells stretch in about 7 % of cell-minutes (day 0) and abandon in about 2 %; interference and transport faults push ρ up, so active and connected UEs rise there (docs/faults.md). | `sim/engine/model.py::ue_stretch`, `abandoned_share`; `sim/engine/day.py::Engine.stretch` | `engine.active_ues`, `engine.model.ue_stretch_rho_ref` (0.7), `ue_stretch_rho_max` (0.95), `ue_stretch_max` (1.5) |
 
 ## Radio
 
@@ -111,7 +111,7 @@ protect the physics: ranges, success <= attempts, distributions, energy identiti
 | C22 | Fault effects in the engine: SINR − fault drop (interference, degradation). Transport cap: served load ≤ cap × capacity, PRB use follows the served load (`u = floor + min(offered, cap·C)/C`), UE throughput uses the capped capacity (`C2` with cap·C). Outage: every radio counter 0, `RRU.PrbAvailDl/Ul` = 0, `RRU.PrbDl/Ul` = 0, no PRB samples, no MCS samples. | `sim/engine/model.py` | `faults.*` |
 | C23 | PRB utilisation over a period is weighted by PRBs available: the `RRU.PrbDl/Ul` rollup is Σ(PrbDl × PrbAvail) / Σ PrbAvail and the PRB KPIs are Σ PrbUsed / Σ PrbAvail, so outage minutes (PrbAvail = 0) drop out instead of pulling the mean to 0. A period with no available PRBs is NULL. Delays roll up weighted by TB count. | `weighted_avg` | `pm.phase_v1_ran.*.weight` |
 | C24 | UE context and DRB setup follow RRC setup: UECNTX attempts ~ Binomial(RRC setups, 0.9), successes ~ Binomial(att, 1 − fail); DRB attempts = UECNTX successes + Binomial(UECNTX successes, DRBs per context − 1); DRB success ~ Binomial(att, (1 − base fail) × (1 − congestion)), with the same PRB-load congestion term as RRC (C6). | `sim/engine/cu.py::cell_cu` | `uecntx_per_rrc_setup`, `uecntx_fail`, `drbs_per_context`, `drb_fail_base` |
-| C25 | `DRB.SessionTime` = active UEs × DRBs per context × 60 s per minute. Abnormal releases with data in the buffer (`DRB.RelActNbr`) ~ Poisson(session seconds × (base + low-SINR extra × w)), w = the RRC failure sigmoid of C6 (0..1, high at low SINR). Under Little's law (L8) abandoning sessions add rint(arrivals × α × DRBs per context) releases. | `cell_cu` | `drb_drop_per_session_s`, `drb_drop_low_sinr_extra_per_s` |
+| C25 | `DRB.SessionTime` = active UEs × DRBs per context × 60 s per minute. Abnormal releases with data in the buffer (`DRB.RelActNbr`) ~ Poisson(session seconds × (base + low-SINR extra × w)), w = the RRC failure sigmoid of C6 (0..1, high at low SINR). Under Little's law (L8) the session seconds grow with the stretch and the releases with them (same hazard per second); abandoning sessions add none. | `cell_cu` | `drb_drop_per_session_s`, `drb_drop_low_sinr_extra_per_s` |
 | C26 | Radio link failures ~ Poisson(connected UEs × (base + low-SINR extra × w) / 60) per minute, each one an `RRC.ReEstabAtt`; successes ~ Binomial(att, 0.9), split with / without UE context 85 / 15, so with + without ≤ attempts. | `cell_cu` | `rlf_per_conn_hour`, `rlf_low_sinr_extra_per_conn_hour`, `reestab_success`, `reestab_with_context_share` |
 | C27 | Outage start (deterministic): in the first outage minute the cell releases all DRBs active in the minute before (`DRB.RelActNbr` += rint(active × DRBs per context), active = the sampled UEs of that minute, L7; at a day's first minute the modelled mean), and rint(0.6 × connected UEs) re-establishment attempts land on its neighbours that are neither in outage nor sleeping, split equally (remainder to the first neighbours in list order). No other abnormal releases are counted during the outage (no traffic). | `outage_bursts` | `reestab_outage_share` |
 | C28 | Handovers: per source cell and minute, attempts ~ Poisson(connected UEs × rate / 60), rate by persona mobility (low 0.5, medium 2, high 6 per connected UE-hour); Binomial(attempts, 0.1) are inter-gNB (to cells outside the scenario), the rest go to a neighbour chosen with equal probability among neighbours not in outage. With no eligible neighbour the UE stays (no attempt). Failure probability = base + load term of the target (0 below 80 % DL PRB, linear to 0.1 at 100 %) + low-SINR extra × w(source); a handover to a **sleeping** target always fails (base: `ho_fail_base`, or the relation's own rate when relation variation is on, C32). A target in energy-saving sleep is not eligible (A5), so it gets no attempts. Counters are on the source: `MM.HoExeIntraReq/Succ`, `MM.HoExeInterReq/Succ`; the intra-gNB ones also per relation (C31). Per minute, Σ outgoing intra-gNB attempts = Σ incoming over all cells (checked). | `sim/engine/cu.py::handovers` | `ho_rate_per_conn_hour`, `ho_inter_gnb_share`, `ho_fail_*` |
@@ -306,32 +306,53 @@ little, because the shape term 1 − profile/max grows (rural from about 0.88 to
 
 Little's law (L8) changes the number of active UEs, not the offered load, so the targets above
 were not refitted; they were checked against the v0.2.0 values (seed 42) with tolerances set
-before the build. Reproduce with `python -m sim.calibrate --days 5` and
-`python -m sim.tools.calibrate_night_floor --days 56`, with `engine.active_ues` set to each
-mode.
+before the build (busy-hour retainability and RRC setup failure added after review). Reproduce with
+`python -m sim.calibrate --days 5` and `python -m sim.tools.calibrate_night_floor --days 56`,
+with `engine.active_ues` set to each mode. Busy hour = each cell's busy hour (as above), weekday
+minutes; per persona the cells' busy-hour minutes are pooled.
 
 | target | tolerance | traffic (v0.2.0) | littles_law |
 |---|---|---|---|
 | busy-hour PRB p10 / p50 / p90 | ±2 pp | 35.0 / 52.0 / 96.3% | 35.0 / 52.0 / 96.3% |
 | hot cells (> 90%) / cells at 40–80% | ±2 / ±3 pp | 12.7% / 57.3% | 12.7% / 57.3% |
 | busy-hour UE throughput median: business / residential / rural / stadium / transport_hub | ±5% | 448 / 104 / 21.1 / 136 / 183 Mbps | same to 0.01 Mbps |
-| silent cell-minutes (56 days): business / residential / rural | ±10% | 0.378 / 0.429 / 2.008% | 0.377 / 0.422 / 1.977% |
-| silent streaks ≥ 5 min per 1,000 cell-days (56 days): business / residential / rural | ±10% | 6.1 / 10.1 / 82.1 | 6.1 / 10.4 / 82.7 |
-| same, starting 02:00–05:00 | ±10% | 4.6 / 9.7 / 72.6 | 4.6 / 9.7 / 73.2 |
-| transport_hub, stadium silent streaks | 0 | 0 | 0 |
+| busy-hour DRB retainability (`DRB.RelActNbr` / `DRB.SessionTime`, 10⁻⁴ per s): business / residential / rural / stadium / transport_hub | ±10% | 1.038 / 1.173 / 2.847 / 1.938 / 1.675 | 1.048 / 1.200 / 2.952 / 2.120 / 1.816 (+1.0 / +2.3 / +3.7 / +9.4 / +8.4%) |
+| RRC setup failure rate | ±5% | 0.00737 | 0.00737 |
+| silent cell-minutes (56 days): business / residential / rural | ±10% | 0.378 / 0.429 / 2.008% | identical |
+| silent streaks ≥ 5 min per 1,000 cell-days (56 days), all day / starting 02:00–05:00 | ±10% | 6.1 / 10.1 / 82.1; 4.6 / 9.7 / 72.6 | identical |
 
-Every target is within its tolerance; PRB and UE throughput are unchanged to the printed
-precision, because the offered load is unchanged and abandonment only starts above ρ = 0.95,
-where the traffic was already beyond capacity. At night ρ is near 0, so s ≈ 1 and the silence
-statistics move only by sampling noise (a 14-day run showed residential at 7.8 vs 10.4 streaks at
-night; over 56 days both are 9.7).
+Every target is within its tolerance. Night silence is identical because at night ρ < ρ_ref, so
+s = 1 and the integer UEs are the v0.2.0 draws. Retainability moves although the abnormal-release
+hazard per session second is unchanged in every minute: the minutes that stretch are mostly the
+overloaded minutes of hot, low-SINR cells, whose hazard is 2–4 times the average, and the stretch
+gives them more session time. That weight grows with the cap: with a cap of 1.75 stadium and
+transport_hub move +13–14%, with 2 about +17%, with 4 (ρ_ref 0) up to +44%. The cap of 1.5 is the
+largest that keeps every persona within ±10%.
 
-What does change. Busy-hour mean active UEs over the 5 weekdays rise × 2.3–2.5 per persona
-(business 203 → 492, residential 60 → 146, rural 9.3 → 23.5, stadium 156 → 356, transport_hub
-107 → 247). Over day 0 of scenario 1: active UEs × 1.93, RRC connected × 1.84, handover attempts
-× 1.79, abnormal DRB releases 94,719 → 555,367 (351,024 of them, 76% of the increase, are
-abandonment releases in overload minutes), abandonment in 2.2% of cell-minutes; RRC attempts and
-DL PRB within 0.2%.
+Absolute counts, busy hour, p50 / p90 per cell (v0.2.0 → v0.3.0):
+
+| persona | `DRB.MeanActiveUeDl` | `RRC.ConnMean` |
+|---|---|---|
+| business | 197 / 278 → 202 / 325 | 395 / 564 → 405 / 671 |
+| residential | 63 / 110 → 64 / 130 | 191 / 339 → 195 / 387 |
+| rural | 9.2 / 12 → 9.5 / 16 | 23 / 31 → 24 / 41 |
+| stadium | 154 / 198 → 174 / 229 | 232 / 293 → 259 / 345 |
+| transport_hub | 105 / 132 → 109 / 152 | 195 / 246 → 202 / 284 |
+
+Realism. RRC-connected users per cell have no 3GPP limit; vendor limits are product-specific,
+commonly quoted around 1,200 per cell, and capacity calculators assume 10–30% of subscribers
+connected at the busy hour. Busy-hour p90 of at most 671 per cell is inside that range (the first
+build, with ρ_ref 0 and a cap of 4, reached 1,891 for business). `DRB.MeanActiveUeDl` is
+different: TS 28.552 5.1.1.23.1 aggregates TS 38.314 4.2.1.3.2, the mean number of UEs with DL
+data in the buffer. Under processor sharing those UEs share the cell, so their number is about
+ThpTimeDl / 60 s; the simulator's own throughput counters give a busy-hour median of 0.9 (p90 6–30,
+stadium 209 in overload), while `DRB.MeanActiveUeDl` reports 10–200. The simulator's active UEs
+are users in an active data session (L1, L7), not UEs with buffered data at every instant. This
+predates v0.3.0 and is unchanged by L8 (backlog: "Active UEs with buffered data").
+
+What changes over day 0 of scenario 1: active UEs × 1.056, RRC connected × 1.049, handover attempts
+× 1.045, `DRB.SessionTime` × 1.056, abnormal DRB releases 94,719 → 104,018 (+9.8%); 6.7% of
+cell-minutes stretch (4.4% at the cap) and 2.3% abandon; RRC attempts and DL PRB within 0.1%.
 
 ## Not modelled
 

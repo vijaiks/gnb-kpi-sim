@@ -222,11 +222,15 @@ def prb_histogram(samples: np.ndarray) -> np.ndarray:
     return flat.reshape(len(samples), PRB_DIST_BINS)
 
 
-def ue_stretch(rho: np.ndarray, rho_max: float, stretch_max: float) -> np.ndarray:
-    """Time-in-system factor of a session under processor sharing (ASSUMPTIONS.md L8):
-    1 / (1 - min(rho, rho_max)), at most stretch_max; 1 where rho <= 0."""
-    s = 1.0 / (1.0 - np.minimum(np.maximum(rho, 0.0), rho_max))
-    return np.minimum(s, stretch_max)
+def ue_stretch(
+    rho: np.ndarray, rho_max: float, stretch_max: float, rho_ref: float = 0.0
+) -> np.ndarray:
+    """Time-in-system factor of a session under processor sharing (ASSUMPTIONS.md L8), relative
+    to the reference load rho_ref at which the traffic model's active UEs already hold:
+    (1 - rho_ref) / (1 - min(rho, rho_max)), at least 1 (at or below rho_ref) and at most
+    stretch_max. rho_ref = 0: 1 / (1 - rho)."""
+    s = (1.0 - rho_ref) / (1.0 - np.minimum(np.maximum(rho, 0.0), rho_max))
+    return np.clip(s, 1.0, stretch_max)
 
 
 def abandoned_share(offered: np.ndarray, capacity: np.ndarray, rho_max: float) -> np.ndarray:

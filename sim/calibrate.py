@@ -10,7 +10,10 @@ Reports, over the weekday minutes of the first `--days` days:
 - residual / total DL TB ratio by SINR band (target at good SINR: about 1e-3 or lower)
 - RRC setup failure rate overall and by SINR band
 - per persona, over each cell's busy-hour minutes: median DL UE throughput (all minutes, and
-  without the minutes where sessions abandon, Little's law L8) and mean active UEs
+  without the minutes where sessions abandon, Little's law L8); mean, p50 and p90 of
+  DRB.MeanActiveUeDl and RRC.ConnMean; UEs with DL data in the buffer implied by the throughput
+  counters (ThpTimeDl / 60 s, p50 and p90); DRB retainability (Sum DRB.RelActNbr /
+  Sum DRB.SessionTime, TS 28.554 6.5.2)
 
 With engine.active_ues = "littles_law" the engine gets the time-in-system factors of L8
 (Engine.stretch) and the traffic model's mean UEs times them, as in the pipeline.
@@ -46,6 +49,10 @@ class CellBusyHour:
     thp_kbps: list[float]  # DRB.UEThpDl of the busy-hour weekday minutes
     thp_kbps_no_abandon: list[float]
     active_ues: list[float]
+    conn_mean: list[float]
+    buffered_ues: list[float]  # ThpTimeDl / 60 s: UE-seconds with data in the buffer per second
+    drb_rel_act: list[float]
+    drb_session_s: list[float]
 
 
 def collect(scn: Scenario, days: int) -> tuple[list[CellBusyHour], dict]:
@@ -71,14 +78,24 @@ def collect(scn: Scenario, days: int) -> tuple[list[CellBusyHour], dict]:
             t_ue = replace(t, active_ues=t.active_ues * s)
             res = engine.day_with_gnbs(t_ue, stretch=s)[0]
         else:
-            res = engine.day(t)
+            res = engine.day_with_gnbs(t)[0]
         wd = ~t.grid.weekend
         hours = np.floor(t.grid.local_hour).astype(int)
         for i, r in enumerate(res):
             ab = r.abandoned_share if r.abandoned_share is not None else np.zeros(len(hours))
             for h in range(24):
                 sel = wd & (hours == h)
-                per_hour[i][h].append((r.ue_thp_dl_kbps[sel], ab[sel] > 0, r.active_ues[sel]))
+                per_hour[i][h].append(
+                    (
+                        r.ue_thp_dl_kbps[sel],
+                        ab[sel] > 0,
+                        r.active_ues[sel],
+                        r.conn_mean[sel],
+                        r.thp_time_dl_ms[sel] / 60_000.0,
+                        r.cu.drb_rel_act[sel],
+                        r.cu.drb_session_s[sel],
+                    )
+                )
         for h in range(24):
             sel = wd & (hours == h)
             hour_cnt[h] += sel.sum()
@@ -113,11 +130,15 @@ def collect(scn: Scenario, days: int) -> tuple[list[CellBusyHour], dict]:
 def _busy_minutes(parts: list[tuple]) -> dict:
     thp = np.concatenate([p[0] for p in parts])
     ab = np.concatenate([p[1] for p in parts])
-    ues = np.concatenate([p[2] for p in parts])
+    col = [np.concatenate([p[k] for p in parts]).tolist() for k in range(2, 7)]
     return {
         "thp_kbps": thp.tolist(),
         "thp_kbps_no_abandon": thp[~ab].tolist(),
-        "active_ues": ues.tolist(),
+        "active_ues": col[0],
+        "conn_mean": col[1],
+        "buffered_ues": col[2],
+        "drb_rel_act": col[3],
+        "drb_session_s": col[4],
     }
 
 
@@ -159,7 +180,18 @@ def summarise(cells: list[CellBusyHour], band: dict) -> dict:
                 "ue_thp_dl_median_mbps_no_abandon": round(
                     float(np.median(_pool(cells, p, "thp_kbps_no_abandon"))) / 1e3, 2
                 ),
-                "active_ues_mean": round(float(np.mean(_pool(cells, p, "active_ues"))), 2),
+                **{
+                    f"{f}_{stat}": round(float(fn(_pool(cells, p, f))), 2)
+                    for f in ("active_ues", "conn_mean", "buffered_ues")
+                    for stat, fn in (
+                        ("mean", np.mean),
+                        ("p50", np.median),
+                        ("p90", lambda x: np.percentile(x, 90)),
+                    )
+                },
+                "drb_retainability_per_s": _ratio(
+                    _pool(cells, p, "drb_rel_act").sum(), _pool(cells, p, "drb_session_s").sum()
+                ),
             }
             for p in sorted({c.persona for c in cells})
         },
@@ -177,6 +209,10 @@ def summarise(cells: list[CellBusyHour], band: dict) -> dict:
     }
 
 
+def _ratio(num: float, den: float) -> float | None:
+    return float(f"{num / den:.4g}") if den > 0 else None
+
+
 def _pool(cells: list[CellBusyHour], persona: str, field: str) -> np.ndarray:
     return np.concatenate([np.asarray(getattr(c, field)) for c in cells if c.persona == persona])
 
@@ -190,7 +226,15 @@ def main(argv: list[str] | None = None) -> int:
     cells, band = collect(load_scenario(args.config), args.days)
     out = summarise(cells, band)
     if args.cells:
-        lists = ("thp_kbps", "thp_kbps_no_abandon", "active_ues")
+        lists = (
+            "thp_kbps",
+            "thp_kbps_no_abandon",
+            "active_ues",
+            "conn_mean",
+            "buffered_ues",
+            "drb_rel_act",
+            "drb_session_s",
+        )
         out["cell_list"] = [{k: v for k, v in c.__dict__.items() if k not in lists} for c in cells]
     print(json.dumps(out, indent=2))
     return 0

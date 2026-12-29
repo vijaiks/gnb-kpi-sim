@@ -65,33 +65,34 @@ directions are checked against a run without faults in `tests/test_fault_signatu
 |---|---|---|
 | Cell outage (e.g. radio unit failure, power loss) | Availability 0 %, all traffic 0; neighbours' load and SINR rise | Easy |
 | Sleeping cell, fault (cell keeps broadcasting but serves nobody, e.g. a software hang; not energy-saving sleep) | 100 % available, but 0 active UEs and 0 RRC attempts; neighbours' handover failures rise, and per relation (NRCellRelation, v0.3.0) every handover toward it fails | Hard: looks like a quiet night |
-| Interference spike (e.g. external jammer, faulty nearby equipment) | CQI and MCS fall, BLER rises, throughput falls; PRB use and gNB power rise; from v0.3.0 (Little's law) active and connected UEs rise as sessions take longer, and abnormal DRB releases rise as sessions abandon | Medium |
-| Transport bottleneck (e.g. congested or degraded backhaul) | Every cell of one gNB: throughput and PRB use fall; PDCP delay rises (to its 20 ms limit, from about 1–2 ms); SINR normal; from v0.3.0 active and connected UEs and abnormal DRB releases rise | Medium: gNB-wide pattern |
+| Interference spike (e.g. external jammer, faulty nearby equipment) | CQI and MCS fall, BLER rises, throughput falls; PRB use and gNB power rise; from v0.3.0 (Little's law) active and connected UEs rise as sessions take longer, and abnormal DRB releases with them | Medium |
+| Transport bottleneck (e.g. congested or degraded backhaul) | Every cell of one gNB: throughput and PRB use fall; PDCP delay rises (to its 20 ms limit, from about 1–2 ms); SINR normal; from v0.3.0 active and connected UEs and abnormal DRB releases rise a little | Medium: gNB-wide pattern |
 | Gradual degradation (e.g. water in an antenna feeder, an ageing RF component) | SINR worsens a little each day (1.5 dB per day in the simulation; a fault lasts 1–3 days, so up to 4.5 dB); BLER creeps up and throughput falls; recovers when repaired | Hard: no sudden change; needs the cell's own history |
 
 **Active UEs under load (v0.3.0).** With Little's law (`engine.active_ues = "littles_law"`,
-ASSUMPTIONS.md L8) a session stays until its data is through, so a cell that serves its traffic
-more slowly holds more UEs at once; above 95 % load the excess sessions abandon. Measured in the
-fault windows of `tests/test_fault_signatures.py` (day 0, seed 42; mean per minute over the
-target cells, baseline = the same run without faults):
+ASSUMPTIONS.md L8) a session stays until its data is through, so a cell loaded above 70 % holds
+more UEs at once (up to 1.5 times); above 95 % load the excess sessions abandon (lost traffic,
+released normally). Measured in the fault windows of `tests/test_fault_signatures.py` (day 0,
+seed 42; mean per minute over the target cells, baseline = the same run without faults):
 
 | Fault (target cells) | Counter | v0.2.0 model: baseline → fault | v0.3.0: baseline → fault |
 |---|---|---|---|
-| Interference spike (1 cell) | `DRB.MeanActiveUeDl` | 70.9 → 70.9 | 114 → 276 (× 2.4) |
-| | `RRC.ConnMean` | 224 → 224 | 361 → 873 |
-| | `DRB.RelActNbr` | 0.48 → 1.8 | 0.93 → 110 |
-| | `RRC.ConnEstabAtt` | 112 → 112 | 111 → 108 |
-| | `DRB.UEThpDl` (kbit/s) | 340,364 → 1,823 | 340,652 → 679 |
-| Transport bottleneck (50 cells) | `DRB.MeanActiveUeDl` | 161 → 161 | 359 → 624 (× 1.7) |
-| | `RRC.ConnMean` | 319 → 319 | 706 → 1,235 |
-| | `DRB.RelActNbr` | 1.4 → 1.4 | 9.8 → 216 |
-| | `RRU.PrbDl` (%) | 50.4 → 33.4 | 50.4 → 32.0 |
+| Interference spike (1 cell) | `DRB.MeanActiveUeDl` | 70.9 → 70.9 | 70.9 → 105.8 (× 1.49) |
+| | `RRC.ConnMean` | 224 → 224 | 224 → 334 |
+| | `DRB.RelActNbr` | 0.48 → 1.77 | 0.48 → 2.55 |
+| | `RRC.ConnEstabAtt` | 112 → 112 | 112 → 112 |
+| | `DRB.UEThpDl` (kbit/s) | 340,364 → 1,823 | 340,175 → 1,220 |
+| Transport bottleneck (50 cells) | `DRB.MeanActiveUeDl` | 161 → 161 | 171 → 237 (× 1.38) |
+| | `RRC.ConnMean` | 319 → 319 | 338 → 469 |
+| | `DRB.RelActNbr` | 1.41 → 1.41 | 1.53 → 2.01 |
+| | `RRU.PrbDl` (%) | 50.4 → 33.4 | 50.4 → 32.1 |
 | Cell outage, sleeping cell | `DRB.MeanActiveUeDl` | → 0 | → 0 (unchanged) |
 
 RRC attempts (arrivals) do not change; DL PRB, served volume and throughput follow the v0.2.0
-model except where sessions abandon. Next to a sleeping cell the neighbours hold slightly fewer
-UEs (−0.6 %): the sleeping cell radiates only its idle channels, so they see less interference
-and serve their sessions faster.
+model except where sessions abandon. The abnormal releases rise with the session time (same
+hazard per second, more seconds at low SINR). Next to a sleeping cell the neighbours hold the
+same or slightly fewer UEs: the sleeping cell radiates only its idle channels, so they see less
+interference and serve their sessions faster.
 
 **Degradation rate.** The 1.5 dB per day (`faults.random.gradual_degradation.sinr_drift_db_per_day`)
 is a simulation setting, chosen so the drift shows within a fault's 1–3 days; it is faster than

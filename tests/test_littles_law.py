@@ -61,6 +61,18 @@ def test_stretch_is_processor_sharing_with_both_caps() -> None:
     assert ue_stretch(np.array([2.0]), 0.95, 100.0)[0] == pytest.approx(20.0)  # the rho cap
 
 
+def test_only_the_load_above_the_reference_stretches() -> None:
+    rho = np.array([0.0, 0.5, 0.7, 0.76, 0.8, 0.9, 1.2])
+    s = ue_stretch(rho, 0.95, 1.5, rho_ref=0.7)
+    np.testing.assert_allclose(s, [1.0, 1.0, 1.0, 1.25, 1.5, 1.5, 1.5])
+    assert ue_stretch(np.array([0.9]), 0.95, 10.0, rho_ref=0.7)[0] == pytest.approx(3.0)
+
+
+def test_scenario_1_stretch_settings() -> None:
+    m = parse_scenario(RAW).engine.model
+    assert (m.ue_stretch_rho_ref, m.ue_stretch_max, m.ue_stretch_rho_max) == (0.7, 1.5, 0.95)
+
+
 def test_only_the_load_above_the_cap_abandons() -> None:
     offered = np.array([0.0, 50.0, 95.0, 100.0, 190.0, 1e9])
     cap = np.full(6, 100.0)
@@ -110,7 +122,7 @@ def test_longer_sessions_raise_active_ues_not_arrivals_or_load(days) -> None:
     ues = [sum(r.active_ues.sum() for r in x) for x in (t, ll)]
     att = [sum(r.estab_att.sum() for r in x) for x in (t, ll)]
     prb = [np.mean([r.util_dl.mean() for r in x]) for x in (t, ll)]
-    assert 1.5 < ues[1] / ues[0] < 2.5
+    assert 1.02 < ues[1] / ues[0] < 1.15  # only the minutes above the reference load stretch
     assert att[1] == pytest.approx(att[0], rel=0.01)  # same arrivals
     assert prb[1] == pytest.approx(prb[0], rel=0.01)  # same carried load
 
@@ -124,12 +136,18 @@ def test_stretch_is_one_off_air_and_bounded(days) -> None:
     assert (s[d.faults.radio_off] == 1.0).all()
 
 
-def test_abandoning_sessions_release_their_drbs(days) -> None:
-    _, _, pipe, d = days["littles_law"]
-    s = pipe.engine.stretch(d.traffic, d.faults)
-    rel = pipe.engine._abandon_releases(d.results, s)
-    share = np.stack([r.abandoned_share for r in d.results])
-    assert (rel >= 0).all()
-    assert (rel[share == 0] == 0).all()
-    assert rel.sum() > 0
-    assert all(r.abandoned_share is None for r in days["traffic"][3].results)
+def test_abandonment_loses_traffic_but_releases_no_drb_abnormally(days) -> None:
+    """Users who give up are released normally (inactivity), so the abnormal-release hazard per
+    session second in the abandonment minutes stays that of the traffic model (C25, L8)."""
+    t = days["traffic"][3].results
+    ll = days["littles_law"][3].results
+    share = np.stack([r.abandoned_share for r in ll])
+    assert share.any()
+    assert all(r.abandoned_share is None for r in t)
+    sel = share > 0
+    hazard = [
+        np.stack([r.cu.drb_rel_act for r in x])[sel].sum()
+        / np.stack([r.cu.drb_session_s for r in x])[sel].sum()
+        for x in (t, ll)
+    ]
+    assert hazard[1] == pytest.approx(hazard[0], rel=0.1)

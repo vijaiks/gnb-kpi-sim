@@ -149,7 +149,9 @@ class ModelConfig(Strict):
     ho_cfra_share: float = Field(0.8, ge=0, le=1)
     # Active UEs from served load (engine.active_ues = "littles_law", ASSUMPTIONS.md L8)
     ue_stretch_rho_max: float = Field(0.95, gt=0, lt=1)  # load cap; above it sessions abandon
-    ue_stretch_max: float = Field(4.0, ge=1)  # cap on the time-in-system factor
+    ue_stretch_max: float = Field(1.5, ge=1)  # cap on the time-in-system factor
+    # reference load: the traffic model's active UEs hold up to it; only load above it stretches
+    ue_stretch_rho_ref: float = Field(0.7, ge=0, lt=1)
     pdcp_delay_base_ms: float = Field(1.0, gt=0)
     pdcp_sdu_kbit: float = Field(11.2, gt=0)
     gnb_baseband_w: float = Field(800.0, ge=0)

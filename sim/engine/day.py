@@ -123,7 +123,7 @@ class Engine:
             c_dl, _ = link_capacity_mbps(sinr, r, m, uplink=False)
             eff = c_dl * cap
             rho = np.divide(t.offered_dl_mbps[i], eff, out=np.zeros(n), where=eff > 0)
-            s = ue_stretch(rho, m.ue_stretch_rho_max, m.ue_stretch_max)
+            s = ue_stretch(rho, m.ue_stretch_rho_max, m.ue_stretch_max, m.ue_stretch_rho_ref)
             out[i] = s if off is None else np.where(off[i], 1.0, s)
         return out
 
@@ -189,7 +189,7 @@ class Engine:
             # per-second power of the cell's radio unit; the samples are not kept (memory)
             power_s[self._gnb_of[i]] += cell_power_s(res.prb_samples, res.outage, self._power[i])
             out.append(replace(res, prb_samples=None))
-        out = self._cu(t, out, faults, pre if pre is not None else t, stretch)
+        out = self._cu(t, out, faults, pre if pre is not None else t)
         gnbs = self._gnbs(out, power_s)
         if self._scn.engine.consistency_checks:
             for c, res in zip(self._topo.cells, out, strict=True):
@@ -200,19 +200,6 @@ class Engine:
                 if problems:
                     raise InvariantError(f"gNB {g.gnb_id}: " + "; ".join(problems))
         return out, gnbs
-
-    def _abandon_releases(self, out: list[CellMinutes], stretch: np.ndarray) -> np.ndarray:
-        """Abnormal DRB releases of abandoning sessions (L8), deterministic: rint(arrivals x
-        abandoned share x DRBs per context); arrivals per minute = UEs / stretch x 60 / tau."""
-        m = self._scn.engine.model
-        rows = []
-        for i, r in enumerate(out):
-            if r.abandoned_share is None:
-                rows.append(np.zeros(len(r.active_ues), dtype=np.int64))
-                continue
-            arrivals = r.active_ues / stretch[i] * 60.0 / m.active_session_s
-            rows.append(np.rint(arrivals * r.abandoned_share * m.drbs_per_context).astype(np.int64))
-        return np.stack(rows)
 
     def _cells_of(self, k: int) -> list[int]:
         return [i for i, g in enumerate(self._gnb_of) if g == k]
@@ -250,7 +237,6 @@ class Engine:
         out: list[CellMinutes],
         faults: DayFaults | None,
         pre: TrafficDay,
-        stretch: np.ndarray | None = None,
     ) -> list[CellMinutes]:
         m = self._scn.engine.model
         n_cells, n = len(out), len(t.grid)
@@ -291,8 +277,6 @@ class Engine:
             )
         else:
             rel = reest = np.zeros((n_cells, n), dtype=np.int64)
-        if stretch is not None:
-            rel = rel + self._abandon_releases(out, stretch)
         return [
             replace(
                 r,
