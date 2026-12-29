@@ -277,8 +277,8 @@ Known deviations (details and reasons in
 |---|---|
 | 0.1.0 (done) | Simulator, faults and labels, Kafka → ClickHouse pipeline, KPIs, dashboards, `make e2e` |
 | 0.2.0 (done, this release) | A DME-like data API; a sleeping-cell detection rApp scored against the fault labels; an energy-saving rApp with a simulator action handler (planned energy-saving sleep, not the sleeping_cell fault); `make e2e` checks the data API and the closed loop |
-| 0.3.0 (next) | Handover counters per neighbour relation (NRCellRelation); coordination between the rApps (energy saving avoids the neighbours of a confirmed sleeping cell), evaluated on seed 44 with the `in_fault` alarm fix; interrupted runs marked in `sim_runs` and `drop-run FORCE=1` |
-| later | Anomaly rApp; forecasting (models tracked in MLflow, a forecast topic); O-RAN SC Non-RT RIC integration (R1); observability and hardening (Prometheus, Loki, Tempo, alerts, an umbrella chart) |
+| 0.3.0 (next, Phase 5) | Handover counters per neighbour relation (NRCellRelation); active UEs from served load (Little's law); a sleeping-cell rApp that uses the per-relation failures; coordination between the rApps (energy saving avoids the neighbours of a confirmed sleeping cell); both rApps scored on fresh blind seeds (45 and 46) with the `in_fault` alarm fix; interrupted runs marked in `sim_runs`, `drop-run FORCE=1`; faster KPI queries |
+| later | Forecasting (Phase 6: models tracked in MLflow, a forecast topic); anomaly rApp; O-RAN SC Non-RT RIC integration (R1); observability and hardening (Phase 7: Prometheus, Loki, Tempo, alerts, an umbrella chart) |
 
 ## Development
 

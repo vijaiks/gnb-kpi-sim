@@ -5,6 +5,12 @@ All notable changes to this project are listed here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- **Phases renumbered:** Phase 5 is network realism and rApp coordination (v0.3.0), Forecasting
+  moves to Phase 6, Observability and hardening to Phase 7 (CLAUDE.md, docs/phase-prompts.md,
+  README roadmap).
+
 ## [0.2.0] - 2026-12-27
 
 v0.2.0 adds a DME-like data API, two rApps scored once on held-out seeds, and a simulator

@@ -9,7 +9,7 @@ object) and the schema registry (record schemas). Rules:
 - Values are bound query parameters, never text in SQL; the ClickHouse user is read-only.
 - Errors are RFC 7807 problem details (application/problem+json).
 - Fault labels are served only by /v1/faults, for scoring; PM records never carry them.
-- No authentication in dev (OAuth2 is in the backlog, Phase 6).
+- No authentication in dev (OAuth2 is in the backlog, Phase 7).
 
 Environment: CLICKHOUSE_HOST, CLICKHOUSE_PORT (8123), CLICKHOUSE_USER (data_api),
 CLICKHOUSE_PASSWORD, CLICKHOUSE_DATABASE (default), REDIS_URL, REDIS_PASSWORD,

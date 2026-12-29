@@ -34,7 +34,7 @@ spec:
   kafka:
     version: {{ required "kafkaVersion (from deploy/versions.env)" $v.kafkaVersion | quote }}
     listeners:
-      # Dev only: plaintext inside the cluster, no auth (TLS/SCRAM in Phase 6)
+      # Dev only: plaintext inside the cluster, no auth (TLS/SCRAM in Phase 7)
       - name: plain
         port: 9092
         type: internal

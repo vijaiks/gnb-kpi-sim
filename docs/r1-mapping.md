@@ -18,7 +18,7 @@ References:
 | R1 service (R1GAP clause; R1AP API) | Here | Gap |
 |---|---|---|
 | **Service management and exposure** (5.1): bootstrap, service registration and discovery (R1AP 6.1–6.4, CAPIF-based `published-apis`, `service-apis`) | None. The API is a fixed set of paths under `/v1`, described by `data_api/openapi.json` | No service registry; rApps are configured with the API's URL |
-| Authentication and authorization (5.1.6) | None in dev | OAuth2 client credentials: [backlog](backlog.md), Phase 6 |
+| Authentication and authorization (5.1.6) | None in dev | OAuth2 client credentials: [backlog](backlog.md), Phase 7 |
 | rApp registration (5.1.7) | None. `rapp_id` and `rapp_version` are fields of every `rapp.action.v1` record | No rApp lifecycle |
 | **Data registration** (5.2.2; R1AP 7.1 `data-registration/v1/production-capabilities`) | None. The data types are fixed in code and in `schemas/registry.json`. The simulator does not register what it produces | No production capabilities, producer constraints or deregistration |
 | **Data discovery** (5.2.3; R1AP 7.2 `data-discovery/v1/dme-types`, `.../dme-types/{dmeTypeId}`) | `GET /v1/datatypes`, `/v1/datatypes/{id}`, `/v1/datatypes/{id}/schema`. The data type id plays the DME type identifier; the schema is the registered (Apicurio) version pinned in `schemas/registry.json` | No "subscribe to DME type changes" (the catalogue is static) |
@@ -34,7 +34,7 @@ References:
 | **RAN OAM: performance management** (5.4.4, query performance information) | `/v1/pm` (TS 28.552 counters per ROP), `/v1/pm/latest`, `/v1/kpi` (TS 28.554 KPIs) | R1GAP leaves the query format open |
 | **RAN OAM: configuration management** (5.4.5, get schemas, read and write configuration; R1AP 8.1, 8.3) | Planned in P4.5: `control` records (`cell_sleep`, `cell_wake`) on `rapp.action.v1`, applied by the simulator, which answers with a `control_result` (`applied` with the effective ROP, or `rejected` with a reason) | An asynchronous request and answer on Kafka, not a synchronous "Write Configuration" on managed entities; no configuration read or schemas |
 | **O2-related** (5.5) | None | Out of scope |
-| **AI/ML workflow** (5.6): model registration, discovery, training, deployment | None in v0.2.0 (Phase 5: training and forecasting) | |
+| **AI/ML workflow** (5.6): model registration, discovery, training, deployment | None in v0.2.0 (Phase 6: training and forecasting) | |
 
 ## Data instance parameters
 
@@ -67,5 +67,5 @@ between the rApps and this API, or replace the client, without touching the dete
 - R1AP data jobs with the `STREAMING_KAFKA` delivery mode, returning the topic from
   `/v1/subscriptions`, and pull delivery built on the query endpoints;
 - CAPIF service registration and discovery for the API itself;
-- OAuth2 client credentials (backlog, Phase 6);
+- OAuth2 client credentials (backlog, Phase 7);
 - a CM "Write Configuration" front for the control records of P4.5.
