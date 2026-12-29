@@ -52,5 +52,6 @@ resources:
     cpu: "2"
     # a run peaks at about 1.42 GB RSS without actions and 1.50 GB replaying an action log
     # (2 days, output none); Kafka buffers come on top at speed max. 1536Mi was OOMKilled
-    # replaying es-dev2 (1451 control results) at speed max.
-    memory: 2Gi
+    # replaying es-dev2 (1451 control results) at speed max. v0.3.0 (NRCellRelation counters,
+    # Little's law): the 14-day replay of es-dev2 peaked at 1.65 GiB (cgroup memory.peak).
+    memory: 2560Mi
