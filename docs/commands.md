@@ -35,6 +35,7 @@ make down               # remove all releases, Strimzi CRDs and the sim, obs and
 kind delete cluster --name dev
 
 make e2e STOP_DEV=1     # from zero on a throwaway cluster kind-e2e: deploy, 7-day run, verify-run, data API, closed loop, delete
+make e2e STOP_DEV=1 CHAOS=1  # the same plus a broker freeze + kill during a run and a killed simulator (before each release)
                         # (KEEP=1 keeps a failed cluster, E2E_DAYS=N); details in docs/e2e.md
 ```
 
@@ -89,13 +90,18 @@ See [data-api.md](data-api.md) and [rapps.md](rapps.md).
 
 ```bash
 make verify-run RUN_ID=demo-7d       # PASS/FAIL: status, FINAL = delivered, no duplicates, grid,
-                                     # lag 0, no errors, every fault labelled, active_faults = labels
+                                     # lag 0, no errors, every fault labelled, active_faults = labels;
+                                     # lists consumer re-attaches; fails an interrupted run
 make pipeline-check RUN_ID=demo-7d   # rows, FINAL, unique keys, sim_runs, errors, lag, disk (OPTIMIZE=1)
 make pm-check RUN_ID=demo-7d         # rows, completeness, checksum and sim_runs entry of a run
 make drop-run RUN_ID=demo-7d TIMEOUT=120   # delete a run; waits for its end and lag 0, else refuses
-make wait-ingested RUN_ID=demo-7d    # run finished and lag 0 on every ClickHouse group (TIMEOUT, default 900 s)
+make drop-run RUN_ID=old FORCE=1     # a run left `running` with no final record: skips the status
+                                     # check only (lag 0 still; refuses while the sim runs it)
+make wait-ingested RUN_ID=demo-7d    # run finished and lag 0 on every ClickHouse group (TIMEOUT, default 900 s);
+                                     # re-attaches a consumer stuck for 30 s, recorded (REATTACH=0: off)
 make kafka-consumers                 # lag and partitions per ClickHouse consumer group
-make kafka-reattach                  # repair consumers that lost their partitions (docs/operations.md)
+make kafka-reattach                  # repair consumers that lost their partitions (docs/operations.md);
+                                     # recorded in ingest_repairs (for RUN_ID if given)
 make replay-errors                   # re-ingest server-class errors from pm_kafka_errors
 ```
 

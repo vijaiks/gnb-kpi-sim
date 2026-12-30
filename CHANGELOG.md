@@ -67,8 +67,32 @@ All notable changes to this project are listed here. The format follows
   too: no fewer bytes read with 19–24 keys per map, and slower (docs/operations.md).
 - **Grafana, Faults over KPIs:** table of the relations toward the selected cell with the most
   failed handovers over the time range.
+- **Interrupted runs:** on startup the simulator service publishes `run_interrupted` (status
+  `interrupted`) for every run its previous process left running (pod restart, OOMKilled, host
+  reboot). Its run events carry the Kafka header `sim.origin: service`, so a backfill Job's runs
+  are never marked. `make verify-run` fails such a run; `make drop-run` accepts it. Schema
+  `sim.run.v1-value` version 5 (BACKWARD).
+- **`make drop-run FORCE=1`** for a run left `running` with no final record: skips the
+  run-status check only; lag 0 is still required and it refuses while the simulator runs that run.
+- **Automatic consumer repair, recorded:** `make wait-ingested` (and drop-run, e2e) re-attaches a
+  ClickHouse Kafka table that stays stuck or unassigned for 30 s; every re-attach, automatic or
+  `make kafka-reattach`, is a row in `ingest_repairs` (migration 022), listed by verify-run and
+  pipeline-check.
+- **`make e2e CHAOS=1`** (before each release): the Kafka broker is frozen for 70 s and killed
+  during a run (exact rows and verify-run PASS required), and the simulator process is killed
+  mid-run (the run must end `interrupted`).
 
 ### Changed
+
+- **Stuck ClickHouse Kafka consumers, root cause:** ClickHouse 26.8 destroys Kafka consumers
+  without leaving the group (ClickHouse#104305); after a broker or ClickHouse restart under load
+  the group kept rebalancing and tables were left without partitions (2026-12-29 `p5b-mem14`,
+  reproduced in dev). Dev consumers now use a 10 s session (`kafka.client` in the ClickHouse
+  chart; was 45 s): all partitions back 70 s after a broker kill instead of tables left without
+  any. `make kafka-consumers` counts only live consumers (a destroyed consumer's row showed a
+  stale assignment). docs/operations.md.
+- **Kafka producer local queue 1 GiB → 256 MiB** (200,000 messages): during a 70 s broker
+  outage at speed max the simulator was OOMKilled; a full queue now slows the run instead.
 
 - **`make migrate` applies generated migrations last** (after every hand-written one), so the
   generated views and columns always see the final tables.
