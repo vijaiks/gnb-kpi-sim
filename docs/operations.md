@@ -42,6 +42,9 @@ and `pm_1m` grows by 13.6 % (6.8 → 7.8 GiB). `kpi_15m` over 90 days, all 150 c
 | column views, columns stored | 12.46 GiB | 6.3–7.2 s |
 
 For one day: 257–263 MiB → 156 MiB; one cell for one day (`kpi_cell_15m`): 2.46 → 1.63 MiB.
+Results compared with the map-reading views: `kpi_15m` for one day is byte-identical; `kpi_gnb_1h`
+over 7 days differs only in the last digit of 140 values (relative difference ≤ 1.8 × 10⁻¹⁵),
+from float summation order, and the new views give the same values on every run.
 A column whose counter stops being a KPI input stays on the table, unused, until dropped by hand.
 Bucketed Map serialization (`map_serialization_version = 'with_buckets'`, ClickHouse 26.8) was
 measured as the alternative on a 7-day copy: it read as much as the plain maps (260 MiB a day;
