@@ -21,6 +21,14 @@ data:
           <kafka_broker_list>{{ required "kafka.brokerList" .Values.kafka.brokerList }}</kafka_broker_list>
         </kafka_ran>
       </named_collections>
+      {{- with .Values.kafka.client }}
+      <!-- librdkafka settings of every Kafka engine consumer (dots written as underscores) -->
+      <kafka>
+        {{- range $k, $v := . }}
+        <{{ $k }}>{{ $v }}</{{ $k }}>
+        {{- end }}
+      </kafka>
+      {{- end }}
       {{- end }}
     </clickhouse>
   {{- if .Values.kafka.enabled }}

@@ -8,6 +8,10 @@
 #   the stop time when truncated; fault_periods.label_status = 'ok'), and pm_1m active_faults
 #   match the labels' target_dns and [start, end) exactly (fault_label_mismatch is empty).
 # Errors whose payload has no run_id cannot be attributed; they are reported, not failed on.
+# Consumer repairs of the run (re-attaches in default.ingest_repairs, automatic from
+# make wait-ingested or make kafka-reattach RUN_ID=...) are listed, not failed on: delivery is at
+# least once and FINAL removes copies, so the row checks above stay exact.
+# A run with status interrupted (the simulator process ended mid-run) fails.
 # Usage: verify-run.sh <kube-context> <namespace> <run-id>
 set -euo pipefail
 
@@ -49,6 +53,15 @@ SETTINGS optimize_aggregation_in_order = 1, max_threads = 4
 SQL
 )
 consumers="$("$(dirname "$0")/kafka-consumers.sh" "$CONTEXT" "$NS")"
+# shellcheck disable=SC2016  # $CLICKHOUSE_* must expand inside the pod, not locally
+repairs="$("${K[@]}" exec -i clickhouse-0 -- \
+  sh -c 'exec clickhouse-client --user "$CLICKHOUSE_USER" --password "$CLICKHOUSE_PASSWORD" "$@"' _ \
+  --param_run="$RUN_ID" --format TSV <<'SQL'
+SELECT formatDateTime(event_time, '%F %T'), source, kafka_table, reason, lag, partitions_held,
+       partitions_total
+FROM default.ingest_repairs WHERE run_id = {run:String} ORDER BY event_time
+SQL
+)"
 
 fails=0
 check() { # name, ok (0/1), detail
@@ -61,8 +74,10 @@ errors=$((parse_err + server_err))
 hint=""
 [ "$server_err" != 0 ] && hint=" (server errors: make replay-errors)"
 
+status_detail="$status"
+[ "$status" = interrupted ] && status_detail="interrupted: the simulator process ended mid-run (rows up to its last report only); make drop-run and run it again"
 echo "verify-run $RUN_ID"
-check "sim_runs status" "$status_ok" "$status"
+check "sim_runs status" "$status_ok" "$status_detail"
 check "rows FINAL = delivered" "$(ok test "$rows_final" = "$sim_rows")" "$rows_final / $sim_rows"
 check "no duplicate keys" "$(ok test "$unique_keys" = "$rows_final")" "unique $unique_keys"
 check "complete LDN x ROP grid" "$(ok test "$grid" = "$rows_final")" "grid $grid"
@@ -82,6 +97,13 @@ check "labels: start + end each" "$(ok test "$bad_labels" = 0)" \
   "$labelled faults/events, $bad_labels incomplete, $truncated truncated (see fault_periods)"
 check "active_faults = labels" "$(ok test "$((missing_in_pm + not_in_labels))" = 0)" \
   "missing in pm_1m $missing_in_pm, not in labels $not_in_labels (see fault_label_mismatch)"
+if [ -n "$repairs" ]; then
+  printf '  INFO  %-28s %s\n' "consumer repairs" "$(wc -l <<<"$repairs") re-attach(es) during this run (ingest_repairs):"
+  while IFS=$'\t' read -r t src table reason l held total; do
+    printf '          %s UTC  %-13s %-18s %s: lag %s, %s of %s partitions held\n' \
+      "$t" "$src" "$table" "$reason" "$l" "$held" "$total"
+  done <<<"$repairs"
+fi
 if [ "$unattributed" != 0 ]; then
   echo "  WARN  $unattributed pm_kafka_errors row(s) without a run_id (see default.pm_kafka_error_counts)"
 fi

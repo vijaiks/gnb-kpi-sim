@@ -56,6 +56,9 @@ livenessProbe:
 kafka:
   enabled: false
   brokerList: ""
+  # librdkafka settings for every Kafka engine consumer, rendered as <kafka> in config.d
+  # (names with underscores: session_timeout_ms). Empty: the librdkafka defaults.
+  client: {}
 
 # Server settings rendered into config.d/zz-gnb-kpi-sim.xml
 server:

@@ -7,6 +7,10 @@ in this process subscribes and applies them (sim/runner.py), so other clients ca
 simulator through the same channel. Responses are 202 with the status after the command was
 applied, or 409 if the runner rejected it (e.g. start while a run is active).
 
+On startup the service marks the runs its previous process left running as interrupted
+(run_interrupted on sim.run.v1; sim/output/recovery.py) and lists them in the status as
+``interrupted_runs``.
+
 Environment: SIM_CONFIG (config/scenario-1.v2.json), SIM_SCHEMAS (.), SIM_VALIDATE (sample),
 KAFKA_BOOTSTRAP_SERVERS, REDIS_URL, REDIS_PASSWORD (see sim/run.py).
 """
@@ -125,6 +129,7 @@ def create_app(build: Callable[[], tuple[Runner, Bus]] | None = None) -> FastAPI
 def build_from_env() -> tuple[Runner, Bus]:
     from sim.config import config_hash, parse_scenario, read_config
     from sim.output import RecordValidator
+    from sim.output.recovery import SERVICE_ORIGIN, mark_interrupted
     from sim.output.redis_latest import redis_client
     from sim.run import live_source, make_cache, make_writer, schema_paths
     from sim.runner import RedisBus
@@ -136,17 +141,28 @@ def build_from_env() -> tuple[Runner, Bus]:
     client = redis_client(os.environ.get("REDIS_URL", r.url), os.environ.get("REDIS_PASSWORD"))
     client.ping()  # fail fast: the pod restarts until Redis is reachable
     bus = RedisBus(client, r.control_channel, r.status_key)
+    # Fails the startup (the pod restarts) while Kafka is unreachable, like Redis above.
+    recovery_writer = make_writer("kafka", scn, schemas, origin=SERVICE_ORIGIN)
+    try:
+        interrupted = mark_interrupted(
+            os.environ.get("KAFKA_BOOTSTRAP_SERVERS", scn.output.kafka.bootstrap_servers),
+            scn.output.kafka.topics["run"],
+            recovery_writer,  # type: ignore[arg-type]
+        )
+    finally:
+        recovery_writer.close()
     runner = Runner(
         scn,
         config_hash(raw),
         bus,
-        make_writer=lambda: make_writer("kafka", scn, schemas),
+        make_writer=lambda: make_writer("kafka", scn, schemas, origin=SERVICE_ORIGIN),
         make_validator=lambda: RecordValidator(
             schemas["pm"],
             mode=os.environ.get("SIM_VALIDATE", "sample"),  # type: ignore[arg-type]
         ),
         make_cache=lambda: make_cache(scn),
         make_actions=lambda run_id: live_source(scn, run_id),
+        interrupted_runs=interrupted,
     )
     return runner, bus
 

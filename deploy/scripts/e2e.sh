@@ -10,6 +10,12 @@
 #   -> closed loop: a paced 1-day run (speed 60), one cell_sleep and one cell_wake on an n78
 #      cell without a fault (deploy/scripts/closed-loop-smoke.py in the sim pod), then both
 #      control_results applied and VS.EsSleepTime = 60 on exactly the ROPs in between
+#   -> CHAOS=1 only (before each release, not every e2e):
+#      a 1-day run whose Kafka broker is frozen (SIGSTOP) for 70 s and then killed (SIGKILL; the
+#      container restarts): wait-ingested re-attaches any consumer left without partitions,
+#      then the exact row count and verify-run must pass, and the repairs are listed;
+#      a run whose simulator process is killed (SIGKILL, as an OOM kill) must end interrupted:
+#      sim_runs status interrupted, verify-run fails on it, drop-run accepts it
 #   -> make down -> kind delete cluster
 #
 # One command, exit 1 on any failure, per-step and total times at the end. While it runs it
@@ -18,7 +24,7 @@
 #
 # The dev cluster is never touched silently: if it is running, e2e refuses unless STOP_DEV=1,
 # which stops dev's node containers for the run and starts them again at the end (data kept).
-# Env: E2E_CLUSTER (e2e), E2E_DAYS (7), STOP_DEV (0), DEV_CLUSTER (dev), KEEP (0: on failure,
+# Env: E2E_CLUSTER (e2e), E2E_DAYS (7), STOP_DEV (0), CHAOS (0), DEV_CLUSTER (dev), KEEP (0: on failure,
 #      1 keeps the e2e cluster for debugging), E2E_MIN_FREE_GIB (10), E2E_RUN_TIMEOUT (7200 s),
 #      E2E_FAIL_AT (test the cleanup: fail the step whose name starts with this, e.g. "make migrate")
 set -euo pipefail
@@ -30,6 +36,7 @@ DEV="${DEV_CLUSTER:-dev}"
 DAYS="${E2E_DAYS:-7}"
 RUN_ID="e2e-${DAYS}d"
 STOP_DEV="${STOP_DEV:-0}"
+CHAOS="${CHAOS:-0}"
 KEEP="${KEEP:-0}"
 MIN_FREE_GIB="${E2E_MIN_FREE_GIB:-10}"
 RUN_TIMEOUT="${E2E_RUN_TIMEOUT:-7200}"
@@ -303,6 +310,93 @@ if ! { [ "$n_res" = 2 ] && [ "$n_applied" = 2 ] && [ "$asleep" = "$expect" ] &&
   [ "$asleep" -gt 0 ] && [ "$edges" = 1 ]; }; then
   echo "closed loop check failed" >&2
   exit 1
+fi
+
+# ---------------------------------------------------------------- CHAOS=1
+pod_node() { kubectl --context "$CTX" -n "$1" get pod "$2" -o jsonpath='{.spec.nodeName}'; }
+if [ "$CHAOS" = 1 ]; then
+  CHAOS_ID="e2e-chaos"
+  step "chaos: run $CHAOS_ID (1 day), broker frozen 70 s then killed"
+  "${M[@]}" sim-ctl ARGS="start --run-id $CHAOS_ID --mode accelerated --speed max --days 1"
+  sleep 20
+  broker_node="$(pod_node data ran-kafka-dual-role-0)"
+  restarts0="$(kubectl --context "$CTX" -n data get pod ran-kafka-dual-role-0 \
+    -o jsonpath='{.status.containerStatuses[0].restartCount}')"
+  echo "$(date -u +%T) SIGSTOP the broker (node $broker_node)"
+  docker exec "$broker_node" pkill -STOP -f '[k]afka.Kafka'
+  sleep 70
+  echo "$(date -u +%T) SIGKILL the broker"
+  docker exec "$broker_node" pkill -KILL -f '[k]afka.Kafka'
+  for _ in $(seq 60); do
+    r="$(kubectl --context "$CTX" -n data get pod ran-kafka-dual-role-0 \
+      -o jsonpath='{.status.containerStatuses[0].restartCount}' 2>/dev/null || echo "$restarts0")"
+    [ "$r" != "$restarts0" ] && break
+    sleep 5
+  done
+  kubectl --context "$CTX" -n data wait --for=condition=Ready pod/ran-kafka-dual-role-0 --timeout=300s
+  "${M[@]}" sim-ctl ARGS="wait --timeout $RUN_TIMEOUT" | tee "$WORK/chaos.json"
+  state="$(sed -n 's/^ *"state": "\([a-z]*\)".*/\1/p' "$WORK/chaos.json")"
+  [ "$state" = completed ] || { echo "chaos run ended in state '$state', expected completed" >&2; exit 1; }
+
+  step "chaos: wait until ingested (re-attaches stuck consumers)"
+  deploy/scripts/wait-ingested.sh "$CTX" data "$CHAOS_ID" 900
+  expected1="$(uv run --locked python -c "
+from pathlib import Path
+from sim.tools.golden import expected_pm_rows
+print(expected_pm_rows(Path('config/scenario-1.v2.json'), 1))")"
+  rows="$(RUN_ID="$CHAOS_ID" ch <<'SQL'
+SELECT count() FROM default.pm_1m FINAL WHERE run_id = {run:String}
+SQL
+)"
+  echo "pm_1m FINAL rows: $rows, expected $expected1"
+  [ "$rows" = "$expected1" ] || { echo "row count mismatch after the broker restart" >&2; exit 1; }
+
+  step "chaos: make verify-run $CHAOS_ID"
+  "${M[@]}" verify-run RUN_ID="$CHAOS_ID" | tee "$WORK/chaos-verify.txt"
+  repairs="$(RUN_ID="$CHAOS_ID" ch <<'SQL'
+SELECT count() FROM default.ingest_repairs WHERE run_id = {run:String}
+SQL
+)"
+  echo "  chaos: broker frozen 70 s + killed; rows exact, verify-run PASS, $repairs consumer re-attach(es)" |
+    tee -a "$WORK/final"
+
+  INT_ID="e2e-interrupted"
+  step "chaos: run $INT_ID, simulator process killed mid-run"
+  "${M[@]}" sim-ctl ARGS="start --run-id $INT_ID --mode accelerated --speed max --days 1"
+  sleep 15
+  sim_pod="$(kubectl --context "$CTX" -n sim get pods -l app.kubernetes.io/name=sim \
+    -o jsonpath='{.items[0].metadata.name}')"
+  echo "$(date -u +%T) SIGKILL the simulator process (pod $sim_pod)"
+  docker exec "$(pod_node sim "$sim_pod")" pkill -KILL -f '[u]vicorn sim.api.app'
+  sleep 5
+  kubectl --context "$CTX" -n sim wait --for=condition=Ready "pod/$sim_pod" --timeout=300s
+  found=0
+  for _ in $(seq 24); do # the new process marks it on startup, before it serves the status
+    if "${M[@]}" sim-ctl ARGS="status" 2>/dev/null | grep -A3 '"interrupted_runs"' >"$WORK/int.txt" &&
+      grep -q "\"$INT_ID\"" "$WORK/int.txt"; then
+      found=1
+      break
+    fi
+    sleep 5
+  done
+  cat "$WORK/int.txt"
+  [ "$found" = 1 ] || { echo "the restarted simulator did not report $INT_ID as interrupted" >&2; exit 1; }
+  deploy/scripts/wait-ingested.sh "$CTX" data "$INT_ID" 300
+  status="$(RUN_ID="$INT_ID" ch <<'SQL'
+SELECT any(status) FROM default.sim_runs FINAL WHERE run_id = {run:String}
+SQL
+)"
+  echo "sim_runs status of $INT_ID: $status"
+  [ "$status" = interrupted ] || { echo "expected status interrupted" >&2; exit 1; }
+  if "${M[@]}" verify-run RUN_ID="$INT_ID" >"$WORK/int-verify.txt" 2>&1; then
+    cat "$WORK/int-verify.txt"
+    echo "verify-run passed an interrupted run" >&2
+    exit 1
+  fi
+  grep "sim_runs status" "$WORK/int-verify.txt"
+  "${M[@]}" drop-run RUN_ID="$INT_ID"
+  echo "  chaos: simulator killed mid-run -> interrupted, verify-run FAIL (expected), drop-run ok" |
+    tee -a "$WORK/final"
 fi
 
 # ---------------------------------------------------------------- teardown
