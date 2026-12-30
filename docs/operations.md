@@ -77,12 +77,12 @@ the maps hold 19–24 keys) and the query took twice as long, so it is not used.
   |---|---|---|
   | restarted (pod deleted, ~5 s down) | no effect | |
   | frozen 3.5 min (SIGSTOP), then resumed | recovered by itself 35 s after | |
-  | frozen 70 s, then killed (SIGKILL) | `pm_kafka` flapped for 6 min; `sim_run_kafka` and `ran_event_kafka` without partitions 13 min later, until re-attached | all partitions 70 s after the kill, stable over the next 7 min |
+  | frozen 70 s, then killed (SIGKILL) | `pm_kafka` flapped for 6 min; `sim_run_kafka` and `ran_event_kafka` without partitions 13 min later, until re-attached | dev, 2 trials: all partitions about 70 s after the kill, stable over the next 7–10 min. `make e2e CHAOS=1`: `pm_kafka` and `sim_run_kafka` held no partitions when the run ended, about a minute after the kill, and were re-attached 37 s later (not left to recover by themselves) |
 
 - **Setting.** Dev runs the consumers with `session_timeout_ms: 10000` and
   `heartbeat_interval_ms: 3000` (`kafka.client` in `deploy/helm/clickhouse/values-dev.yaml`,
   rendered as `<kafka>` in the server config), so a destroyed consumer leaves the group within
-  10 s.
+  10 s. It shortens the episode; it does not prevent it, so the automatic repair below stays.
 - **Automatic repair.** `make wait-ingested` (also inside `make drop-run` and `make e2e`)
   re-attaches a table that stays `stuck` or `unassigned` for 30 s (`REATTACH_AFTER`; at most
   once per table per wait; `REATTACH=0` turns it off). It prints the repair, and records it in

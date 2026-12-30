@@ -88,8 +88,9 @@ All notable changes to this project are listed here. The format follows
   without leaving the group (ClickHouse#104305); after a broker or ClickHouse restart under load
   the group kept rebalancing and tables were left without partitions (2026-12-29 `p5b-mem14`,
   reproduced in dev). Dev consumers now use a 10 s session (`kafka.client` in the ClickHouse
-  chart; was 45 s): all partitions back 70 s after a broker kill instead of tables left without
-  any. `make kafka-consumers` counts only live consumers (a destroyed consumer's row showed a
+  chart; was 45 s): in two dev trials all partitions were back about 70 s after a broker kill,
+  instead of tables left without any for 13 min; the automatic re-attach covers the rest (it
+  repaired two tables in `make e2e CHAOS=1`). `make kafka-consumers` counts only live consumers (a destroyed consumer's row showed a
   stale assignment). docs/operations.md.
 - **Kafka producer local queue 1 GiB → 256 MiB** (200,000 messages): during a 70 s broker
   outage at speed max the simulator was OOMKilled; a full queue now slows the run instead.
