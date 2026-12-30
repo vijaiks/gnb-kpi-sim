@@ -71,7 +71,7 @@ def test_variables_chain_run_gnb_cell_and_the_fault_table_flags_label_status() -
     assert "${run}" in v["cell"]["query"]["rawSql"] and "${gnb}" in v["cell"]["query"]["rawSql"]
     link = FAULTS["links"][0]["url"]
     assert "from=${run_from_ms}" in link and "to=${run_to_ms}" in link
-    table = next(p for p in FAULTS["panels"] if p["type"] == "table")
+    table = next(p for p in FAULTS["panels"] if p["id"] == 13)  # the fault table
     assert "label_status" in table["targets"][0]["rawSql"]
     over = next(
         o for o in table["fieldConfig"]["overrides"] if o["matcher"]["options"] == "label_status"
@@ -101,7 +101,7 @@ def test_cell_panels_filter_on_the_cell_dns() -> None:
     assert len(cell) == 6
     for sql in cell:
         assert "du_ldn = '${du_ldn}', cu_ldn = '${cu_ldn}'" in sql
-    assert not any("cell_id = '${cell}'" in s for s in sqls(FAULTS))
+    assert not any(re.search(r"(?<!target_)cell_id = '\$\{cell\}'", s) for s in sqls(FAULTS))
     # cell counters from the pm rollup: filtered on the DN (pushed down to the pm_1m sort key)
     pm_cell = {
         p["title"]: p["targets"][0]["rawSql"]
@@ -117,3 +117,22 @@ def test_cell_panels_filter_on_the_cell_dns() -> None:
         "meas_obj_class = 'NRCellCU' AND meas_obj_ldn = '${cu_ldn}'"
         in pm_cell["RRC attempts (RRC.ConnEstabAtt)"]
     )
+
+
+def test_relations_toward_the_cell_panel() -> None:
+    """Failed handovers toward the selected cell, per source relation, over the time range: the
+    sources are read by their CU DNs (from the topology neighbour lists), so only their granules
+    are read, and the target is the cell's CU DN."""
+    p = next(p for p in FAULTS["panels"] if p["id"] == 16)
+    assert p["type"] == "table" and "${cell}" in p["title"]
+    sql = p["targets"][0]["rawSql"]
+    assert (
+        "FROM default.pm_relation_1m(run_id = '${run}', from = $__fromTime, to = $__toTime)" in sql
+    )
+    assert "has(neighbour_dns, '${cu_ldn}')" in sql and "target_ldn = '${cu_ldn}'" in sql
+    assert "WHERE cell_ldn IN (SELECT dn FROM default.topology FINAL WHERE run_id = '${run}'" in sql
+    assert '"HO attempts" - "HO successes" AS "Failed HOs"' in sql
+    assert 'ORDER BY "Failed HOs" DESC' in sql and "LIMIT 10" in sql
+    rows = [x for x in FAULTS["panels"] if x["type"] == "row"]
+    cell_row, gnb_row = rows[0]["gridPos"]["y"], rows[1]["gridPos"]["y"]
+    assert cell_row < p["gridPos"]["y"] < gnb_row

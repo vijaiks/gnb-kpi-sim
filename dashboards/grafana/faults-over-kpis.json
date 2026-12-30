@@ -836,6 +836,97 @@
       }
     },
     {
+      "id": 16,
+      "type": "table",
+      "title": "Handovers toward ${cell}: relations with the most failures",
+      "description": "Intra-gNB handovers from each neighbour toward this cell (NRCellRelation MM.HoExeIntraReq / MM.HoExeIntraSucc, summed over the time range: pick the period with the time picker). Failed = Req - Succ (TS 28.552 has no intra-gNB failure counter); HO SR = relation_ho_success_rate (operator KPI, based on 28.554 6.6.1, per NRCellRelation). Top 10 by failures.",
+      "gridPos": {
+        "h": 8,
+        "w": 24,
+        "x": 0,
+        "y": 33
+      },
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "clickhouse"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "clickhouse"
+          },
+          "editorType": "sql",
+          "format": 1,
+          "queryType": "table",
+          "rawSql": "SELECT cell_id AS \"Source cell\",\n    sum(counters['MM.HoExeIntraReq']) AS \"HO attempts\",\n    sum(counters['MM.HoExeIntraSucc']) AS \"HO successes\",\n    \"HO attempts\" - \"HO successes\" AS \"Failed HOs\",\n    100 * \"HO successes\" / nullIf(\"HO attempts\", 0) AS \"HO SR\"\nFROM default.pm_relation_1m(run_id = '${run}', from = $__fromTime, to = $__toTime)\nWHERE cell_ldn IN (SELECT dn FROM default.topology FINAL WHERE run_id = '${run}'\n        AND meas_obj_class = 'NRCellCU' AND has(neighbour_dns, '${cu_ldn}'))\n    AND target_ldn = '${cu_ldn}'\nGROUP BY cell_id, meas_obj_ldn\nORDER BY \"Failed HOs\" DESC, \"Source cell\"\nLIMIT 10"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "align": "auto",
+            "cellOptions": {
+              "type": "auto"
+            }
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Failed HOs"
+            },
+            "properties": [
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "color-background"
+                }
+              },
+              {
+                "id": "thresholds",
+                "value": {
+                  "mode": "absolute",
+                  "steps": [
+                    {
+                      "color": "green",
+                      "value": null
+                    },
+                    {
+                      "color": "orange",
+                      "value": 1
+                    }
+                  ]
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "HO SR"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "percent"
+              },
+              {
+                "id": "decimals",
+                "value": 1
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm"
+      }
+    },
+    {
       "id": 101,
       "type": "row",
       "title": "gNB ${gnb}",
@@ -844,7 +935,7 @@
         "h": 1,
         "w": 24,
         "x": 0,
-        "y": 33
+        "y": 41
       },
       "panels": []
     },
@@ -857,7 +948,7 @@
         "h": 8,
         "w": 12,
         "x": 0,
-        "y": 34
+        "y": 42
       },
       "datasource": {
         "type": "grafana-clickhouse-datasource",
@@ -909,7 +1000,7 @@
         "h": 8,
         "w": 12,
         "x": 12,
-        "y": 34
+        "y": 42
       },
       "datasource": {
         "type": "grafana-clickhouse-datasource",
@@ -961,7 +1052,7 @@
         "h": 8,
         "w": 12,
         "x": 0,
-        "y": 42
+        "y": 50
       },
       "datasource": {
         "type": "grafana-clickhouse-datasource",
@@ -1012,7 +1103,7 @@
         "h": 8,
         "w": 12,
         "x": 12,
-        "y": 42
+        "y": 50
       },
       "datasource": {
         "type": "grafana-clickhouse-datasource",
@@ -1063,7 +1154,7 @@
         "h": 1,
         "w": 24,
         "x": 0,
-        "y": 50
+        "y": 58
       },
       "panels": []
     },
@@ -1076,7 +1167,7 @@
         "h": 4,
         "w": 6,
         "x": 0,
-        "y": 51
+        "y": 59
       },
       "datasource": {
         "type": "grafana-clickhouse-datasource",
@@ -1135,7 +1226,7 @@
         "h": 4,
         "w": 6,
         "x": 6,
-        "y": 51
+        "y": 59
       },
       "datasource": {
         "type": "grafana-clickhouse-datasource",
@@ -1194,7 +1285,7 @@
         "h": 9,
         "w": 24,
         "x": 0,
-        "y": 55
+        "y": 63
       },
       "datasource": {
         "type": "grafana-clickhouse-datasource",
