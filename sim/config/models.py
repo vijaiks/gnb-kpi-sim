@@ -586,15 +586,11 @@ class PmConfig(Strict):
                 errors.append(
                     f"weight {e.weight} of {e.name} must be a scalar counter of {cls_name}"
                 )
-        relation = {m.name for m in self.relation_measurements}
         for kpi in self.derived_kpis_clickhouse:
             errors += self._kpi_form_errors(kpi)
             if kpi.level == "relation":
-                for n in kpi.counter_names():
-                    if n not in relation:
-                        errors.append(
-                            f"relation-level KPI {kpi.id} uses {n} (not an NRCellRelation counter)"
-                        )
+                # counters that are not NRCellRelation measurements of this config (e.g. relations
+                # switched off) leave the KPI pending in kpi_catalog (gen_sql), not an error
                 for f in kpi.factors or []:
                     if f.per_rop:
                         errors.append(f"relation-level KPI {kpi.id}: per_rop is not supported")

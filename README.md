@@ -235,8 +235,10 @@ pinned below 2.5 because a numpy minor version can change sampling. Details:
   throughput formula, so rollups can compute throughput exactly).
 - **KPIs:** TS 28.554 (V20.3.0 for the formulas cited in `sim/engine/ASSUMPTIONS.md`),
   computed in ClickHouse views; `kpi_catalog` lists each KPI with its clause and formula.
-  Six operator KPIs are built from TS 28.552 counters and marked as such: DL and UL residual
-  BLER, DL initial BLER, RRC setup success rate, and mean DL and UL PRB utilisation.
+  Eight operator KPIs are built from TS 28.552 counters and marked as such: DL and UL residual
+  BLER, DL initial BLER, RRC setup success rate, mean DL and UL PRB utilisation, the share of
+  established DRBs not released abnormally (based on TS 28.554 6.5.2), and the intra-gNB
+  handover success rate per NRCellRelation (based on TS 28.554 6.6.1).
 - **Records:** one JSON record per managed object and ROP, with a 3GPP-style DN
   (`ManagedElement=…,GNBDUFunction=…,NRCellDU=…`), validated against
   `schemas/pm-record.schema.json`. This is not the TS 32.432 XML file format. Per-relation

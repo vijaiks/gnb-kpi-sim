@@ -13,7 +13,7 @@
   pm_relation_1h, the same rolled up with the relation measurements' rules.
 - 007_kpi_views.sql: first the KPI input columns of pm_1m: one MATERIALIZED column per counter
   the available KPIs read (kpi__<name>, ZSTD), so a KPI query reads those columns instead of
-  the whole counters / dists / vendor_ext maps (ASSUMPTIONS.md C33). Then one column per KPI of
+  the whole counters / dists / vendor_ext maps (docs/operations.md). Then one column per KPI of
   pm.derived_kpis_clickhouse whose counters are all produced. kpi_15m / kpi_1h: one row per
   cell and period (level "cell" KPIs); kpi_gnb_15m / kpi_gnb_1h: one row per gNB and period
   (level "gnb" KPIs, over all managed objects of the gNB); kpi_cell_15m / kpi_cell_1h: the cell
@@ -320,6 +320,11 @@ def _kpi_available(scn: Scenario, kpi: DerivedKpi) -> tuple[bool, str]:
     missing = sorted({n for n in kpi.counter_names() if not _produced(scn, n)})
     if missing:
         return False, "pending: counters not produced yet: " + ", ".join(missing)
+    if kpi.level == "relation":
+        relation = {m.name for m in scn.pm.relation_measurements}
+        missing = sorted({n for n in kpi.counter_names() if n not in relation})
+        if missing:
+            return False, "pending: not NRCellRelation measurements: " + ", ".join(missing)
     return True, "available"
 
 

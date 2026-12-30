@@ -16,6 +16,37 @@ table. Messages that really are malformed fail again and stay listed.
 `server_errors` (memory limit, timeout: the message may be fine). `make verify-run` fails when the
 run has any error rows; `make replay-errors` re-ingests only the server-class ones.
 
+## Migrations and the KPI input columns
+
+`make migrate` applies the hand-written migrations in filename order, then the generated ones
+(006 rollups and relation views, 007 KPI columns and views, from `make gen-sql`). The generated
+files therefore always see the final `pm_1m`; they are re-applied whenever their content changes.
+
+Migration 007 adds one column per counter that a cell or gNB KPI reads (`kpi__RRC_ConnEstabAtt`,
+`kpi__RRU_PrbTotDlDist`, ...: 34 in scenario 1), `MATERIALIZED` from the counter maps and
+compressed with ZSTD. The KPI views read those columns instead of the whole `counters`, `dists`
+and `vendor_ext` maps. Rows inserted after the migration store them. Older parts compute them
+from the maps on every read: the results are the same, but slower than before the migration.
+So after `make migrate` on a cluster with existing runs, run:
+
+    make materialize-kpi-columns            # every run that lacks them; or RUN_ID=...
+
+It rewrites only the runs (partitions) that lack a column, one mutation per run, and is a no-op
+when nothing is left. Measured on the 90-day run `p4-90d-s43` in dev (39.7 M rows): about 70 s,
+and `pm_1m` grows by 13.6 % (6.8 → 7.8 GiB). `kpi_15m` over 90 days, all 150 cells:
+
+| | data read | time |
+|---|---|---|
+| map-reading views (before) | 19.08 GiB | 34 s (one run) |
+| column views, columns not yet stored | 19.08 GiB | 53–56 s |
+| column views, columns stored | 12.46 GiB | 6.3–7.2 s |
+
+For one day: 257–263 MiB → 156 MiB; one cell for one day (`kpi_cell_15m`): 2.46 → 1.63 MiB.
+A column whose counter stops being a KPI input stays on the table, unused, until dropped by hand.
+Bucketed Map serialization (`map_serialization_version = 'with_buckets'`, ClickHouse 26.8) was
+measured as the alternative on a 7-day copy: it read as much as the plain maps (260 MiB a day;
+the maps hold 19–24 keys) and the query took twice as long, so it is not used.
+
 ## Troubleshooting
 
 **A run never finishes ingesting after a Kafka broker restart.**

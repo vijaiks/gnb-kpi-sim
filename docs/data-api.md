@@ -27,19 +27,29 @@ only, a 60 s and 2 GB limit per query, and at most 8 concurrent queries.
 
 | Path | What | Source |
 |---|---|---|
-| `GET /v1/datatypes` | Data type catalogue: `pm`, `kpi`, `topology`, `run`, `fault`, `action` | code + `schemas/registry.json` |
+| `GET /v1/datatypes` | Data type catalogue: `pm`, `relation`, `kpi`, `topology`, `run`, `fault`, `action` | code + `schemas/registry.json` |
 | `GET /v1/datatypes/{id}` | One data type; for `kpi`, the KPI catalogue (formula, clause, unit, level) | ClickHouse `kpi_catalog` |
 | `GET /v1/datatypes/{id}/schema` | JSON schema of the records, at the version pinned in `schemas/registry.json` | schema registry (cached; 503 if it cannot be reached) |
 | `GET /v1/subscriptions` | Streaming delivery: the Kafka topic, key and schema of each data type (read-only list; see below) | code |
 | `GET /v1/runs` | Runs and their state | `sim_runs` |
 | `GET /v1/topology` | Managed objects of a run: cells, carriers, personas, neighbours, site time zone (`timezone`, IANA; null for topology published before topology schema version 3) | `topology` |
-| `GET /v1/pm` | 1-minute PM records (TS 28.552), in the record shape, without labels | `pm_1m` |
+| `GET /v1/pm` | 1-minute PM records (TS 28.552), in the record shape, without labels; NRCellCU records carry their `relations` array | `pm_1m` |
+| `GET /v1/relations` | NRCellRelation measurements (`MM.HoExeIntraReq/Succ` per neighbour relation), one item per relation and period: 1 min, or rolled up per 15 min / 1 h; with the source cell (`cell_id`, `cell_ldn`) and the target cell (`target_cell_id`, `target_ldn`); filters `gnb_id`, `cell_id`, `target_cell_id`, `dn`, `measurements` | `pm_relation_1m`, `pm_relation_15m`, `pm_relation_1h` |
 | `GET /v1/pm/latest` | Newest PM record of each object (paced runs only) | Redis `pm:latest:{dn}` |
-| `GET /v1/kpi` | KPIs per cell or gNB, 15 min or 1 h | KPI views (`kpi_15m`, `kpi_cell_1h`, `kpi_gnb_15m`, ...) |
+| `GET /v1/kpi` | KPIs per cell, gNB or NRCellRelation (`level=relation`: `cell_id` is the source cell, `target_cell_id` the target), 15 min or 1 h | KPI views (`kpi_15m`, `kpi_cell_1h`, `kpi_gnb_15m`, `kpi_relation_15m`, ...) |
 | `GET /v1/actions` | rApp alerts, control requests and control results (`rapp.action.v1`), by `data_time` | `rapp_actions` |
 | `GET /v1/faults` | Fault labels: **evaluation data**, for scoring only | `fault_periods` |
 
 How each endpoint maps to the O-RAN R1 services, and what is missing: [r1-mapping.md](r1-mapping.md).
+
+**Relations.** On `ran.pm.v1` the NRCellRelation measurements travel in the `relations` array
+of their NRCellCU record (ASSUMPTIONS.md C31), so the `relation` data type has no stream of its
+own. `/v1/relations` serves them one relation per item, like separate records. All relations
+are intra-gNB; failures are `MM.HoExeIntraReq − MM.HoExeIntraSucc` (TS 28.552 has no intra-gNB
+failure measurement). For example, the handovers toward one cell per hour:
+`/v1/relations?run_id=R&from=…&to=…&granularity=1h&target_cell_id=gnb1001-c039`. The
+per-relation KPI `relation_ho_success_rate` (operator KPI, based on TS 28.554 6.6.1) is at
+`/v1/kpi?level=relation`.
 
 `/v1/subscriptions` lists delivery details only: which topic carries a data type, its key
 and its schema. A consumer then reads the topic directly. Unlike a real DME, the API has no
@@ -64,7 +74,8 @@ still in the table.
   window is at most 31 days. Every time in a response is UTC with `Z`.
 - **Pagination.** Each list is ordered by a unique key:
   - `/v1/pm`: `begin_time`, then DN
-  - `/v1/kpi`: period start, then cell or gNB
+  - `/v1/relations`: period start, then relation DN
+  - `/v1/kpi`: period start, then cell, gNB or relation DN
   - `/v1/topology`: class, then DN
   - `/v1/faults`: start, then fault id
   - `/v1/runs`: run id

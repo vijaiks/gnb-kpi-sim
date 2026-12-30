@@ -196,8 +196,17 @@ def test_relation_and_complement_kpis_are_validated() -> None:
     raw = json.loads(CONFIG.read_text())
     k = next(x for x in raw["pm"]["derived_kpis_clickhouse"] if x["id"] == "drb_retainability")
     k["level"] = "relation"
-    with pytest.raises(ConfigError, match="not an NRCellRelation counter"):
-        parse_scenario(raw)
+    scn = parse_scenario(raw)  # valid, but pending: its counters are not relation measurements
+    k = next(x for x in scn.pm.derived_kpis_clickhouse if x.id == "drb_retainability")
+    assert _kpi_available(scn, k) == (
+        False, "pending: not NRCellRelation measurements: DRB.RelActNbr, DRB.SessionTime"
+    )  # fmt: skip
+    raw = json.loads(CONFIG.read_text())
+    del raw["pm"]["phase_v1_ran"]["NRCellRelation"]  # relations off: no relation views or KPIs
+    out = render(parse_scenario(raw), "c")
+    assert "VIEW default.pm_relation_1m" not in out[ROLLUPS_FILE]
+    assert "VIEW default.kpi_relation" not in out[KPI_FILE]
+    assert "'relation_ho_success_rate'" in out[KPI_FILE]  # listed in kpi_catalog, as pending
     raw = json.loads(CONFIG.read_text())
     k = next(x for x in raw["pm"]["derived_kpis_clickhouse"] if x["id"] == "dl_delay_du")
     k["complement"] = True
