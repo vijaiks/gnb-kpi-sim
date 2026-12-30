@@ -253,8 +253,13 @@ Known deviations (details and reasons in
 - Some counters are not produced: `DRB.PdcpF1Delay` (taken as 0 in the integrated DL delay
   KPI), `DRB.RlcSduLatencyDl`, and the F1-U / Xn-U / X2-U volumes of the split-gNB energy
   efficiency form. PDCP packet drops are not modelled.
-- Active UEs come from the traffic model only (they do not grow when a fault slows a cell), and
-  UL load does not change radio-unit power.
+- `DRB.MeanActiveUeDl` / `Ul` (and `DRB.MaxActiveUe*`) count users with an active data session,
+  not what 3GPP defines: the UEs that have data waiting in the buffer at that moment. Users in a
+  session spend most of their time reading or idle, so the reported values are much higher than
+  a real cell would report (10–200 per cell at the busy hour instead of about 1 implied by the
+  simulator's own throughput counters). The session count does follow Little's law: it grows when
+  a cell is overloaded or a fault slows it down. Planned fix in v0.4.0 (docs/backlog.md).
+- UL load does not change radio-unit power.
 - 5G Core counters are not implemented.
 
 ## Documentation

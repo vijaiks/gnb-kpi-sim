@@ -132,6 +132,25 @@ Planned as Phase 5 ([phase-prompts.md](phase-prompts.md)), with its steps and su
   the run), and make `make wait-ingested` detect a stuck or unassigned consumer and re-attach it
   itself, logging each repair.
 
+## v0.4.0
+
+- **`DRB.MeanActiveUeDl` / `Ul` with the 3GPP meaning; session count as a vendor counter.**
+  TS 28.552 5.1.1.23.1 aggregates TS 38.314 4.2.1.3.2: the mean number of UEs with DL data in the
+  buffer. The simulator reports users in an active data session (ASSUMPTIONS.md L1, L7, L8),
+  10–200 per cell at the busy hour, while its own throughput counters imply about 1 UE with
+  buffered data at the busy-hour median (ThpTimeDl / 60 s; ASSUMPTIONS.md "Calibration: Little's
+  law"). Listed in the README under known deviations since v0.3.0.
+  - Derive `DRB.MeanActiveUeDl/Ul` and `DRB.MaxActiveUe*` from the buffered time, consistent
+    with `DRB.UEThp*`.
+  - Move the session count to a vendor counter in `vendor_ext` (for example
+    `VS.ActiveSessionsDl` / `Ul`); keep the session process (with Little's law) for RRC,
+    handovers and night silence.
+  - Move the sleeping-cell rApp's signal c (today 0 `DRB.MeanActiveUeDl` and 0
+    `RRC.ConnEstabAtt`) to the vendor session counter or `RRC.ConnMean`, and re-tune its
+    thresholds and scores (docs/rapps.md).
+  - Update the fault signature table (docs/faults.md), goldens, dashboards and the data API's
+    counter lists.
+
 ## Phase 7
 
 - **OAuth2 for the data API.** In dev the data API has no authentication (the README says so).
@@ -160,16 +179,6 @@ Planned as Phase 5 ([phase-prompts.md](phase-prompts.md)), with its steps and su
   the rest. Measure bytes read before and after on the 90-day run.
 
 ## Simulator model (phase to be decided)
-
-- **Active UEs with buffered data.** TS 28.552 5.1.1.23.1 (`DRB.MeanActiveUeDl`) aggregates
-  TS 38.314 4.2.1.3.2: the mean number of UEs with DL data in the buffer. The simulator reports
-  users in an active data session (ASSUMPTIONS.md L1, L7), 10–200 per cell at the busy hour,
-  while its own throughput counters imply about 1 UE with buffered data at the busy-hour median
-  (ThpTimeDl / 60 s; ASSUMPTIONS.md "Calibration: Little's law"). Derive `DRB.MeanActiveUeDl/Ul`
-  and `DRB.MaxActiveUe*` from the buffered time, consistent with `DRB.UEThp*`, and keep the
-  session process for RRC, handovers and night silence. Changes the values the sleeping-cell
-  rApp reads (signal c uses 0 active UEs and 0 RRC attempts; a silent minute stays silent).
-  Little's law for the session count is done (v0.3.0 P5.0 b, L8).
 
 - **Build records as columns (NumPy / Arrow) instead of dicts.** About 70% of the time per
   simulated day (≈3.5 s of 5 s) goes into creating one dict per record. Column batches would

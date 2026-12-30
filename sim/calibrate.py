@@ -13,7 +13,8 @@ Reports, over the weekday minutes of the first `--days` days:
   without the minutes where sessions abandon, Little's law L8); mean, p50 and p90 of
   DRB.MeanActiveUeDl and RRC.ConnMean; UEs with DL data in the buffer implied by the throughput
   counters (ThpTimeDl / 60 s, p50 and p90); DRB retainability (Sum DRB.RelActNbr /
-  Sum DRB.SessionTime, TS 28.554 6.5.2)
+  Sum DRB.SessionTime, TS 28.554 6.5.2, per second and per session-minute) and the share of
+  established DRBs not released abnormally (100 x (1 - Sum DRB.RelActNbr / Sum DRB.EstabSucc), %)
 
 With engine.active_ues = "littles_law" the engine gets the time-in-system factors of L8
 (Engine.stretch) and the traffic model's mean UEs times them, as in the pipeline.
@@ -53,6 +54,7 @@ class CellBusyHour:
     buffered_ues: list[float]  # ThpTimeDl / 60 s: UE-seconds with data in the buffer per second
     drb_rel_act: list[float]
     drb_session_s: list[float]
+    drb_estab_succ: list[float]
 
 
 def collect(scn: Scenario, days: int) -> tuple[list[CellBusyHour], dict]:
@@ -94,6 +96,7 @@ def collect(scn: Scenario, days: int) -> tuple[list[CellBusyHour], dict]:
                         r.thp_time_dl_ms[sel] / 60_000.0,
                         r.cu.drb_rel_act[sel],
                         r.cu.drb_session_s[sel],
+                        r.cu.drb_succ[sel],
                     )
                 )
         for h in range(24):
@@ -130,7 +133,7 @@ def collect(scn: Scenario, days: int) -> tuple[list[CellBusyHour], dict]:
 def _busy_minutes(parts: list[tuple]) -> dict:
     thp = np.concatenate([p[0] for p in parts])
     ab = np.concatenate([p[1] for p in parts])
-    col = [np.concatenate([p[k] for p in parts]).tolist() for k in range(2, 7)]
+    col = [np.concatenate([p[k] for p in parts]).tolist() for k in range(2, 8)]
     return {
         "thp_kbps": thp.tolist(),
         "thp_kbps_no_abandon": thp[~ab].tolist(),
@@ -139,6 +142,7 @@ def _busy_minutes(parts: list[tuple]) -> dict:
         "buffered_ues": col[2],
         "drb_rel_act": col[3],
         "drb_session_s": col[4],
+        "drb_estab_succ": col[5],
     }
 
 
@@ -189,9 +193,7 @@ def summarise(cells: list[CellBusyHour], band: dict) -> dict:
                         ("p90", lambda x: np.percentile(x, 90)),
                     )
                 },
-                "drb_retainability_per_s": _ratio(
-                    _pool(cells, p, "drb_rel_act").sum(), _pool(cells, p, "drb_session_s").sum()
-                ),
+                **_retainability(cells, p),
             }
             for p in sorted({c.persona for c in cells})
         },
@@ -206,6 +208,17 @@ def summarise(cells: list[CellBusyHour], band: dict) -> dict:
                 for lab, r in zip(labels, rrc_fail, strict=True)
             },
         },
+    }
+
+
+def _retainability(cells: list[CellBusyHour], persona: str) -> dict:
+    rel = _pool(cells, persona, "drb_rel_act").sum()
+    sess = _pool(cells, persona, "drb_session_s").sum()
+    succ = _pool(cells, persona, "drb_estab_succ").sum()
+    return {
+        "drb_retainability_per_s": _ratio(rel, sess),
+        "drb_abnormal_rel_per_session_min": _ratio(60.0 * rel, sess),
+        "drb_retained_pct": float(f"{100.0 * (1.0 - rel / succ):.4f}") if succ > 0 else None,
     }
 
 
@@ -234,6 +247,7 @@ def main(argv: list[str] | None = None) -> int:
             "buffered_ues",
             "drb_rel_act",
             "drb_session_s",
+            "drb_estab_succ",
         )
         out["cell_list"] = [{k: v for k, v in c.__dict__.items() if k not in lists} for c in cells]
     print(json.dumps(out, indent=2))

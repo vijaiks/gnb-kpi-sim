@@ -34,16 +34,20 @@ All notable changes to this project are listed here. The format follows
   - **What changes:** active and connected UEs in loaded minutes (day 0: × 1.06 overall; busy-hour
     p90 per cell up to × 1.2), handover attempts, `DRB.SessionTime` and abnormal DRB releases with
     them (+9.8 % on day 0). RRC attempts, busy-hour PRB, UE throughput, RRC setup failures and
-    night silence are unchanged; busy-hour DRB retainability stays within 10 % of v0.2.0
-    (ASSUMPTIONS.md "Calibration: Little's law", which also compares the absolute counts with
-    realistic ranges).
+    night silence are unchanged; busy-hour abnormal DRB releases per session-minute (TS 28.554
+    6.5.2) stay within 10 % of v0.2.0 (at most +9.4 %, stadium; as a percentage of established
+    DRBs retained, −0.40 pp) (ASSUMPTIONS.md "Calibration: Little's law", which also compares the
+    absolute counts with realistic ranges).
   - **Fault signatures:** interference spikes and transport bottlenecks now raise active UEs
     (× 1.49 and × 1.38 in the test windows) and connected UEs (docs/faults.md).
   - **New goldens** (`tests/golden/scn1-1d.json`): PM values change; the labels are unchanged.
   - New `engine.model` settings: `ue_stretch_rho_ref` (0.7), `ue_stretch_rho_max` (0.95),
     `ue_stretch_max` (1.5).
   - `python -m sim.calibrate` also reports busy-hour active UEs, RRC connected and UEs with
-    buffered data (p50, p90) and DRB retainability per persona.
+    buffered data (p50, p90) and DRB retainability per persona, as a rate and as a percentage.
+- **Known deviation documented (README):** `DRB.MeanActiveUeDl/Ul` count users in an active
+  data session, not the 3GPP UEs with DL data in the buffer; fix planned for v0.4.0
+  (docs/backlog.md).
 
 ### Changed
 

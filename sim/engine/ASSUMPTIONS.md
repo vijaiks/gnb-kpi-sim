@@ -316,13 +316,18 @@ minutes; per persona the cells' busy-hour minutes are pooled.
 | busy-hour PRB p10 / p50 / p90 | ±2 pp | 35.0 / 52.0 / 96.3% | 35.0 / 52.0 / 96.3% |
 | hot cells (> 90%) / cells at 40–80% | ±2 / ±3 pp | 12.7% / 57.3% | 12.7% / 57.3% |
 | busy-hour UE throughput median: business / residential / rural / stadium / transport_hub | ±5% | 448 / 104 / 21.1 / 136 / 183 Mbps | same to 0.01 Mbps |
-| busy-hour DRB retainability (`DRB.RelActNbr` / `DRB.SessionTime`, 10⁻⁴ per s): business / residential / rural / stadium / transport_hub | ±10% | 1.038 / 1.173 / 2.847 / 1.938 / 1.675 | 1.048 / 1.200 / 2.952 / 2.120 / 1.816 (+1.0 / +2.3 / +3.7 / +9.4 / +8.4%) |
+| busy-hour abnormal DRB releases per session-minute (TS 28.554 6.5.2, `DRB.RelActNbr` / `DRB.SessionTime` × 60, 10⁻³): business / residential / rural / stadium / transport_hub | ±10% (relative) | 6.23 / 7.04 / 17.08 / 11.63 / 10.05 | 6.29 / 7.20 / 17.71 / 12.72 / 10.90 (+1.0 / +2.3 / +3.7 / +9.4 / +8.4%) |
+| busy-hour DRB retainability, % of established DRBs not released abnormally (100 × (1 − `DRB.RelActNbr` / `DRB.EstabSucc`)): same order | reported, no tolerance | 99.30 / 99.47 / 98.45 / 98.22 / 98.78% | 99.23 / 99.39 / 98.16 / 97.82 / 98.58% (−0.07 / −0.08 / −0.29 / −0.40 / −0.20 pp) |
 | RRC setup failure rate | ±5% | 0.00737 | 0.00737 |
 | silent cell-minutes (56 days): business / residential / rural | ±10% | 0.378 / 0.429 / 2.008% | identical |
 | silent streaks ≥ 5 min per 1,000 cell-days (56 days), all day / starting 02:00–05:00 | ±10% | 6.1 / 10.1 / 82.1; 4.6 / 9.7 / 72.6 | identical |
 
 Every target is within its tolerance. Night silence is identical because at night ρ < ρ_ref, so
-s = 1 and the integer UEs are the v0.2.0 draws. Retainability moves although the abnormal-release
+s = 1 and the integer UEs are the v0.2.0 draws. The tolerance is on the TS 28.554 6.5.2 rate
+(abnormal releases per session-minute), relative to v0.2.0. The percentage form is the one
+operators usually quote; TS 28.554 defines the rate, so the percentage is reported for reading,
+computed from `DRB.EstabSucc` (unchanged by L8: established DRBs follow the arrivals). A +9.4%
+rate is −0.40 pp of retained DRBs (stadium). The rate moves although the abnormal-release
 hazard per session second is unchanged in every minute: the minutes that stretch are mostly the
 overloaded minutes of hot, low-SINR cells, whose hazard is 2–4 times the average, and the stretch
 gives them more session time. That weight grows with the cap: with a cap of 1.75 stadium and
@@ -348,7 +353,7 @@ data in the buffer. Under processor sharing those UEs share the cell, so their n
 ThpTimeDl / 60 s; the simulator's own throughput counters give a busy-hour median of 0.9 (p90 6–30,
 stadium 209 in overload), while `DRB.MeanActiveUeDl` reports 10–200. The simulator's active UEs
 are users in an active data session (L1, L7), not UEs with buffered data at every instant. This
-predates v0.3.0 and is unchanged by L8 (backlog: "Active UEs with buffered data").
+predates v0.3.0 and is unchanged by L8 (README, known deviations; fix planned for v0.4.0, backlog).
 
 What changes over day 0 of scenario 1: active UEs × 1.056, RRC connected × 1.049, handover attempts
 × 1.045, `DRB.SessionTime` × 1.056, abnormal DRB releases 94,719 → 104,018 (+9.8%); 6.7% of
