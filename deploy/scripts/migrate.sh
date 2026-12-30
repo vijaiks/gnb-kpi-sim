@@ -1,8 +1,11 @@
 #!/usr/bin/env bash
-# Apply clickhouse/migrations/*.sql in filename order. Safe to re-run: each file is recorded in
+# Apply clickhouse/migrations/*.sql: first the hand-written files in filename order, then the
+# generated ones (first line "-- GENERATED", from sim.tools.gen_sql) in filename order, so the
+# generated views and columns always see the final tables (e.g. pm_1m after its rebuild in 012
+# and the relation columns of 021). Safe to re-run: each file is recorded in
 # default.schema_migrations (with its sha256) after it succeeds and is skipped on later runs.
-# Generated files (first line "-- GENERATED", from sim.tools.gen_sql) are repeatable: they only
-# hold CREATE OR REPLACE statements and are applied again whenever their content changes.
+# Generated files are repeatable: they only hold idempotent statements (CREATE OR REPLACE,
+# ADD COLUMN IF NOT EXISTS) and are applied again whenever their content changes.
 # Usage: migrate.sh <kube-context> <namespace> <pod>
 set -euo pipefail
 
@@ -39,7 +42,12 @@ ch_quick --query "CREATE TABLE IF NOT EXISTS default.schema_migrations
 ch_quick --query "ALTER TABLE default.schema_migrations ADD COLUMN IF NOT EXISTS checksum String DEFAULT ''"
 
 shopt -s nullglob
-files=("$MIGRATIONS_DIR"/*.sql)
+files=()
+generated=()
+for f in "$MIGRATIONS_DIR"/*.sql; do
+  if head -n 1 "$f" | grep -q '^-- GENERATED'; then generated+=("$f"); else files+=("$f"); fi
+done
+files+=("${generated[@]}")
 if [ ${#files[@]} -eq 0 ]; then
   echo "no migrations found in $MIGRATIONS_DIR"
   exit 0

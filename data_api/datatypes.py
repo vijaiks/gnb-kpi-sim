@@ -35,8 +35,23 @@ DATATYPES: tuple[DataType, ...] = (
         notes=("active_faults (the labels) is never served",),
     ),
     DataType(
+        "relation",
+        "3GPP TS 28.552 NRCellRelation measurements (intra-gNB handovers per neighbour "
+        "relation), one item per relation and period: 1 minute, or rolled up per 15 minutes or "
+        "1 hour in ClickHouse; with the source and target cell",
+        ("/v1/relations",),
+        None,
+        None,
+        notes=(
+            "no stream of their own: on ran.pm.v1 (data type pm) they travel in the relations "
+            "array of their NRCellCU record, which /v1/pm returns too",
+            "per-relation KPIs: /v1/kpi?level=relation",
+        ),
+    ),
+    DataType(
         "kpi",
-        "3GPP TS 28.554 KPIs (and operator KPIs) per cell or gNB, 15-minute or 1-hour periods, "
+        "3GPP TS 28.554 KPIs (and operator KPIs) per cell, gNB or NRCellRelation, 15-minute or "
+        "1-hour periods, "
         "computed in ClickHouse from summed counters",
         ("/v1/kpi",),
         None,

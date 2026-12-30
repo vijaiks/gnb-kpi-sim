@@ -1159,6 +1159,25 @@
         ]
       },
       {
+        "id": "drb_retained_pct",
+        "kpi": "DRB retainability, % of established DRBs not released abnormally (operator KPI)",
+        "clause": "based on 28.554 6.5.2",
+        "formula": "(1 - DRB.RelActNbr / DRB.EstabSucc) * 100",
+        "unit": "%",
+        "scale": 100,
+        "complement": true,
+        "factors": [
+          {
+            "num": [
+              "DRB.RelActNbr"
+            ],
+            "den": [
+              "DRB.EstabSucc"
+            ]
+          }
+        ]
+      },
+      {
         "id": "ho_success_rate",
         "kpi": "NG-RAN handover success rate",
         "clause": "28.554 6.6.1",
@@ -1174,6 +1193,25 @@
             "den": [
               "MM.HoExeIntraReq",
               "MM.HoExeInterReq"
+            ]
+          }
+        ]
+      },
+      {
+        "id": "relation_ho_success_rate",
+        "kpi": "Intra-gNB handover success rate per NRCellRelation (operator KPI)",
+        "clause": "based on 28.554 6.6.1, per NRCellRelation",
+        "formula": "MM.HoExeIntraSucc / MM.HoExeIntraReq * 100, per NRCellRelation",
+        "unit": "%",
+        "scale": 100,
+        "level": "relation",
+        "factors": [
+          {
+            "num": [
+              "MM.HoExeIntraSucc"
+            ],
+            "den": [
+              "MM.HoExeIntraReq"
             ]
           }
         ]

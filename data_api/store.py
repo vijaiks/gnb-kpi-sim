@@ -21,6 +21,11 @@ Query = Callable[[str, dict[str, Any]], list[dict[str, Any]]]
 
 IDENT = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 GRANULARITY = {"15m": (15, "15m"), "1h": (60, "1h")}
+RELATION_GRANULARITY = {"1m": 1, "15m": 15, "1h": 60}
+RELATION_COLUMNS = (
+    "run_id, gnb_id, cell_id, persona, suspect, cell_ldn, meas_obj_ldn, target_cell_id, "
+    "target_ldn, counters"
+)
 PM_COLUMNS = (
     "begin_time, granularity_sec, run_id, seed, gnb_id, meas_obj_class, meas_obj_ldn, cell_id, "
     "persona, suspect"
@@ -154,15 +159,73 @@ class Store:
             p["k0"], p["k1"] = after
         if names:
             p["names"] = names
+            keep = "(k, v) -> has({names:Array(String)}, k)"
             maps = ", ".join(
-                f"mapFilter((k, v) -> has({{names:Array(String)}}, k), {m}) AS {m}"
-                for m in ("counters", "dists", "vendor_ext")
+                f"mapFilter({keep}, {m}) AS {m}" for m in ("counters", "dists", "vendor_ext")
             )
+            maps += f", rel_ldn, arrayMap(r -> mapFilter({keep}, r), rel_counters) AS rel_counters"
         else:
-            maps = "counters, dists, vendor_ext"
+            maps = "counters, dists, vendor_ext, rel_ldn, rel_counters"
         return self._q(
             f"SELECT {PM_COLUMNS}, {maps} FROM {self.db}.pm_1m FINAL "
             f"WHERE {' AND '.join(cond)} ORDER BY begin_time, meas_obj_ldn LIMIT {{n:UInt32}}",
+            p,
+        )
+
+    def relations(
+        self,
+        granularity: str,
+        run_id: str,
+        start: datetime,
+        end: datetime,
+        gnb_id: int | None,
+        cell_id: str | None,
+        target_cell_id: str | None,
+        dn: str | None,
+        names: list[str] | None,
+        limit: int,
+        after: list[Any] | None,
+    ) -> list[dict[str, Any]]:
+        """NRCellRelation measurements per minute (pm_relation_1m) or rolled up per 15 min / 1 h
+        (pm_relation_15m / _1h), ordered by period start and relation DN."""
+        minutes = RELATION_GRANULARITY[granularity]
+        p: dict[str, Any] = {"run_id": run_id, "to": ch_time(end), "n": limit + 1}
+        if minutes == 1:
+            view, t, extra = "pm_relation_1m", "begin_time", "toUInt32(1) AS rops, "
+            p["from"] = ch_time(start)
+        else:
+            view, t, extra = f"pm_relation_{granularity}", "bucket_start", "rops, "
+            # the view aggregates [from, to); a later page starts the view at its first bucket
+            p["from"] = max(ch_time(start), after[0]) if after else ch_time(start)
+        cond = []
+        for col, key, typ, val in [
+            ("gnb_id", "gnb", "UInt32", gnb_id),
+            ("cell_id", "cell", "String", cell_id),
+            ("target_cell_id", "target", "String", target_cell_id),
+            ("meas_obj_ldn", "dn", "String", dn),
+        ]:
+            if val is not None and val != "":
+                cond.append(f"{col} = {{{key}:{typ}}}")
+                p[key] = val
+        if after:
+            cond.append(f"({t}, meas_obj_ldn) > ({{k0:DateTime64(0, 'UTC')}}, {{k1:String}})")
+            p["k0"], p["k1"] = after
+        cols = RELATION_COLUMNS
+        if names:
+            p["names"] = names
+            cols = cols.replace(
+                "counters",
+                "mapFilter((k, v) -> has({names:Array(String)}, k), counters) AS counters",
+            )
+        where = f"WHERE {' AND '.join(cond)} " if cond else ""
+        args = (
+            "run_id = {run_id:String}, from = {from:DateTime64(0, 'UTC')}, "
+            "to = {to:DateTime64(0, 'UTC')}"
+        )
+        return self._q(
+            f"SELECT {t} AS begin_time, toUInt32({minutes * 60}) AS granularity_sec, {extra}"
+            f"{cols} FROM {self.db}.{view}({args}) {where}"
+            f"ORDER BY {t}, meas_obj_ldn LIMIT {{n:UInt32}}",
             p,
         )
 
@@ -203,7 +266,10 @@ class Store:
         cell_dns: tuple[str, str] | None,
         limit: int,
         after: list[Any] | None,
+        cell_id: str | None = None,
+        target_cell_id: str | None = None,
     ) -> list[dict[str, Any]]:
+        """level relation: cell_id / target_cell_id filter the source / target cell."""
         for k in kpis:
             if not IDENT.match(k):
                 raise ValueError(f"bad KPI column {k!r}")
@@ -212,10 +278,22 @@ class Store:
         # The view aggregates [from, to); a later page starts the view at its first bucket.
         p["from"] = max(ch_time(start), after[0]) if after else ch_time(start)
         args = "run_id = {run_id:String}, from = {from:String}, to = {to:String}"
+        cond = []
         if level == "gnb":
             view, key, extra = f"kpi_gnb_{suffix}", "gnb_id", "cuup_rops, pee_rops, "
             cols = "bucket_start, run_id, gnb_id, du_rops, cu_rops, "
             k1 = "{k1:UInt32}"
+        elif level == "relation":
+            view, key, extra = f"kpi_relation_{suffix}", "meas_obj_ldn", ""
+            cols = "bucket_start, run_id, gnb_id, cell_id, target_cell_id, meas_obj_ldn, rel_rops, "
+            k1 = "{k1:String}"
+            for col, k, val in (
+                ("cell_id", "cell", cell_id),
+                ("target_cell_id", "tgt", target_cell_id),
+            ):
+                if val:
+                    cond.append(f"{col} = {{{k}:String}}")
+                    p[k] = val
         else:
             view, key, extra = f"kpi_{suffix}", "cell_id", ""
             cols = "bucket_start, run_id, gnb_id, cell_id, persona, du_rops, cu_rops, "
@@ -224,7 +302,6 @@ class Store:
                 view = f"kpi_cell_{suffix}"
                 args += ", du_ldn = {du:String}, cu_ldn = {cu:String}"
                 p["du"], p["cu"] = cell_dns
-        cond = []
         if gnb_id is not None:
             cond.append("gnb_id = {gnb:UInt32}")
             p["gnb"] = gnb_id

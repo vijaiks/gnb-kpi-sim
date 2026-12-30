@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 import re
+from pathlib import Path
 
 import pytest
 
@@ -25,6 +26,12 @@ def statements(sql: str) -> list[str]:
     return out
 
 
+def migration_order(files: list[Path]) -> list[Path]:
+    """As deploy/scripts/migrate.sh: hand-written files first, then the generated ones."""
+    generated = [f for f in files if f.read_text().startswith("-- GENERATED")]
+    return [f for f in files if f not in generated] + generated
+
+
 @pytest.fixture(scope="module")
 def ch():
     import clickhouse_connect
@@ -37,7 +44,7 @@ def ch():
     )
     client.command(f"DROP DATABASE IF EXISTS {DB}")
     client.command(f"CREATE DATABASE {DB}")
-    for f in sorted((REPO_ROOT / "clickhouse/migrations").glob("*.sql")):
+    for f in migration_order(sorted((REPO_ROOT / "clickhouse/migrations").glob("*.sql"))):
         if "_kafka_" in f.name or f.name.startswith("000_"):
             continue
         for stmt in statements(f.read_text().replace("default.", f"{DB}.")):
