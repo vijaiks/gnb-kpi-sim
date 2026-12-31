@@ -11,7 +11,7 @@ from typing import Any, Literal, Protocol
 import numpy as np
 
 RUN_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$")
-RunStatus = Literal["running", "completed", "stopped", "failed"]
+RunStatus = Literal["running", "completed", "stopped", "failed", "interrupted"]
 
 # Column order of default.sim_runs (clickhouse/migrations/005_sim_runs_v2.sql)
 RUN_COLUMNS = (

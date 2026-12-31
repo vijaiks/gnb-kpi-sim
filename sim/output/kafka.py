@@ -15,6 +15,9 @@ Kafka serde header names (io.apicurio.registry.serde.kafka.headers.KafkaSerdeHea
   apicurio.value.groupId / apicurio.value.artifactId / apicurio.value.version
                               readable: group, artifact and schema version (schemas/registry.json)
   schema.sha256               sha256 of the schema file the record was validated against
+Run events (sim.run.v1) from the simulator service also carry ``sim.origin: service``: on
+startup the service marks the runs its previous process left running as interrupted, and only
+those (sim/output/recovery.py), never a run of a backfill Job or of another producer.
 The ids come from the registry at start (sim/tools/schema_registry.resolve), which also checks
 that the registered content equals the local schema file. Without a registry (SCHEMA_REGISTRY_URL
 unset; local development only) records carry schema.sha256 only; validation against the local
@@ -37,6 +40,7 @@ from sim.output.base import RunInfo, check_run_id
 from sim.tools.schema_registry import Resolved
 
 KINDS = ("pm", "topology", "run", "event")
+ORIGIN_HEADER = "sim.origin"
 OPTIONAL_KINDS = ("action",)  # control_result records (sim/actions), when configured
 
 
@@ -75,8 +79,12 @@ def producer_config(bootstrap_servers: str) -> dict[str, Any]:
         "compression.type": "zstd",
         "linger.ms": 20,
         "batch.size": 1_000_000,
-        "queue.buffering.max.messages": 500_000,
-        "queue.buffering.max.kbytes": 1_048_576,
+        # The local queue is bounded so that a broker outage cannot grow the pod: with 1 GiB
+        # the simulator was OOMKilled (2.5 GiB limit) while the broker was frozen for 70 s at
+        # speed max (P5.0 d). When the queue is full, produce() waits for deliveries
+        # (BufferError loop below), so the run slows down instead.
+        "queue.buffering.max.messages": 200_000,
+        "queue.buffering.max.kbytes": 262_144,
         "message.timeout.ms": 300_000,
     }
 
@@ -88,10 +96,12 @@ class KafkaWriter:
         topics: dict[str, str],
         schemas: dict[str, Resolved | LocalSchema],
         producer: Any | None = None,
+        origin: str | None = None,
     ) -> None:
         """topics: pm / topology / run / event -> topic name; schemas: same keys -> the
         registered schema version (sim.tools.schema_registry.resolve), or LocalSchema when
-        there is no registry."""
+        there is no registry. origin: value of the sim.origin header on run events (the
+        simulator service sets "service"; None: no header)."""
         missing = [k for k in KINDS if k not in topics or k not in schemas]
         if missing:
             raise ValueError(f"Kafka output needs a topic and a registered schema for {missing}")
@@ -108,6 +118,8 @@ class KafkaWriter:
                     f"{kind}: artifact {schemas[kind].artifact} is not for topic {topics[kind]}"
                 )
         self._headers = {kind: schema_headers(schemas[kind]) for kind in KINDS}
+        if origin:
+            self._headers["run"] = [*self._headers["run"], (ORIGIN_HEADER, origin.encode())]
         for kind in OPTIONAL_KINDS:
             if kind in topics and kind in schemas:
                 self._headers[kind] = schema_headers(schemas[kind])
@@ -203,6 +215,13 @@ class KafkaWriter:
     def finish_run(self, info: RunInfo) -> None:
         self.flush()
         self._produce("run", info.run_id, dumps(info.event()), self._on_other_delivery)
+        self.flush()
+
+    def publish_run_events(self, events: list[dict[str, Any]]) -> None:
+        """Run events built outside a run (run_interrupted, sim/output/recovery.py), then wait
+        for delivery."""
+        for ev in events:
+            self._produce("run", check_run_id(ev["run_id"]), dumps(ev), self._on_other_delivery)
         self.flush()
 
     def close(self) -> None:

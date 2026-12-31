@@ -4,7 +4,9 @@
 # lag and partitions come from Kafka (kafka-consumer-groups.sh --describe: committed offsets of
 # the group; partitions = partitions the group has offsets for; a partition that has never held a
 # record shows no committed offset and log end 0, and counts as lag 0), assigned from ClickHouse
-# (system.kafka_consumers: partitions the Kafka table's consumers hold right now). state:
+# (system.kafka_consumers: partitions the Kafka table's live consumers hold right now; a row with
+# an empty consumer_id is a consumer whose handle is gone, and its last assignment is stale:
+# seen after a broker restart under load, ClickHouse 26.8). state:
 #   ok           lag 0 and every partition assigned
 #   catching-up  lag > 0, every partition assigned (normal while a run is being ingested)
 #   stuck        lag > 0 and ClickHouse holds fewer partitions than the topic has: nothing will
@@ -41,7 +43,7 @@ describe="$("${K[@]}" exec ran-kafka-dual-role-0 -c kafka -- bin/kafka-consumer-
 assigned="$("${K[@]}" exec -i clickhouse-0 -- \
   sh -c 'exec clickhouse-client --user "$CLICKHOUSE_USER" --password "$CLICKHOUSE_PASSWORD" "$@"' _ \
   --format TSV 2>/dev/null <<'SQL' || true
-SELECT table, sum(length(assignments.partition_id))
+SELECT table, sumIf(length(assignments.partition_id), consumer_id != '')
 FROM system.kafka_consumers WHERE database = 'default' GROUP BY table
 SQL
 )"

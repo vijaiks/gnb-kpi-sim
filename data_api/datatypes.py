@@ -68,7 +68,7 @@ DATATYPES: tuple[DataType, ...] = (
     ),
     DataType(
         "run",
-        "Simulator runs and their state (started, completed, stopped, failed)",
+        "Simulator runs and their state (running, completed, stopped, failed, interrupted)",
         ("/v1/runs",),
         "run",
         "sim.run.v1",

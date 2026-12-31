@@ -59,6 +59,13 @@ FROM default.sim_runs FINAL
 WHERE run_id = {run:String}
 FORMAT Vertical;
 
+-- consumer repairs during the run (make wait-ingested / make kafka-reattach RUN_ID=...)
+SELECT event_time, source, kafka_table, reason, lag, partitions_held, partitions_total
+FROM default.ingest_repairs
+WHERE run_id = {run:String}
+ORDER BY event_time
+FORMAT PrettyCompactMonoBlock;
+
 SELECT table, formatReadableSize(sum(bytes_on_disk)) AS on_disk, sum(rows) AS rows
 FROM system.parts WHERE active AND database = 'default' GROUP BY table ORDER BY sum(bytes_on_disk) DESC
 FORMAT PrettyCompactMonoBlock;

@@ -271,17 +271,17 @@ verify-run: check-context ## PASS/FAIL check of RUN_ID (status, FINAL = delivere
 kafka-consumers: check-context ## State of the ClickHouse Kafka consumers: lag, partitions assigned, ok|catching-up|stuck|unassigned
 	@deploy/scripts/kafka-consumers.sh $(EXPECTED_CONTEXT) $(CH_NS) | column -t -s "$$(printf '\t')"
 
-kafka-reattach: check-context ## Repair consumers that lost their partitions (after a broker restart): DETACH/ATTACH; TABLES="..." forces
-	deploy/scripts/kafka-reattach.sh $(EXPECTED_CONTEXT) $(CH_NS) $(TABLES)
+kafka-reattach: check-context ## Repair consumers that lost their partitions (after a broker restart): DETACH/ATTACH, recorded in ingest_repairs (for RUN_ID if given); TABLES="..." forces
+	REATTACH_RUN_ID=$(if $(filter command line,$(origin RUN_ID)),$(RUN_ID),) deploy/scripts/kafka-reattach.sh $(EXPECTED_CONTEXT) $(CH_NS) $(TABLES)
 
 replay-errors: check-context ## Re-ingest ran.pm.v1 server-class errors (memory/timeout) from pm_kafka_errors into pm_1m
 	deploy/scripts/replay-errors.sh $(EXPECTED_CONTEXT) $(CH_NS)
 
-wait-ingested: check-context ## Wait until RUN_ID has finished and is fully ingested (lag 0 on every ClickHouse group); TIMEOUT s, default 900
-	deploy/scripts/wait-ingested.sh $(EXPECTED_CONTEXT) $(CH_NS) $(RUN_ID) $(or $(TIMEOUT),900)
+wait-ingested: check-context ## Wait until RUN_ID has finished and is fully ingested (lag 0 on every ClickHouse group); re-attaches a stuck consumer (REATTACH=0: don't); TIMEOUT s, default 900
+	REATTACH=$(or $(REATTACH),1) deploy/scripts/wait-ingested.sh $(EXPECTED_CONTEXT) $(CH_NS) $(RUN_ID) $(or $(TIMEOUT),900)
 
-drop-run: check-context ## Delete RUN_ID (pm_1m, sim_runs, ran_events, topology, rapp_actions); waits for run end + lag 0 (TIMEOUT s, default 120), else refuses
-	deploy/scripts/drop-run.sh $(EXPECTED_CONTEXT) $(CH_NS) $(RUN_ID) $(TIMEOUT)
+drop-run: check-context ## Delete RUN_ID (pm_1m, sim_runs, ran_events, topology, rapp_actions); waits for run end + lag 0 (TIMEOUT s, default 120), else refuses; FORCE=1 skips the run-status check only
+	FORCE=$(or $(FORCE),0) deploy/scripts/drop-run.sh $(EXPECTED_CONTEXT) $(CH_NS) $(RUN_ID) $(TIMEOUT)
 
 materialize-kpi-columns: check-context ## Store the KPI input columns (kpi__*) in runs written before make migrate added them (RUN_ID, default every run; skips runs that have them)
 	deploy/scripts/materialize-kpi-columns.sh $(EXPECTED_CONTEXT) $(CH_NS) $(if $(filter command line,$(origin RUN_ID)),$(RUN_ID),)
@@ -289,7 +289,7 @@ materialize-kpi-columns: check-context ## Store the KPI input columns (kpi__*) i
 test-integration: check-context ## Run tests/integration against the kind-dev ClickHouse (throwaway db gnb_it)
 	deploy/scripts/test-integration.sh $(EXPECTED_CONTEXT) $(CH_NS)
 
-e2e: ## From zero: new kind cluster kind-e2e, up-dev, migrate, schemas, 7-day run, verify-run, data API, closed loop, down (STOP_DEV=1, KEEP=1, E2E_DAYS)
+e2e: ## From zero: new kind cluster kind-e2e, up-dev, migrate, schemas, 7-day run, verify-run, data API, closed loop, down (STOP_DEV=1, KEEP=1, E2E_DAYS; CHAOS=1 adds the broker-restart and killed-simulator checks, before each release)
 	deploy/scripts/e2e.sh
 
 golden-check: ## 1-day Parquet run (no cluster), schema-validated; canonical checksum vs tests/golden/scn1-1d.json

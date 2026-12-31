@@ -16,6 +16,14 @@ resources:
 kafka:
   enabled: true
   brokerList: ran-kafka-kafka-bootstrap.data.svc:9092
+  # Shorter consumer group sessions (librdkafka default 45 s, heartbeat 3 s): after a broker
+  # restart under load, ClickHouse 26.8 consumers whose handle is gone stay group members until
+  # their session ends, and the group kept rebalancing for many minutes with tables left without
+  # partitions; with 10 s every consumer had all its partitions 70 s after the restart
+  # (docs/operations.md, "stuck consumers"). wait-ingested re-attaches any that still are not.
+  client:
+    session_timeout_ms: 10000
+    heartbeat_interval_ms: 3000
 
 # Read-only ClickHouse user of the data API (make data-api-up)
 dataApiUser:

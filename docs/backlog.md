@@ -113,27 +113,14 @@ Planned as Phase 5 ([phase-prompts.md](phase-prompts.md)), with its steps and su
   Evaluate on a fresh blind seed (**46**; the sleeping-cell rApp on **45**), with the `in_fault`
   alarm fix and the criteria in [phase-prompts.md](phase-prompts.md), Phase 5.
 
-- **Interrupted runs are marked as such.** A run whose simulator process ended without a
-  `run_completed` / `run_stopped` / `run_failed` record (pod restart, OOMKilled, host reboot)
-  stays `running` in `sim_runs` forever (seen with `es-dev` and `es-dev2-replay`, 2026-12-26). On
-  startup the simulator service publishes a `run_interrupted` record on `sim.run.v1` for every
-  run it left `running` (it knows them from its own state, or from `sim_runs` through the
-  consumer side), so `sim_runs` shows status `interrupted`. `make verify-run` fails on it, and
-  `drop-run` accepts it as finished.
-- **`make drop-run FORCE=1`** for a run stuck at `running` (from before the item above). It
-  skips the run-status check only: lag 0 on every ClickHouse consumer group is still required,
-  and it still refuses while the simulator is running that run (control API status).
-- **Stuck ClickHouse Kafka consumers: root cause, and automatic repair** (P5.0 d). During the
-  14-day replay `p5b-mem14` (2026-12-29, dev) `pm_kafka` and `sim_run_kafka` were reported
-  `stuck` (pm: 6 partitions, 0 held; lag 883k on one partition) with no broker restart known;
-  `make kafka-reattach` repaired them and the run then ingested completely (6,168,960 rows, 0
-  errors). Find the cause (ClickHouse and Kafka logs around the rebalance; consumer session and
-  poll timeouts under load, the migration 021 `MODIFY QUERY` on `pm_ingest_mv` applied just before
-  the run), and make `make wait-ingested` detect a stuck or unassigned consumer and re-attach it
-  itself, logging each repair.
-
 ## v0.4.0
 
+- **ClickHouse with its own Kafka client.** 26.12 replaces librdkafka in the `Kafka` engine and
+  closes every consumer (`LeaveGroup`) on shutdown, `DETACH` and idle removal, which removes the
+  cause of the stuck consumers seen with 26.8 ([operations.md](operations.md), "stuck
+  consumers"; ClickHouse#104305). Move to the first LTS that has it, re-run
+  `make e2e CHAOS=1`, then decide whether the 10 s session setting and the automatic re-attach
+  are still needed.
 - **`DRB.MeanActiveUeDl` / `Ul` with the 3GPP meaning; session count as a vendor counter.**
   TS 28.552 5.1.1.23.1 aggregates TS 38.314 4.2.1.3.2: the mean number of UEs with DL data in the
   buffer. The simulator reports users in an active data session (ASSUMPTIONS.md L1, L7, L8),

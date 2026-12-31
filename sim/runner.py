@@ -123,7 +123,10 @@ class Runner:
         make_cache: Callable[[], LatestCache | None] = lambda: None,
         default_run_id: str = "live",
         make_actions: Callable[[str], ActionSource | None] = lambda run_id: None,
+        interrupted_runs: list[str] | None = None,
     ) -> None:
+        """interrupted_runs: runs marked interrupted at startup (sim/output/recovery.py),
+        shown in the status until the next start."""
         self._scn = scn
         self._hash = cfg_hash
         self._bus = bus
@@ -136,6 +139,8 @@ class Runner:
         self._stop = threading.Event()
         self._pacer: Pacer | None = None
         self.status = Status(next_run_id=default_run_id, next_seed=scn.run.seed)
+        if interrupted_runs:
+            self.status.extra["interrupted_runs"] = list(interrupted_runs)
         bus.subscribe(self.handle)
         self._publish_status()
 

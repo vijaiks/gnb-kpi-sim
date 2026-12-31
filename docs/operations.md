@@ -52,7 +52,7 @@ the maps hold 19–24 keys) and the query took twice as long, so it is not used.
 
 ## Troubleshooting
 
-**A run never finishes ingesting after a Kafka broker restart.**
+**A run never finishes ingesting after a Kafka broker restart (stuck consumers).**
 
 - **Symptoms.** `make verify-run`, `make drop-run` (wait-ingested) or `make e2e` report a
   consumer group as `stuck` or `unassigned`, for example:
@@ -61,17 +61,50 @@ the maps hold 19–24 keys) and the query took twice as long, so it is not used.
 
   Other signs: `sim_runs` shows the run as `running` long after the simulator finished, or
   `pm_1m` stops growing.
-- **Cause.** After a broker restart, a ClickHouse Kafka engine consumer can keep polling with
-  no partition assigned. Its lag never falls, so waiting does not help.
+- **Cause (P5.0 d, measured in dev).** ClickHouse 26.8 destroys a Kafka engine consumer
+  without leaving its consumer group (librdkafka `RD_KAFKA_DESTROY_F_NO_CONSUMER_CLOSE`, since
+  26.4; [ClickHouse#104305](https://github.com/ClickHouse/ClickHouse/issues/104305), fixed in
+  26.12 by its own Kafka client). After a broker restart under load, or a ClickHouse restart,
+  the destroyed consumers stay group members until their session ends (45 s by default) and the
+  new ones cannot get partitions; the group rebalances again and again, and a table can be left
+  with no live consumer for good (`system.kafka_consumers`: rows with an empty `consumer_id`
+  that still show their last assignment; text_log `Can't get assignment. Will keep trying.`).
+  On 2026-12-29 (`p5b-mem14`) ClickHouse and the broker restarted at 17:01–17:14;
+  `pm_kafka` and `sim_run_kafka` kept rebalancing until the manual re-attach at 23:20.
+  Reproduced in dev:
+
+  | broker during a run at speed max | session 45 s (default) | session 10 s |
+  |---|---|---|
+  | restarted (pod deleted, ~5 s down) | no effect | |
+  | frozen 3.5 min (SIGSTOP), then resumed | recovered by itself 35 s after | |
+  | frozen 70 s, then killed (SIGKILL) | `pm_kafka` flapped for 6 min; `sim_run_kafka` and `ran_event_kafka` without partitions 13 min later, until re-attached | dev, 2 trials: all partitions about 70 s after the kill, stable over the next 7–10 min. `make e2e CHAOS=1`: `pm_kafka` and `sim_run_kafka` held no partitions when the run ended, about a minute after the kill, and were re-attached 37 s later (not left to recover by themselves) |
+
+- **Setting.** Dev runs the consumers with `session_timeout_ms: 10000` and
+  `heartbeat_interval_ms: 3000` (`kafka.client` in `deploy/helm/clickhouse/values-dev.yaml`,
+  rendered as `<kafka>` in the server config), so a destroyed consumer leaves the group within
+  10 s. It shortens the episode; it does not prevent it, so the automatic repair below stays.
+- **Automatic repair.** `make wait-ingested` (also inside `make drop-run` and `make e2e`)
+  re-attaches a table that stays `stuck` or `unassigned` for 30 s (`REATTACH_AFTER`; at most
+  once per table per wait; `REATTACH=0` turns it off). It prints the repair, and records it in
+  `default.ingest_repairs` for the run; `make verify-run` and `make pipeline-check` list them:
+
+      INFO  consumer repairs             2 re-attach(es) during this run (ingest_repairs):
+              2026-12-30 21:24:40 UTC  wait-ingested sim_run_kafka      unassigned: lag 0, 0 of 1 partitions held
+              2026-12-30 21:26:05 UTC  wait-ingested ran_event_kafka    unassigned: lag 0, 0 of 3 partitions held
+
 - **Check.** `make kafka-consumers` shows lag, the topic's partitions and the partitions
-  ClickHouse holds for each group.
-- **Repair.** Run `make kafka-reattach`. It re-attaches (`DETACH TABLE` / `ATTACH TABLE`) only
-  the Kafka tables that are `stuck` or `unassigned`, waits until every partition is assigned
-  again, and is a no-op when nothing is wrong. To force particular tables, set
+  ClickHouse's live consumers hold for each group.
+- **Manual repair.** Run `make kafka-reattach` (`RUN_ID=...` records it for that run). It
+  re-attaches (`DETACH TABLE` / `ATTACH TABLE`) only the Kafka tables that are `stuck` or
+  `unassigned`, waits until they hold every partition again, and is a no-op when nothing is
+  wrong. To force particular tables, set
   `TABLES="pm_kafka sim_run_kafka ran_event_kafka topology_kafka rapp_action_kafka"`.
 - **After the repair.** Consumption resumes from the committed offsets. A block that was
   written but not committed is read again, and FINAL removes the copies (`pm_1m`, `sim_runs`
-  and `ran_events` are ReplacingMergeTree). Then run `make verify-run RUN_ID=...` again.
+  and `ran_events` are ReplacingMergeTree). `make verify-run` stays exact: in the test above,
+  881,280 of 881,280 rows, no duplicate keys.
+- **Release check.** `make e2e STOP_DEV=1 CHAOS=1` freezes the broker for 70 s and kills it
+  during a run, then requires the exact row count and verify-run PASS (run before each release).
 
 **The simulator pod is OOMKilled during a long run or a replay at speed max.**
 
@@ -81,6 +114,22 @@ the maps hold 19–24 keys) and the query took twice as long, so it is not used.
   v0.3.0 (relation counters, Little's law) peaks at 1.65 GiB on the 14-day replay of `es-dev2`
   (cgroup `memory.peak`; about 1.56 GiB steady, flat over the 14 days), so the limit went from
   2 GiB to 2.5 GiB. The earlier 1536 MiB limit was too close: a replay was OOMKilled there.
-- **Symptoms.** `kubectl -n sim get pods` shows a restart with last state `OOMKilled`; the
-  run's `sim_runs` row stays `running` and `pm_1m` stops growing. The run is incomplete: drop it
-  (`make drop-run`) and start it again.
+- **Kafka outages.** Until P5.0 d the producer's local queue could hold 1 GiB; with the broker
+  frozen for 70 s at speed max the sim was OOMKilled (2026-12-30, dev). The queue is now bounded
+  at 256 MiB / 200,000 messages: when it is full the run waits for deliveries instead.
+- **Symptoms.** `kubectl -n sim get pods` shows a restart with last state `OOMKilled`.
+  `pm_1m` stops growing, and the restarted simulator service marks the run `interrupted`
+  (`run_interrupted` on `sim.run.v1`; its log says "left running by the previous simulator
+  process", and `make sim-ctl ARGS=status` lists it under `interrupted_runs`). The run is
+  incomplete: `make verify-run` fails on it; drop it (`make drop-run`) and start it again.
+
+**A run stays `running` for ever.**
+
+- **Interrupted runs.** The simulator service marks the runs its previous process left
+  running as `interrupted` when it starts (sim/output/recovery.py): only runs whose events
+  carry its `sim.origin: service` header, i.e. runs it started from v0.3.0 on, and only within
+  the 30-day retention of `sim.run.v1`.
+- **Other runs** (a backfill Job that was killed, runs from before v0.3.0): drop them with
+  `make drop-run RUN_ID=... FORCE=1`. FORCE skips the run-status check only: every consumer
+  group must still be at lag 0, and it refuses while the simulator is running that run (or its
+  status cannot be read).

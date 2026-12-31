@@ -332,8 +332,13 @@ def schema_paths(base: str | Path = ".") -> dict[str, Path]:
 
 
 def make_writer(
-    kind: str, scn: Scenario, schemas: dict[str, Path], out: str | None = None
+    kind: str,
+    scn: Scenario,
+    schemas: dict[str, Path],
+    out: str | None = None,
+    origin: str | None = None,
 ) -> Writer:
+    """origin: Kafka only, the sim.origin header of run events (the service sets "service")."""
     env = os.environ
     if kind == "none":
         return NullWriter()
@@ -360,6 +365,7 @@ def make_writer(
             env.get("KAFKA_BOOTSTRAP_SERVERS", scn.output.kafka.bootstrap_servers),
             scn.output.kafka.topics,
             resolved,
+            origin=origin,
         )
     return ClickHouseWriter(
         host=env.get("CLICKHOUSE_HOST", "localhost"),
