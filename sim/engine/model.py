@@ -115,6 +115,8 @@ class CellMinutes:
     # (T, 60) one-second DL PRB use; the Engine folds it into gNB power and then drops it
     prb_samples: np.ndarray | None = None
     es_sleep: np.ndarray | None = None  # bool: energy-saving sleep (VS.EsSleepTime); None: none
+    # Little's law (L8): share of the minute's DL demand whose sessions abandoned; None: off
+    abandoned_share: np.ndarray | None = None
 
 
 # --- pure building blocks ------------------------------------------------------------------------
@@ -220,6 +222,26 @@ def prb_histogram(samples: np.ndarray) -> np.ndarray:
     return flat.reshape(len(samples), PRB_DIST_BINS)
 
 
+def ue_stretch(
+    rho: np.ndarray, rho_max: float, stretch_max: float, rho_ref: float = 0.0
+) -> np.ndarray:
+    """Time-in-system factor of a session under processor sharing (ASSUMPTIONS.md L8), relative
+    to the reference load rho_ref at which the traffic model's active UEs already hold:
+    (1 - rho_ref) / (1 - min(rho, rho_max)), at least 1 (at or below rho_ref) and at most
+    stretch_max. rho_ref = 0: 1 / (1 - rho)."""
+    s = (1.0 - rho_ref) / (1.0 - np.minimum(np.maximum(rho, 0.0), rho_max))
+    return np.clip(s, 1.0, stretch_max)
+
+
+def abandoned_share(offered: np.ndarray, capacity: np.ndarray, rho_max: float) -> np.ndarray:
+    """Share of the offered load whose sessions abandon (L8): the load above rho_max x
+    capacity, which the cell cannot carry. 0 where nothing is offered."""
+    limit = rho_max * capacity
+    with np.errstate(divide="ignore", invalid="ignore"):
+        share = np.where(offered > limit, 1.0 - limit / offered, 0.0)
+    return np.clip(np.nan_to_num(share), 0.0, 1.0)
+
+
 def queue_delay(base: float, rho: np.ndarray, rho_max: float) -> np.ndarray:
     """M/M/1-like sojourn: base / (1 - rho), rho limited to rho_max (ASSUMPTIONS.md C17)."""
     return base / (1.0 - np.minimum(rho, rho_max))
@@ -246,6 +268,7 @@ def simulate_cell(
     rng_p3: np.random.Generator,
     faults: CellFaults | None = None,
     ues: ActiveUeMinutes | None = None,
+    stretch: np.ndarray | None = None,
 ) -> CellMinutes:
     """Engine for one cell. Random draws happen in a fixed order from the cell's own streams:
     the Phase 2 counters from `rng` (unchanged), the Phase 3 counters from `rng_p3`.
@@ -254,6 +277,10 @@ def simulate_cell(
     the served load, UE throughput uses the capped capacity); outage: every radio counter 0.
     ues: per-second integer samples behind active_ues (sim/traffic/active_ues.py): UL active
     UEs and the maxima come from them; without it (unit tests) the C-model formulas apply.
+    stretch: Little's law (L8) time-in-system factor per minute; active_ues then already
+    include it. RRC attempts follow the arrivals (connected UEs / stretch), and the DL load
+    above ue_stretch_rho_max x capacity abandons (not served; UL in proportion). None:
+    the traffic model's UEs (v0.2.0).
     """
     n = len(active_ues)
     fx = faults if faults is not None else CellFaults.none(n)
@@ -265,8 +292,17 @@ def simulate_cell(
     sinr_ul = sinr - m.ul_sinr_offset_db
     cap_ul, _ = link_capacity_mbps(sinr_ul, r, m, uplink=True)
     eff_dl, eff_ul = cap_dl * fx.capacity_cap, cap_ul * fx.capacity_cap
-    util_dl = prb_utilisation(np.minimum(offered_dl, eff_dl), cap_dl, r.idle_prb_floor)
-    util_ul = prb_utilisation(np.minimum(offered_ul, eff_ul), cap_ul, r.idle_prb_floor)
+    if stretch is None:
+        aband = None
+        served_dl = np.minimum(offered_dl, eff_dl)
+        served_ul = np.minimum(offered_ul, eff_ul)
+    else:
+        aband = np.where(out, 0.0, abandoned_share(offered_dl, eff_dl, m.ue_stretch_rho_max))
+        served_dl = np.minimum(offered_dl * (1.0 - aband), eff_dl)
+        served_ul = np.minimum(offered_ul * (1.0 - aband), eff_ul)
+    demand_dl = offered_dl if aband is None else offered_dl * (1.0 - aband)  # gNB transport demand
+    util_dl = prb_utilisation(served_dl, cap_dl, r.idle_prb_floor)
+    util_ul = prb_utilisation(served_ul, cap_ul, r.idle_prb_floor)
     util_dl = np.where(out, 0.0, util_dl)
     util_ul = np.where(out, 0.0, util_ul)
 
@@ -280,7 +316,8 @@ def simulate_cell(
     reports = np.ceil(active_ues * m.cqi_reports_per_ue_min).astype(np.int64)
 
     # Fixed draw order: attempts, successes, TB errors, residual errors, CQI reports.
-    att = rng.poisson(conn_mean * 60.0 / m.rrc_session_s)
+    arriving = conn_mean if stretch is None else conn_mean / stretch  # Little: N = rate x time
+    att = rng.poisson(arriving * 60.0 / m.rrc_session_s)
     succ = rng.binomial(att, rrc_success_probability(util_dl, sinr, m))
     err = rng.binomial(tb_tot, bler)
     resid = rng.binomial(err, bler**m.harq_residual_exponent)
@@ -351,8 +388,9 @@ def simulate_cell(
         rach_b=np.rint(rach_b_cnt / 60.0).astype(np.int64),
         rach_a_cnt=rach_a_cnt,
         rach_b_cnt=rach_b_cnt,
-        dl_demand_mbps=np.where(out, 0.0, np.minimum(offered_dl, cap_dl)),
+        dl_demand_mbps=np.where(out, 0.0, np.minimum(demand_dl, cap_dl)),
         dl_transport_mbps=np.where(out, 0.0, eff_dl),
         prb_samples=samples,
         es_sleep=fx.es_sleep,
+        abandoned_share=aband,
     )

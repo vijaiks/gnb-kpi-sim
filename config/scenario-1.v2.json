@@ -23,8 +23,9 @@
       "load_sigma": 0.25,
       "sinr_offset_sd_db": 3.0
     },
+    "active_ues": "littles_law",
     "relation_variation": {
-      "enabled": false,
+      "enabled": true,
       "fail_sigma": 0.5,
       "problem_share": 0.01,
       "problem_fail_min": 0.3,
@@ -64,6 +65,9 @@
       "harq_residual_exponent": 3,
       "ul_active_ue_ratio": 0.6,
       "active_session_s": 20,
+      "ue_stretch_rho_max": 0.95,
+      "ue_stretch_max": 1.5,
+      "ue_stretch_rho_ref": 0.7,
       "active_max_z": 2.0,
       "prb_second_sd": 0.08,
       "queue_rho_max": 0.95,

@@ -69,6 +69,7 @@ class DayPipeline:
         self.events = ScenarioEvents(scn, topo, self.start_utc)
         self.ues = ActiveUeSampler(scn, topo)
         self._topo = topo
+        self._littles_law = scn.engine.active_ues == "littles_law"
         self._has_spillover = any(e.type == "spillover" for e in scn.events)
         # energy-saving sleep: the same-carrier neighbours take the load (ASSUMPTIONS.md A4)
         by_id = topo.by_id()
@@ -128,8 +129,10 @@ class DayPipeline:
             es_absorbers=self._es_absorbers,
             es_share=self._es_share,
         )
-        t_ue, ues = self.ues.day(t, st.index)
-        results, gnbs = self.engine.day_with_gnbs(t_ue, eff, pre, ues)
+        # Little's law (ASSUMPTIONS.md L8): time-in-system factors from the cell load
+        stretch = self.engine.stretch(t, eff) if self._littles_law else None
+        t_ue, ues = self.ues.day(t, st.index, stretch)
+        results, gnbs = self.engine.day_with_gnbs(t_ue, eff, pre, ues, stretch)
         return SimDay(
             index=st.index,
             traffic=t,

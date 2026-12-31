@@ -123,6 +123,33 @@ Planned as Phase 5 ([phase-prompts.md](phase-prompts.md)), with its steps and su
 - **`make drop-run FORCE=1`** for a run stuck at `running` (from before the item above). It
   skips the run-status check only: lag 0 on every ClickHouse consumer group is still required,
   and it still refuses while the simulator is running that run (control API status).
+- **Stuck ClickHouse Kafka consumers: root cause, and automatic repair** (P5.0 d). During the
+  14-day replay `p5b-mem14` (2026-12-29, dev) `pm_kafka` and `sim_run_kafka` were reported
+  `stuck` (pm: 6 partitions, 0 held; lag 883k on one partition) with no broker restart known;
+  `make kafka-reattach` repaired them and the run then ingested completely (6,168,960 rows, 0
+  errors). Find the cause (ClickHouse and Kafka logs around the rebalance; consumer session and
+  poll timeouts under load, the migration 021 `MODIFY QUERY` on `pm_ingest_mv` applied just before
+  the run), and make `make wait-ingested` detect a stuck or unassigned consumer and re-attach it
+  itself, logging each repair.
+
+## v0.4.0
+
+- **`DRB.MeanActiveUeDl` / `Ul` with the 3GPP meaning; session count as a vendor counter.**
+  TS 28.552 5.1.1.23.1 aggregates TS 38.314 4.2.1.3.2: the mean number of UEs with DL data in the
+  buffer. The simulator reports users in an active data session (ASSUMPTIONS.md L1, L7, L8),
+  10–200 per cell at the busy hour, while its own throughput counters imply about 1 UE with
+  buffered data at the busy-hour median (ThpTimeDl / 60 s; ASSUMPTIONS.md "Calibration: Little's
+  law"). Listed in the README under known deviations since v0.3.0.
+  - Derive `DRB.MeanActiveUeDl/Ul` and `DRB.MaxActiveUe*` from the buffered time, consistent
+    with `DRB.UEThp*`.
+  - Move the session count to a vendor counter in `vendor_ext` (for example
+    `VS.ActiveSessionsDl` / `Ul`); keep the session process (with Little's law) for RRC,
+    handovers and night silence.
+  - Move the sleeping-cell rApp's signal c (today 0 `DRB.MeanActiveUeDl` and 0
+    `RRC.ConnEstabAtt`) to the vendor session counter or `RRC.ConnMean`, and re-tune its
+    thresholds and scores (docs/rapps.md).
+  - Update the fault signature table (docs/faults.md), goldens, dashboards and the data API's
+    counter lists.
 
 ## Phase 7
 
@@ -153,11 +180,6 @@ Planned as Phase 5 ([phase-prompts.md](phase-prompts.md)), with its steps and su
 
 ## Simulator model (phase to be decided)
 
-- **Active UEs from served load (Little's law).** Today active UEs come from the traffic model
-  only, so they do not rise when a transport bottleneck or interference slows the cell down.
-  With users who each bring a fixed amount of data, active UEs = arrival rate × time in system,
-  so they should grow as UE throughput falls. Affects `DRB.MeanActiveUe*`, `RRC.ConnMean` and
-  everything derived from them; recalibrate PRB targets afterwards.
 - **Build records as columns (NumPy / Arrow) instead of dicts.** About 70% of the time per
   simulated day (≈3.5 s of 5 s) goes into creating one dict per record. Column batches would
   feed Kafka and ClickHouse writers directly and cut the 90-day run time.

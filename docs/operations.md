@@ -41,10 +41,12 @@ run has any error rows; `make replay-errors` re-ingests only the server-class on
 
 **The simulator pod is OOMKilled during a long run or a replay at speed max.**
 
-- **Limit.** The sim container has a 2 GiB memory limit (`deploy/helm/sim/values.yaml`,
-  `resources.limits.memory`). A 14-day run peaks at about 1.4 GiB; a replay of an action log at
-  speed max peaks at about 1.5 GiB (1513–1526 MiB measured for the two energy-saving replays).
-  The earlier 1536 MiB limit was too close: a replay was OOMKilled there.
+- **Limit.** The sim container has a 2.5 GiB memory limit (`deploy/helm/sim/values.yaml`,
+  `resources.limits.memory`). In v0.2.0 a 14-day run peaked at about 1.4 GiB and a replay of an
+  action log at speed max at about 1.5 GiB (1513–1526 MiB for the two energy-saving replays).
+  v0.3.0 (relation counters, Little's law) peaks at 1.65 GiB on the 14-day replay of `es-dev2`
+  (cgroup `memory.peak`; about 1.56 GiB steady, flat over the 14 days), so the limit went from
+  2 GiB to 2.5 GiB. The earlier 1536 MiB limit was too close: a replay was OOMKilled there.
 - **Symptoms.** `kubectl -n sim get pods` shows a restart with last state `OOMKilled`; the
   run's `sim_runs` row stays `running` and `pm_1m` stops growing. The run is incomplete: drop it
   (`make drop-run`) and start it again.

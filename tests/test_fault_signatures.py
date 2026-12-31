@@ -2,7 +2,8 @@
 with the same run without faults (same seed, same day). One table per fault type.
 
 Ops: "<" / ">" / "<=" / ">=" against the baseline (sum or mean over the fault window, from the
-PM records), "=" equal to the baseline, or a number: every value in the window equals it.
+PM records), "=" equal to the baseline, "~" within 1 % of it, or a number: every value in the
+window equals it.
 """
 
 import copy
@@ -64,7 +65,8 @@ SIGNATURES = {
             "RRC.ConnEstabAtt": 0, "TB.TotNbrDl": 0, "VS.ThpVolDl": 0, "RRU.PrbAvailDl": 273,
         },
         "neighbours": {
-            "DRB.MeanActiveUeDl": "=",  # nothing spills
+            # nothing spills; under Little's law (L8) the lower interference shortens sessions
+            "DRB.MeanActiveUeDl": "<=",
             "VS.SinrAvgDb": ">=",  # idle-level interference only
             "HO_SR": "<",  # handovers into the sleeping cell fail
             "CellAvailNRCellDU": 100,
@@ -75,14 +77,20 @@ SIGNATURES = {
         "target": {
             "VS.SinrAvgDb": "<", "CQI": "<", "PDSCH_MCS": "<", "DL_BLER": ">",
             "DRB.UEThpDl": "<", "RRU.PrbDl": ">", "TB.ErrTotNbrDl": ">",
-            "DRB.MeanActiveUeDl": "=", "CellAvailNRCellDU": 100,
+            "CellAvailNRCellDU": 100,
+            # Little's law (L8): sessions last longer, and above the load cap they abandon
+            "DRB.MeanActiveUeDl": ">", "RRC.ConnMean": ">", "DRB.RelActNbr": ">",
         },
         "gnb": {"PEE.AvgPower": ">"},  # more PRBs for the same traffic
     },
     "transport_bottleneck": {
         "target": {  # all 50 cells of the gNB
             "DRB.UEThpDl": "<", "RRU.PrbDl": "<", "VS.ThpVolDl": "<", "TB.TotNbrDl": "<",
-            "DRB.MeanActiveUeDl": "=", "VS.SinrAvgDb": "=", "CellAvailNRCellDU": 100,
+            # same SINR: the cap is not radio. "~" (within 1 %), not "=": under Little's law the
+            # longer sessions change the integer UE draws and so the neighbours' load (L7, L8)
+            "VS.SinrAvgDb": "~", "CellAvailNRCellDU": 100,
+            # Little's law (L8): sessions last longer, and above the load cap they abandon
+            "DRB.MeanActiveUeDl": ">", "RRC.ConnMean": ">", "DRB.RelActNbr": ">",
         },
         "gnb": {
             "DRB.PdcpSduDelayDl": ">",  # the PDCP queue builds behind the capped transport
@@ -168,7 +176,14 @@ def check(op, name, cells, faulted, base, lo, hi) -> None:
     else:
         f = sum(window_value(faulted[c], name, lo, hi) for c in cells)
         b = sum(window_value(base[c], name, lo, hi) for c in cells)
-    ok = {"<": f < b, ">": f > b, "<=": f <= b, ">=": f >= b, "=": f == pytest.approx(b, rel=1e-9)}
+    ok = {
+        "<": f < b,
+        ">": f > b,
+        "<=": f <= b,
+        ">=": f >= b,
+        "=": f == pytest.approx(b, rel=1e-9),
+        "~": f == pytest.approx(b, rel=1e-2),
+    }
     assert ok[op], f"{name}: faulted {f} {op} baseline {b} fails on {cells[:3]}..."
 
 
@@ -214,7 +229,7 @@ def test_fault_signature(runs, fid: str, ftype: str) -> None:
         # "=": only cells no earlier fault touched. A fault changes the random path of the
         # cells it touches from its start on (L7), so after f-out those cells (and, through
         # interference, their neighbours) differ from the baseline even at the same mean load.
-        cells = untouched(targets, lo) if op == "=" else targets
+        cells = untouched(targets, lo) if op in ("=", "~") else targets
         check(op, name, cells, faulted, base, lo, hi)
     for name, op in table.get("neighbours", {}).items():
         check(op, name, neighbours(targets[0]), faulted, base, lo, hi)

@@ -6,6 +6,9 @@ development repo), with renamed counters mapped to their Phase 3 names
 (TB.ErrTotalNbrDl -> TB.ErrTotNbrDl, RRU.PrbTotDl/Ul -> RRU.PrbDl/Ul), and regenerated once
 for v0.1.0 when active UEs became integer per-second samples (ASSUMPTIONS.md L7), which
 changes every counter that depends on them.
+Run with engine.active_ues = "traffic" (the v0.2.0 model): it guards that the switch off
+reproduces v0.2.0. Little's law (ASSUMPTIONS.md L8, on in scenario 1 from v0.3.0) changes
+active and connected UEs and everything that follows them.
 New Phase 3 counters and the gNB records (GNBCUUPFunction, PEE) are excluded from the hash;
 the new counters draw from their own RNG streams.
 """
@@ -64,4 +67,5 @@ def test_phase2_counters_unchanged_without_faults_and_events() -> None:
     raw = copy.deepcopy(raw)
     raw["faults"]["enabled"] = False
     raw["events"] = []
+    raw["engine"]["active_ues"] = "traffic"
     assert day_hashes(parse_scenario(raw), DAYS) == GOLDEN["day_sha256"][:DAYS]

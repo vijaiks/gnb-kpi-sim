@@ -29,6 +29,7 @@ from dataclasses import dataclass
 import numpy as np
 
 from sim.config import parse_scenario, read_config
+from sim.engine import Engine
 from sim.rng import Purpose, day_stream
 from sim.topology import build_topology
 from sim.traffic.active_ues import session_samples
@@ -72,11 +73,14 @@ def sweep(
     topo = build_topology(scn)
     cells = [c for c in topo.cells if c.persona == persona]
     gen = TrafficGenerator(scn, topo)
+    # Little's law (L8): the session lifetimes stretch with the cell load, as in the pipeline
+    engine = Engine(scn, topo) if scn.engine.active_ues == "littles_law" else None
     seed, tau = scn.run.seed, scn.engine.model.active_session_s
     silent = n_streak = n_window = longest = 0
     lam_window: list[float] = []
     for d in range(days):
         t = gen.day(d)
+        stretch = engine.stretch(t) if engine is not None else None
         in_window = (t.grid.local_hour >= window[0]) & (t.grid.local_hour < window[1])
         for c in cells:
             lam = t.active_ues[c.pos]
@@ -85,6 +89,7 @@ def sweep(
                 tau,
                 day_stream(seed, c.gnb_id, c.index, Purpose.ACTIVE_UES, d),
                 day_stream(seed, c.gnb_id, c.index, Purpose.ACTIVE_UES_TIMES, d),
+                None if stretch is None else stretch[c.pos],
             )
             z = s.sum(axis=1) == 0
             silent += int(z.sum())
