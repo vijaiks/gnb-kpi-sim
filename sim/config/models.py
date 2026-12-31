@@ -469,7 +469,10 @@ class DerivedKpi(Strict):
 
     Sums run over all minutes of the rollup period, so rates are ratios of sums, never averages
     of per-minute ratios. level "cell": one value per cell (counters of NRCellDU / NRCellCU
-    only); level "gnb": one value per gNB, sums over all managed objects of the gNB.
+    only); level "gnb": one value per gNB, sums over all managed objects of the gNB; level
+    "relation": one value per NRCellRelation, from its own measurements (pm.phase_v1_ran.
+    NRCellRelation; factors only). complement: scale * (1 - the factors' product), e.g. the
+    share of established DRBs not released abnormally (factors only).
     """
 
     id: str = Field(pattern=r"^[a-z][a-z0-9_]*$")
@@ -478,7 +481,8 @@ class DerivedKpi(Strict):
     formula: str
     unit: str = ""
     scale: float = 1.0
-    level: Literal["cell", "gnb"] = "cell"
+    level: Literal["cell", "gnb", "relation"] = "cell"
+    complement: bool = False
     factors: list[KpiFactor] | None = None
     terms: list[KpiTerm] | None = Field(None, min_length=1)
     bin_share: KpiBinShare | None = None
@@ -488,6 +492,8 @@ class DerivedKpi(Strict):
     def _one_form(self) -> DerivedKpi:
         if sum(x is not None for x in (self.factors, self.terms, self.bin_share)) > 1:
             raise ValueError(f"{self.id}: give at most one of factors, terms, bin_share")
+        if (self.complement or self.level == "relation") and self.factors is None:
+            raise ValueError(f"{self.id}: complement and level 'relation' need factors")
         return self
 
     @property
@@ -582,6 +588,13 @@ class PmConfig(Strict):
                 )
         for kpi in self.derived_kpis_clickhouse:
             errors += self._kpi_form_errors(kpi)
+            if kpi.level == "relation":
+                # counters that are not NRCellRelation measurements of this config (e.g. relations
+                # switched off) leave the KPI pending in kpi_catalog (gen_sql), not an error
+                for f in kpi.factors or []:
+                    if f.per_rop:
+                        errors.append(f"relation-level KPI {kpi.id}: per_rop is not supported")
+                continue
             if kpi.level != "cell":
                 continue
             for n in kpi.counter_names():

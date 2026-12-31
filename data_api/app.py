@@ -64,7 +64,7 @@ class Page(BaseModel):
 
 
 class KpiPage(Page):
-    level: Literal["cell", "gnb"]
+    level: Literal["cell", "gnb", "relation"]
     granularity: Literal["15m", "1h"]
     window: dict[str, str] = Field(description="[from, to) of the query, UTC")
     kpis: list[str]
@@ -128,6 +128,38 @@ def pm_record(row: dict[str, Any]) -> dict[str, Any]:
         "suspect": bool(row["suspect"]),
         "measurements": {**row["counters"], **row["dists"]},
         "vendor_ext": dict(row["vendor_ext"]),
+        **(
+            {
+                "relations": [
+                    {"meas_obj_ldn": dn, "measurements": dict(m)}
+                    for dn, m in zip(row["rel_ldn"], row["rel_counters"], strict=True)
+                ]
+            }
+            if row.get("rel_ldn") and any(row["rel_counters"])  # none left by a names filter
+            else {}
+        ),
+    }
+
+
+def relation_record(row: dict[str, Any]) -> dict[str, Any]:
+    """pm_relation_* row -> one NRCellRelation's measurements of one period."""
+    begin = row["begin_time"]
+    return {
+        "begin_time": iso(begin),
+        "end_time": iso(begin + timedelta(seconds=row["granularity_sec"])),
+        "granularity_sec": row["granularity_sec"],
+        "rops": row["rops"],
+        "run_id": row["run_id"],
+        "gnb_id": row["gnb_id"],
+        "meas_obj_class": "NRCellRelation",
+        "meas_obj_ldn": row["meas_obj_ldn"],
+        "cell_id": row["cell_id"],
+        "cell_ldn": row["cell_ldn"],
+        "target_cell_id": row["target_cell_id"],
+        "target_ldn": row["target_ldn"],
+        "persona": row["persona"],
+        "suspect": bool(row["suspect"]),
+        "measurements": dict(row["counters"]),
     }
 
 
@@ -333,23 +365,73 @@ def create_app(build: Callable[[], Deps] | None = None) -> FastAPI:
         ]
         return {"items": out}
 
+    @app.get("/v1/relations", response_model=Page, tags=["pm"])
+    def relations(
+        run_id: RunId,
+        start: From,
+        end: To,
+        granularity: Literal["1m", "15m", "1h"] = "1m",
+        gnb_id: GnbId = None,
+        cell_id: Annotated[str | None, Query(max_length=128, description="source cell")] = None,
+        target_cell_id: Annotated[
+            str | None, Query(max_length=128, description="target (adjacent) cell")
+        ] = None,
+        dn: Dn = None,
+        measurements: Names = None,
+        limit: Limit = DEFAULT_LIMIT,
+        page_token: Token = None,
+    ) -> dict[str, Any]:
+        """NRCellRelation measurements (TS 28.552, intra-gNB handovers per neighbour relation),
+        one item per relation and period: per minute, or rolled up per 15 min / 1 h; ordered by
+        period start and relation DN. cell_id is the source cell (the relation's NRCellCU),
+        target_cell_id the adjacent cell."""
+        start, end = paging.window(start, end)
+        known_run(run_id)
+        names = _names(measurements)
+        params = {
+            "ep": "relations",
+            "run_id": run_id,
+            "g": granularity,
+            "from": ch_time(start),
+            "to": ch_time(end),
+            "gnb": gnb_id,
+            "cell": cell_id,
+            "target": target_cell_id,
+            "dn": dn,
+            "names": names,
+        }
+        after = paging.decode_token(page_token, params, 2)
+        rows = deps().store.relations(
+            granularity, run_id, start, end, gnb_id, cell_id, target_cell_id, dn, names,
+            limit, after,
+        )  # fmt: skip
+        rows, token = _page(
+            rows, limit, params, lambda r: [ch_time(r["begin_time"]), r["meas_obj_ldn"]]
+        )
+        return {"items": [relation_record(r) for r in rows], "next_page_token": token}
+
     # -- KPIs -----------------------------------------------------------------------------
     @app.get("/v1/kpi", response_model=KpiPage, tags=["kpi"])
     def kpi(
         run_id: RunId,
-        level: Literal["cell", "gnb"] = "cell",
+        level: Literal["cell", "gnb", "relation"] = "cell",
         granularity: Literal["15m", "1h"] = "15m",
         start: OptFrom = None,
         end: OptTo = None,
         latest: bool = False,
         gnb_id: GnbId = None,
         cell_id: CellId = None,
+        target_cell_id: Annotated[
+            str | None, Query(max_length=128, description="level=relation: the target cell")
+        ] = None,
         kpis: Names = None,
         limit: Limit = DEFAULT_LIMIT,
         page_token: Token = None,
     ) -> dict[str, Any]:
-        """KPIs per cell or gNB and period, ordered by period start and cell / gNB.
-        latest=true: the last closed period in ClickHouse (from and to not allowed)."""
+        """KPIs per cell, gNB or NRCellRelation and period, ordered by period start and cell /
+        gNB / relation DN. level=relation: cell_id is the source cell, target_cell_id the
+        adjacent one. latest=true: the last closed period in ClickHouse (from and to not
+        allowed)."""
         store = deps().store
         if latest:
             if start is not None or end is not None:
@@ -359,7 +441,9 @@ def create_app(build: Callable[[], Deps] | None = None) -> FastAPI:
         else:
             start, end = paging.window(start, end)
         if level == "gnb" and cell_id:
-            raise bad_request("invalid-parameter", "cell_id needs level=cell")
+            raise bad_request("invalid-parameter", "cell_id needs level=cell or relation")
+        if level != "relation" and target_cell_id:
+            raise bad_request("invalid-parameter", "target_cell_id needs level=relation")
         known_run(run_id)
         if latest:
             win = store.last_closed(run_id, GRANULARITY[granularity][0])
@@ -379,7 +463,7 @@ def create_app(build: Callable[[], Deps] | None = None) -> FastAPI:
                 f"not {level}-level KPIs: {', '.join(unknown)} (see /v1/datatypes/kpi)",
             )
         cell_dns = None
-        if cell_id:
+        if cell_id and level == "cell":
             cell_dns = store.cell_dns(run_id, cell_id)
             if cell_dns is None:
                 raise not_found("unknown-cell", f"no cell {cell_id!r} in run {run_id!r}")
@@ -392,12 +476,14 @@ def create_app(build: Callable[[], Deps] | None = None) -> FastAPI:
             "to": ch_time(end),
             "gnb": gnb_id,
             "cell": cell_id,
+            "target": target_cell_id,
             "kpis": wanted,
         }
         after = paging.decode_token(page_token, params, 2)
-        key_col = "gnb_id" if level == "gnb" else "cell_id"
+        key_col = {"gnb": "gnb_id", "relation": "meas_obj_ldn"}.get(level, "cell_id")
+        rel = {"cell_id": cell_id, "target_cell_id": target_cell_id} if level == "relation" else {}
         rows = store.kpi(
-            level, granularity, run_id, start, end, wanted, gnb_id, cell_dns, limit, after
+            level, granularity, run_id, start, end, wanted, gnb_id, cell_dns, limit, after, **rel
         )
         rows, token = _page(rows, limit, params, lambda r: [ch_time(r["bucket_start"]), r[key_col]])
         return {

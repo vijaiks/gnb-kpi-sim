@@ -48,9 +48,32 @@ All notable changes to this project are listed here. The format follows
 - **Known deviation documented (README):** `DRB.MeanActiveUeDl/Ul` count users in an active
   data session, not the 3GPP UEs with DL data in the buffer; fix planned for v0.4.0
   (docs/backlog.md).
+- **Relation views and data type** (P5.0 c): ClickHouse views `pm_relation_1m`,
+  `pm_relation_15m` and `pm_relation_1h`, one row per NRCellRelation with its source and target
+  cell (the target derived from the relation DN with the config's formats); `kpi_relation_15m`
+  and `kpi_relation_1h`. Data API: data type `relation` and `GET /v1/relations` (1 min, 15 min,
+  1 h; filters on source cell, target cell, DN, measurements); `/v1/kpi?level=relation`;
+  `/v1/pm` NRCellCU records now carry their `relations` array. The rApp client may read
+  `/v1/relations` (`/v1/faults` stays blocked).
+- **Two operator KPIs:** `drb_retained_pct`, the share of established DRBs not released
+  abnormally, (1 − `DRB.RelActNbr` / `DRB.EstabSucc`) × 100 (based on TS 28.554 6.5.2), and
+  `relation_ho_success_rate`, `MM.HoExeIntraSucc` / `MM.HoExeIntraReq` × 100 per NRCellRelation
+  (based on TS 28.554 6.6.1). New KPI config fields: `level: "relation"`, `complement`.
+- **KPI input columns** (migration 007, generated): one `MATERIALIZED` column per counter a cell
+  or gNB KPI reads (34), ZSTD; the KPI views read them instead of the whole maps. 90-day
+  `kpi_15m`: 19.08 → 12.46 GiB read, 54 → 6.3 s once the columns are stored; disk +13.6 %.
+  `make materialize-kpi-columns` stores them in runs written before the migration (about 70 s
+  per 90-day run). Bucketed Map serialization (ClickHouse 26.8 `with_buckets`) was measured
+  too: no fewer bytes read with 19–24 keys per map, and slower (docs/operations.md).
+- **Grafana, Faults over KPIs:** table of the relations toward the selected cell with the most
+  failed handovers over the time range.
 
 ### Changed
 
+- **`make migrate` applies generated migrations last** (after every hand-written one), so the
+  generated views and columns always see the final tables.
+- **e2e:** the data API check also checks `/v1/relations`: three sample minutes, every cell's
+  relations sum to its `MM.HoExeIntraReq/Succ`.
 - **Phases renumbered:** Phase 5 is network realism and rApp coordination (v0.3.0), Forecasting
   moves to Phase 6, Observability and hardening to Phase 7 (CLAUDE.md, docs/phase-prompts.md,
   README roadmap).

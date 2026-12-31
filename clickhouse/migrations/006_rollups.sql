@@ -298,3 +298,124 @@ CREATE OR REPLACE VIEW default.pm_1h AS
         FROM default.pm_1m FINAL
         WHERE meas_obj_class = 'PEE' AND run_id = {run_id:String} AND begin_time >= {from:DateTime64(0, 'UTC')} AND begin_time < {to:DateTime64(0, 'UTC')})
     GROUP BY bucket_start, run_id, meas_obj_class, meas_obj_ldn;
+
+-- NRCellRelation measurements, one row per relation (meas_obj_ldn: the relation DN;
+-- cell_id / cell_ldn: the source cell; target_cell_id / target_ldn: the adjacent cell,
+-- derived from the relation DN). pm_relation_1m: per minute, from the relations array
+-- of the NRCellCU rows of pm_1m; pm_relation_15m / pm_relation_1h: rolled up with the
+-- relation measurements' rules (rops = minutes in the period). Same parameters.
+
+CREATE OR REPLACE VIEW default.pm_relation_1m AS
+    SELECT
+        begin_time,
+        granularity_sec,
+        run_id,
+        src_gnb_id AS gnb_id,
+        src_cell_id AS cell_id,
+        src_persona AS persona,
+        src_suspect AS suspect,
+        src_ldn AS cell_ldn,
+        rel_dn AS meas_obj_ldn,
+        toUInt32(splitByChar('=', rel_dn)[-1]) AS target_index,
+        concat('gnb', toString(src_gnb_id), '-c', leftPad(toString(target_index), 3, '0')) AS target_cell_id,
+        concat('ManagedElement=gnb', toString(src_gnb_id), ',GNBCUCPFunction=1,NRCellCU=', toString(target_index)) AS target_ldn,
+        CAST(rel_map, 'Map(String, Float64)') AS counters
+    FROM (
+        SELECT begin_time, granularity_sec, run_id, gnb_id AS src_gnb_id,
+            cell_id AS src_cell_id, persona AS src_persona, suspect AS src_suspect,
+            meas_obj_ldn AS src_ldn, rel_ldn, rel_counters
+        FROM default.pm_1m FINAL
+        WHERE meas_obj_class = 'NRCellCU' AND run_id = {run_id:String} AND begin_time >= {from:DateTime64(0, 'UTC')} AND begin_time < {to:DateTime64(0, 'UTC')})
+    ARRAY JOIN rel_ldn AS rel_dn, rel_counters AS rel_map;
+
+CREATE OR REPLACE VIEW default.pm_relation_15m AS
+    SELECT
+        toStartOfInterval(begin_time, INTERVAL 15 MINUTE) AS bucket_start,
+        toUInt32(900) AS granularity_sec,
+        run_id,
+        meas_obj_ldn,
+        any(src_gnb_id) AS gnb_id,
+        any(src_cell_id) AS cell_id,
+        any(src_persona) AS persona,
+        any(src_cell_ldn) AS cell_ldn,
+        any(src_target_cell_id) AS target_cell_id,
+        any(src_target_ldn) AS target_ldn,
+        max(src_suspect) AS suspect,
+        count() AS rops,
+        CAST(map(
+            'MM.HoExeIntraReq', toFloat64(sum(src_counters['MM.HoExeIntraReq'])),
+            'MM.HoExeIntraSucc', toFloat64(sum(src_counters['MM.HoExeIntraSucc']))), 'Map(String, Nullable(Float64))') AS counters
+    FROM (
+        SELECT begin_time, run_id, meas_obj_ldn, gnb_id AS src_gnb_id, cell_id AS src_cell_id,
+            persona AS src_persona, cell_ldn AS src_cell_ldn,
+            target_cell_id AS src_target_cell_id, target_ldn AS src_target_ldn,
+            suspect AS src_suspect, counters AS src_counters
+        FROM (
+        SELECT
+            begin_time,
+            granularity_sec,
+            run_id,
+            src_gnb_id AS gnb_id,
+            src_cell_id AS cell_id,
+            src_persona AS persona,
+            src_suspect AS suspect,
+            src_ldn AS cell_ldn,
+            rel_dn AS meas_obj_ldn,
+            toUInt32(splitByChar('=', rel_dn)[-1]) AS target_index,
+            concat('gnb', toString(src_gnb_id), '-c', leftPad(toString(target_index), 3, '0')) AS target_cell_id,
+            concat('ManagedElement=gnb', toString(src_gnb_id), ',GNBCUCPFunction=1,NRCellCU=', toString(target_index)) AS target_ldn,
+            CAST(rel_map, 'Map(String, Float64)') AS counters
+        FROM (
+            SELECT begin_time, granularity_sec, run_id, gnb_id AS src_gnb_id,
+                cell_id AS src_cell_id, persona AS src_persona, suspect AS src_suspect,
+                meas_obj_ldn AS src_ldn, rel_ldn, rel_counters
+            FROM default.pm_1m FINAL
+            WHERE meas_obj_class = 'NRCellCU' AND run_id = {run_id:String} AND begin_time >= {from:DateTime64(0, 'UTC')} AND begin_time < {to:DateTime64(0, 'UTC')})
+        ARRAY JOIN rel_ldn AS rel_dn, rel_counters AS rel_map))
+    GROUP BY bucket_start, run_id, meas_obj_ldn;
+
+CREATE OR REPLACE VIEW default.pm_relation_1h AS
+    SELECT
+        toStartOfInterval(begin_time, INTERVAL 60 MINUTE) AS bucket_start,
+        toUInt32(3600) AS granularity_sec,
+        run_id,
+        meas_obj_ldn,
+        any(src_gnb_id) AS gnb_id,
+        any(src_cell_id) AS cell_id,
+        any(src_persona) AS persona,
+        any(src_cell_ldn) AS cell_ldn,
+        any(src_target_cell_id) AS target_cell_id,
+        any(src_target_ldn) AS target_ldn,
+        max(src_suspect) AS suspect,
+        count() AS rops,
+        CAST(map(
+            'MM.HoExeIntraReq', toFloat64(sum(src_counters['MM.HoExeIntraReq'])),
+            'MM.HoExeIntraSucc', toFloat64(sum(src_counters['MM.HoExeIntraSucc']))), 'Map(String, Nullable(Float64))') AS counters
+    FROM (
+        SELECT begin_time, run_id, meas_obj_ldn, gnb_id AS src_gnb_id, cell_id AS src_cell_id,
+            persona AS src_persona, cell_ldn AS src_cell_ldn,
+            target_cell_id AS src_target_cell_id, target_ldn AS src_target_ldn,
+            suspect AS src_suspect, counters AS src_counters
+        FROM (
+        SELECT
+            begin_time,
+            granularity_sec,
+            run_id,
+            src_gnb_id AS gnb_id,
+            src_cell_id AS cell_id,
+            src_persona AS persona,
+            src_suspect AS suspect,
+            src_ldn AS cell_ldn,
+            rel_dn AS meas_obj_ldn,
+            toUInt32(splitByChar('=', rel_dn)[-1]) AS target_index,
+            concat('gnb', toString(src_gnb_id), '-c', leftPad(toString(target_index), 3, '0')) AS target_cell_id,
+            concat('ManagedElement=gnb', toString(src_gnb_id), ',GNBCUCPFunction=1,NRCellCU=', toString(target_index)) AS target_ldn,
+            CAST(rel_map, 'Map(String, Float64)') AS counters
+        FROM (
+            SELECT begin_time, granularity_sec, run_id, gnb_id AS src_gnb_id,
+                cell_id AS src_cell_id, persona AS src_persona, suspect AS src_suspect,
+                meas_obj_ldn AS src_ldn, rel_ldn, rel_counters
+            FROM default.pm_1m FINAL
+            WHERE meas_obj_class = 'NRCellCU' AND run_id = {run_id:String} AND begin_time >= {from:DateTime64(0, 'UTC')} AND begin_time < {to:DateTime64(0, 'UTC')})
+        ARRAY JOIN rel_ldn AS rel_dn, rel_counters AS rel_map))
+    GROUP BY bucket_start, run_id, meas_obj_ldn;

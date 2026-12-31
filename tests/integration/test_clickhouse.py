@@ -34,6 +34,10 @@ RUN = "it-run"
 
 @pytest.fixture(scope="module")
 def first_hour():
+    return first_hour_records()
+
+
+def first_hour_records() -> list[list[dict]]:
     """60 ROPs (2026-01-05 08:00-09:00 UTC) of all 306 objects, as published on ran.pm.v1."""
     scn = load_scenario(REPO_ROOT / "config/scenario-1.v2.json")
     topo = build_topology(scn)

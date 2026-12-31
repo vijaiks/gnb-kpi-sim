@@ -20,6 +20,7 @@ ALLOWED_PREFIXES = (
     "/v1/runs",
     "/v1/topology",
     "/v1/pm",
+    "/v1/relations",
     "/v1/kpi",
     "/v1/actions",
 )
@@ -129,6 +130,34 @@ class DataApiClient:
             "limit": PAGE_LIMIT,
         }
         return self._pages("/v1/pm", params)
+
+    def relations(
+        self,
+        run_id: str,
+        start: datetime,
+        end: datetime,
+        *,
+        granularity: str = "1m",
+        gnb_id: int | None = None,
+        cell_id: str | None = None,
+        target_cell_id: str | None = None,
+        measurements: list[str] | None = None,
+    ) -> Iterator[dict[str, Any]]:
+        """NRCellRelation measurements of [start, end) per relation and period (1m, 15m, 1h),
+        ordered by period start and relation DN, every page. cell_id: the source cell;
+        target_cell_id: the adjacent cell (e.g. the handovers toward one cell)."""
+        params = {
+            "run_id": run_id,
+            "from": iso(start),
+            "to": iso(end),
+            "granularity": granularity,
+            "gnb_id": gnb_id,
+            "cell_id": cell_id,
+            "target_cell_id": target_cell_id,
+            "measurements": ",".join(measurements) if measurements else None,
+            "limit": PAGE_LIMIT,
+        }
+        return self._pages("/v1/relations", params)
 
     def pm_latest(self, run_id: str, **filters: Any) -> list[dict[str, Any]]:
         return self._get("/v1/pm/latest", {"run_id": run_id, **filters})["items"]

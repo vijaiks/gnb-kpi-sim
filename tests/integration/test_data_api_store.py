@@ -135,6 +135,83 @@ def test_pm_record_matches_what_was_published_without_labels(api, loaded) -> Non
         assert got[k] == src[k]
 
 
+def test_pm_nrcellcu_record_carries_its_relations_as_published(api, loaded) -> None:
+    src = next(
+        r for r in loaded[0][7] if r["cell_id"] == SLEEPER and r["meas_obj_class"] == "NRCellCU"
+    )
+    assert src["relations"]
+    params = {**WINDOW, "dn": src["meas_obj_ldn"], "limit": 10}
+    got = next(r for r in api.get("/v1/pm", params=params).json()["items"] if
+               r["begin_time"] == src["begin_time"][:19] + "Z")  # fmt: skip
+    assert got["relations"] == [
+        {"meas_obj_ldn": r["meas_obj_ldn"],
+         "measurements": {k: float(v) for k, v in r["measurements"].items()}}
+        for r in src["relations"]
+    ]  # fmt: skip
+    only = api.get("/v1/pm", params={**params, "measurements": "MM.HoExeIntraReq"}).json()
+    assert {tuple(x["measurements"]) for r in only["items"] for x in r["relations"]} == {
+        ("MM.HoExeIntraReq",)
+    }
+    none = api.get("/v1/pm", params={**params, "measurements": "RRC.ConnEstabAtt"}).json()
+    assert all("relations" not in r for r in none["items"])
+
+
+def published_relations(rops) -> dict[tuple[str, str], dict]:
+    return {
+        (r["begin_time"][:19] + "Z", x["meas_obj_ldn"]): x["measurements"]
+        for rop in rops
+        for r in rop
+        for x in r.get("relations", [])
+    }
+
+
+def test_relations_pages_return_every_relation_minute_once(api, loaded) -> None:
+    want = published_relations(loaded[0])
+    items, pages = all_pages(api, "/v1/relations", {**WINDOW, "limit": 10_000})
+    assert len(want) == 30 * 1190 and pages == 4
+    keys = [(r["begin_time"], r["meas_obj_ldn"]) for r in items]
+    assert keys == sorted(keys) and len(set(keys)) == len(keys) == len(want)
+    for r in items:
+        m = want[(r["begin_time"], r["meas_obj_ldn"])]
+        assert r["measurements"] == {k: float(v) for k, v in m.items()}
+        assert r["meas_obj_class"] == "NRCellRelation" and r["rops"] == 1
+        assert r["meas_obj_ldn"].startswith(r["cell_ldn"] + ",NRCellRelation=")
+
+
+def test_relations_toward_one_cell_per_15_minutes(api, loaded) -> None:
+    want = published_relations(loaded[0])
+    params = {**WINDOW, "granularity": "15m", "target_cell_id": SLEEPER, "limit": 1000}
+    items, _ = all_pages(api, "/v1/relations", params)
+    assert items and {r["target_cell_id"] for r in items} == {SLEEPER}
+    assert {r["granularity_sec"] for r in items} == {900} and {r["rops"] for r in items} == {15}
+    assert len(items) == 2 * len({r["meas_obj_ldn"] for r in items})
+    for r in items:
+        t0 = datetime.fromisoformat(r["begin_time"].replace("Z", "+00:00"))
+        mins = [
+            m for (t, dn), m in want.items() if dn == r["meas_obj_ldn"]
+            and 0 <= (datetime.fromisoformat(t.replace("Z", "+00:00")) - t0).total_seconds() < 900
+        ]  # fmt: skip
+        assert len(mins) == 15
+        for k in ("MM.HoExeIntraReq", "MM.HoExeIntraSucc"):
+            assert r["measurements"][k] == sum(m[k] for m in mins)
+    # the source-cell filter and the KPI agree with the counters
+    kpi = api.get(
+        "/v1/kpi",
+        params={**WINDOW, "level": "relation", "target_cell_id": SLEEPER, "limit": 1000},
+    ).json()
+    assert kpi["kpis"] == ["relation_ho_success_rate"]
+    by_key = {(r["begin_time"], r["meas_obj_ldn"]): r["measurements"] for r in items}
+    assert len(kpi["items"]) == len(items)
+    for k in kpi["items"]:
+        m = by_key[(k["bucket_start"], k["meas_obj_ldn"])]
+        req, succ = m["MM.HoExeIntraReq"], m["MM.HoExeIntraSucc"]
+        assert k["target_cell_id"] == SLEEPER and k["rel_rops"] == 15
+        if req:
+            assert k["relation_ho_success_rate"] == pytest.approx(100 * succ / req, rel=1e-12)
+        else:
+            assert k["relation_ho_success_rate"] is None
+
+
 def test_pm_filters(api) -> None:
     names = "RRC.ConnEstabAtt,DRB.MeanActiveUeDl,CellAvailNRCellDU,VS.SinrAvgDb"
     params = {**WINDOW, "cell_id": SLEEPER, "measurements": names, "limit": 100}

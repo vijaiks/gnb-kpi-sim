@@ -28,6 +28,7 @@ CATALOG = [
     {"id": "rrc_setup_sr", "level": "cell", "status": "available"},
     {"id": "dl_prb_util", "level": "cell", "status": "available"},
     {"id": "data_energy_efficiency", "level": "gnb", "status": "available"},
+    {"id": "relation_ho_success_rate", "level": "relation", "status": "available"},
 ]
 
 
@@ -46,6 +47,24 @@ def pm_row(minute: int, ldn: str) -> dict[str, Any]:
         "counters": {"CellAvailNRCellDU": 100.0},
         "dists": {"RRU.PrbTotDlDist": [1, 2]},
         "vendor_ext": {"VS.SinrAvgDb": 12.5},
+    }
+
+
+def rel_row(minute: int, ldn: str) -> dict[str, Any]:
+    return {
+        "begin_time": T0 + timedelta(minutes=minute),
+        "granularity_sec": 60,
+        "rops": 1,
+        "run_id": RUN,
+        "gnb_id": 1001,
+        "cell_id": "c001",
+        "persona": "business",
+        "suspect": 0,
+        "cell_ldn": "dn-c001",
+        "meas_obj_ldn": ldn,
+        "target_cell_id": "c002",
+        "target_ldn": "dn-c002",
+        "counters": {"MM.HoExeIntraReq": 4.0, "MM.HoExeIntraSucc": 3.0},
     }
 
 
@@ -79,14 +98,23 @@ class FakeStore:
             rows = [r for r in rows if key(r) > tuple(after)]
         return rows[: limit + 1]
 
+    def relations(self, g, run_id, start, end, gnb_id, cell_id, target, dn, names, limit, after):
+        self.calls.append(("relations", (g, start, end, cell_id, target, names, after)))
+        rows = [rel_row(m, f"dn-c{c:03d},NRCellRelation={c + 1}") for m in range(2) for c in (1, 2)]
+        key = lambda r: (paging.ch_time(r["begin_time"]), r["meas_obj_ldn"])  # noqa: E731
+        rows = sorted(rows, key=key)
+        if after:
+            rows = [r for r in rows if key(r) > tuple(after)]
+        return rows[: limit + 1]
+
     def last_closed(self, run_id, minutes):
         return (T0, T0 + timedelta(minutes=minutes))
 
     def kpi_catalog(self):
         return CATALOG
 
-    def kpi(self, level, g, run_id, start, end, kpis, gnb_id, cell_dns, limit, after):
-        self.calls.append(("kpi", (level, g, start, end, tuple(kpis), cell_dns, after)))
+    def kpi(self, level, g, run_id, start, end, kpis, gnb_id, cell_dns, limit, after, **rel):
+        self.calls.append(("kpi", (level, g, start, end, tuple(kpis), cell_dns, after, rel)))
         return [{"bucket_start": start, "cell_id": "c001", "gnb_id": 1001, "rrc_setup_sr": 99.5}]
 
     def faults(self, run_id, start, end, fault_type, gnb_id, dn, limit, after):
@@ -333,6 +361,8 @@ def test_kpi_latest_uses_the_last_closed_period(client, store) -> None:
         ({"latest": "true", "kpis": "data_energy_efficiency"}, 400, "unknown-kpi"),
         ({"latest": "true", "kpis": "rrc_setup_sr;DROP TABLE x"}, 400, "unknown-kpi"),
         ({"latest": "true", "level": "gnb", "cell_id": "c001"}, 400, "invalid-parameter"),
+        ({"latest": "true", "target_cell_id": "c002"}, 400, "invalid-parameter"),
+        ({"latest": "true", "level": "relation", "kpis": "rrc_setup_sr"}, 400, "unknown-kpi"),
         ({"latest": "true", "cell_id": "c999"}, 404, "unknown-cell"),
         ({"latest": "true", "granularity": "5m"}, 400, "invalid-parameter"),
     ],
@@ -352,8 +382,84 @@ def test_kpi_one_cell_uses_its_du_and_cu_dns(client, store) -> None:
             "rrc_setup_sr": 99.5,
         }
     ]
-    level, g, _s, _e, kpis, dns, _after = store.calls[-1][1]
+    level, g, _s, _e, kpis, dns, _after, _rel = store.calls[-1][1]
     assert (level, g, kpis, dns) == ("cell", "1h", ("rrc_setup_sr",), ("du-dn", "cu-dn"))
+
+
+def test_relation_level_kpis_filter_source_and_target(client, store) -> None:
+    params = {**PM, "level": "relation", "cell_id": "c001", "target_cell_id": "c002"}
+    body = client.get("/v1/kpi", params=params).json()
+    assert body["level"] == "relation" and body["kpis"] == ["relation_ho_success_rate"]
+    level, _g, _s, _e, _k, dns, _a, rel = store.calls[-1][1]
+    assert (level, dns) == ("relation", None)  # no cell DN lookup: cell_id is the source cell
+    assert rel == {"cell_id": "c001", "target_cell_id": "c002"}
+
+
+def test_relations_page_and_have_the_relation_shape(client, store) -> None:
+    seen, token = [], None
+    while True:
+        params = {**PM, "limit": 3, "target_cell_id": "c002"} | (
+            {"page_token": token} if token else {}
+        )
+        body = client.get("/v1/relations", params=params).json()
+        seen += body["items"]
+        token = body["next_page_token"]
+        if token is None:
+            break
+    assert len(seen) == 4
+    keys = [(r["begin_time"], r["meas_obj_ldn"]) for r in seen]
+    assert keys == sorted(keys) and len(set(keys)) == 4
+    rec = seen[0]
+    assert rec == {
+        "begin_time": "2026-01-05T08:00:00Z",
+        "end_time": "2026-01-05T08:01:00Z",
+        "granularity_sec": 60,
+        "rops": 1,
+        "run_id": RUN,
+        "gnb_id": 1001,
+        "meas_obj_class": "NRCellRelation",
+        "meas_obj_ldn": "dn-c001,NRCellRelation=2",
+        "cell_id": "c001",
+        "cell_ldn": "dn-c001",
+        "target_cell_id": "c002",
+        "target_ldn": "dn-c002",
+        "persona": "business",
+        "suspect": False,
+        "measurements": {"MM.HoExeIntraReq": 4.0, "MM.HoExeIntraSucc": 3.0},
+    }
+    g, _s, _e, cell, target, names, _after = store.calls[-1][1]
+    assert (g, cell, target, names) == ("1m", None, "c002", None)
+
+
+def test_relations_parameters(client, store) -> None:
+    client.get(
+        "/v1/relations", params={**PM, "granularity": "15m", "measurements": "MM.HoExeIntraReq"}
+    )
+    g, *_rest, names, _after = store.calls[-1][1]
+    assert (g, names) == ("15m", ["MM.HoExeIntraReq"])
+    assert_problem(
+        client.get("/v1/relations", params={**PM, "granularity": "5m"}), 400, "invalid-parameter"
+    )
+    assert_problem(client.get("/v1/relations", params={**PM, "run_id": "nope"}), 404, "unknown-run")
+
+
+def test_pm_nrcellcu_records_carry_their_relations(store) -> None:
+    store.pm_rows = [
+        {
+            **pm_row(0, "dn-c001"),
+            "meas_obj_class": "NRCellCU",
+            "rel_ldn": ["dn-c001,NRCellRelation=2"],
+            "rel_counters": [{"MM.HoExeIntraReq": 4.0, "MM.HoExeIntraSucc": 3.0}],
+        }
+    ]
+    with make_client(store) as c:
+        rec = c.get("/v1/pm", params=PM).json()["items"][0]
+    assert rec["relations"] == [
+        {
+            "meas_obj_ldn": "dn-c001,NRCellRelation=2",
+            "measurements": {"MM.HoExeIntraReq": 4.0, "MM.HoExeIntraSucc": 3.0},
+        }
+    ]
 
 
 def test_gnb_level_kpis(client, store) -> None:
@@ -396,7 +502,9 @@ def test_actions_are_served_without_evaluation() -> None:
 
 def test_datatypes_catalogue(client) -> None:
     items = {d["id"]: d for d in client.get("/v1/datatypes").json()["items"]}
-    assert set(items) == {"pm", "kpi", "topology", "run", "fault", "action"}
+    assert set(items) == {"pm", "relation", "kpi", "topology", "run", "fault", "action"}
+    assert items["relation"]["endpoints"] == ["/v1/relations"]
+    assert items["relation"]["schema"] is None and items["relation"]["delivery"] is None
     assert items["pm"]["schema"] == {
         "group": "gnb-kpi-sim",
         "artifact": "ran.pm.v1-value",

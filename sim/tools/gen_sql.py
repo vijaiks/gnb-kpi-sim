@@ -7,16 +7,28 @@
   pm_1m FINAL with the per-counter `aggregation` rule of the config (sum / avg / max / min /
   last / bin_sum / ratio_of_sums / weighted_avg). Ratios are never averaged; ratio_of_sums and
   weighted_avg are NULL when their denominator sums to 0 in the period.
-- 007_kpi_views.sql: one column per KPI of pm.derived_kpis_clickhouse whose counters are all
-  produced. kpi_15m / kpi_1h: one row per cell and period (level "cell" KPIs); kpi_gnb_15m /
-  kpi_gnb_1h: one row per gNB and period (level "gnb" KPIs, over all managed objects of the
-  gNB); kpi_cell_15m / kpi_cell_1h: the cell KPIs of one cell, given by the DNs of its
-  NRCellDU and NRCellCU (parameters du_ldn, cu_ldn; reads only that cell's granules).
+  Relation views (when pm.phase_v1_ran lists NRCellRelation measurements): pm_relation_1m, one
+  row per NRCellRelation and minute (the `relations` of the NRCellCU rows, ARRAY JOIN), with
+  the target cell's ID and NRCellCU DN derived from the relation DN; pm_relation_15m and
+  pm_relation_1h, the same rolled up with the relation measurements' rules.
+- 007_kpi_views.sql: first the KPI input columns of pm_1m: one MATERIALIZED column per counter
+  the available KPIs read (kpi__<name>, ZSTD), so a KPI query reads those columns instead of
+  the whole counters / dists / vendor_ext maps (docs/operations.md). Then one column per KPI of
+  pm.derived_kpis_clickhouse whose counters are all produced. kpi_15m / kpi_1h: one row per
+  cell and period (level "cell" KPIs); kpi_gnb_15m / kpi_gnb_1h: one row per gNB and period
+  (level "gnb" KPIs, over all managed objects of the gNB); kpi_cell_15m / kpi_cell_1h: the cell
+  KPIs of one cell, given by the DNs of its NRCellDU and NRCellCU (parameters du_ldn, cu_ldn;
+  reads only that cell's granules); kpi_relation_15m / kpi_relation_1h: one row per
+  NRCellRelation and period (level "relation" KPIs, from the relation's own measurements).
   Each KPI is scale * one of
     factors:   product over factors of sum(num counters) / sum(den counters)
+               (complement: 1 - that product)
     terms:     sum over terms of sum((v1 + v2 ...) * weight) / sum(weight)  (weighted means)
     bin_share: samples in the bins >= num_min_pct / samples in the bins >= den_min_pct
   Plus kpi_catalog, which lists every configured KPI, its level and whether it is available.
+
+Both files are applied by `make migrate` after every hand-written migration (generated files
+run last), so they always see the final pm_1m, including the columns of later migrations.
 
 A test (tests/test_gen_sql.py) fails if the committed SQL differs from what this produces.
 """
@@ -24,11 +36,20 @@ A test (tests/test_gen_sql.py) fails if the committed SQL differs from what this
 from __future__ import annotations
 
 import argparse
+import re
+import string
 import sys
 from pathlib import Path
 
 from sim.config import load_scenario
-from sim.config.models import CELL_CLASSES, DerivedKpi, KpiBinShare, KpiFactor, KpiTerm, Scenario
+from sim.config.models import (
+    CELL_CLASSES,
+    DerivedKpi,
+    KpiBinShare,
+    KpiFactor,
+    KpiTerm,
+    Scenario,
+)
 from sim.counters import PRODUCED
 
 MIGRATIONS = Path("clickhouse/migrations")
@@ -171,6 +192,125 @@ def rollups_sql(scn: Scenario, config_name: str) -> str:
             _class_select(scn, cls, minutes) for cls in _rolled_classes(scn)
         )
         parts.append(f"\nCREATE OR REPLACE VIEW default.pm_{suffix} AS\n    {selects};\n")
+    if scn.pm.relation_measurements:
+        parts.append(relation_rollups_sql(scn))
+    return "".join(parts)
+
+
+# -- NRCellRelation views ----------------------------------------------------------------------
+
+
+def _format_sql(fmt: str, fields: dict[str, str]) -> str:
+    """A Python format string (as in the config's DN and cell ID formats) as a SQL concat().
+    Supports {name} and {name:0Nd}; fields maps each name to a SQL integer expression."""
+    parts: list[str] = []
+    for literal, name, spec, conv in string.Formatter().parse(fmt):
+        if literal:
+            parts.append(_q(literal))
+        if name is None:
+            continue
+        if name not in fields or conv:
+            raise ValueError(f"format {fmt!r}: field {name!r} is not supported")
+        value = f"toString({fields[name]})"
+        if spec:
+            m = re.fullmatch(r"0(\d+)d", spec)
+            if not m:
+                raise ValueError(f"format {fmt!r}: spec {spec!r} is not supported (use 0Nd)")
+            value = f"leftPad({value}, {int(m.group(1))}, '0')"
+        parts.append(value)
+    return f"concat({', '.join(parts)})" if len(parts) > 1 else parts[0]
+
+
+def _relation_1m_select(scn: Scenario) -> str:
+    """One row per NRCellRelation and minute: the relations array of the NRCellCU rows."""
+    fmt = scn.pm.dn_format
+    if fmt.NRCellRelation != fmt.NRCellCU + ",NRCellRelation={target_index}":
+        raise ValueError(
+            "pm.dn_format.NRCellRelation must be the NRCellCU format + ',NRCellRelation="
+            "{target_index}' (the target index is read from the end of the relation DN)"
+        )
+    target = {"gnb_id": "src_gnb_id", "index": "target_index"}
+    cell_fmt = scn.cell_naming.cell_id_format
+    return f"""SELECT
+        begin_time,
+        granularity_sec,
+        run_id,
+        src_gnb_id AS gnb_id,
+        src_cell_id AS cell_id,
+        src_persona AS persona,
+        src_suspect AS suspect,
+        src_ldn AS cell_ldn,
+        rel_dn AS meas_obj_ldn,
+        toUInt32(splitByChar('=', rel_dn)[-1]) AS target_index,
+        {_format_sql(cell_fmt, target)} AS target_cell_id,
+        {_format_sql(fmt.NRCellCU, target)} AS target_ldn,
+        CAST(rel_map, 'Map(String, Float64)') AS counters
+    FROM (
+        SELECT begin_time, granularity_sec, run_id, gnb_id AS src_gnb_id,
+            cell_id AS src_cell_id, persona AS src_persona, suspect AS src_suspect,
+            meas_obj_ldn AS src_ldn, rel_ldn, rel_counters
+        FROM default.pm_1m FINAL
+        WHERE meas_obj_class = 'NRCellCU' AND {PARAM_FILTER})
+    ARRAY JOIN rel_ldn AS rel_dn, rel_counters AS rel_map"""
+
+
+_REL_RULES = {
+    "sum": "toFloat64(sum({c}))",
+    "avg": "avg({c})",
+    "max": "toFloat64(max({c}))",
+    "min": "toFloat64(min({c}))",
+    "last": "toFloat64(argMax({c}, begin_time))",
+}
+
+
+def _relation_rollup_select(scn: Scenario, minutes: int) -> str:
+    pairs = []
+    for m in scn.pm.relation_measurements:
+        if m.aggregation not in _REL_RULES:
+            raise ValueError(f"NRCellRelation.{m.name}: rule {m.aggregation!r} is not supported")
+        pairs.append((m.name, _REL_RULES[m.aggregation].format(c=f"src_counters[{_q(m.name)}]")))
+    one_min = _relation_1m_select(scn).replace("\n", "\n    ")
+    return f"""SELECT
+        toStartOfInterval(begin_time, INTERVAL {minutes} MINUTE) AS bucket_start,
+        toUInt32({minutes * 60}) AS granularity_sec,
+        run_id,
+        meas_obj_ldn,
+        any(src_gnb_id) AS gnb_id,
+        any(src_cell_id) AS cell_id,
+        any(src_persona) AS persona,
+        any(src_cell_ldn) AS cell_ldn,
+        any(src_target_cell_id) AS target_cell_id,
+        any(src_target_ldn) AS target_ldn,
+        max(src_suspect) AS suspect,
+        count() AS rops,
+        {_map(pairs, VALUE)} AS counters
+    FROM (
+        SELECT begin_time, run_id, meas_obj_ldn, gnb_id AS src_gnb_id, cell_id AS src_cell_id,
+            persona AS src_persona, cell_ldn AS src_cell_ldn,
+            target_cell_id AS src_target_cell_id, target_ldn AS src_target_ldn,
+            suspect AS src_suspect, counters AS src_counters
+        FROM (
+        {one_min}))
+    GROUP BY bucket_start, run_id, meas_obj_ldn"""
+
+
+def relation_rollups_sql(scn: Scenario) -> str:
+    parts = [
+        "\n-- NRCellRelation measurements, one row per relation (meas_obj_ldn: the relation DN;\n"
+        "-- cell_id / cell_ldn: the source cell; target_cell_id / target_ldn: the adjacent cell,\n"
+        "-- derived from the relation DN). pm_relation_1m: per minute, from the relations array\n"
+        "-- of the NRCellCU rows of pm_1m; pm_relation_15m / pm_relation_1h: rolled up with the\n"
+        "-- relation measurements' rules (rops = minutes in the period). Same parameters.\n",
+        "\nCREATE OR REPLACE VIEW default.pm_relation_1m AS\n    "
+        + _relation_1m_select(scn)
+        + ";\n",
+    ]
+    for suffix, minutes in PERIODS:
+        parts.append(
+            f"\nCREATE OR REPLACE VIEW default.pm_relation_{suffix} AS\n    "
+            + _relation_rollup_select(scn, minutes)
+            + ";\n"
+        )
     return "".join(parts)
 
 
@@ -180,6 +320,11 @@ def _kpi_available(scn: Scenario, kpi: DerivedKpi) -> tuple[bool, str]:
     missing = sorted({n for n in kpi.counter_names() if not _produced(scn, n)})
     if missing:
         return False, "pending: counters not produced yet: " + ", ".join(missing)
+    if kpi.level == "relation":
+        relation = {m.name for m in scn.pm.relation_measurements}
+        missing = sorted({n for n in kpi.counter_names() if n not in relation})
+        if missing:
+            return False, "pending: not NRCellRelation measurements: " + ", ".join(missing)
     return True, "available"
 
 
@@ -187,10 +332,52 @@ def _cls_of(scn: Scenario, name: str) -> str:
     return scn.pm.locate(name)[0]
 
 
+# KPI input columns of pm_1m: kpi__ + the counter name with every other character as '_'.
+KPI_COL_PREFIX = "kpi__"
+
+
+def _kpi_col(scn: Scenario, name: str) -> str:
+    scn.pm.locate(name)  # KeyError for an unknown counter
+    return KPI_COL_PREFIX + re.sub(r"[^A-Za-z0-9]", "_", name)
+
+
+def kpi_input_names(scn: Scenario) -> list[str]:
+    """Counters read by the available cell and gNB KPIs, in config order (relation KPIs read
+    the relations arrays, not pm_1m columns)."""
+    names: list[str] = []
+    for k in scn.pm.derived_kpis_clickhouse:
+        if k.level == "relation" or not _kpi_available(scn, k)[0]:
+            continue
+        names += [n for n in k.counter_names() if n not in names]
+    cols = [_kpi_col(scn, n) for n in names]
+    if len(set(cols)) != len(cols):
+        raise ValueError(f"KPI input column names collide: {sorted(cols)}")
+    return names
+
+
+def kpi_columns_sql(scn: Scenario) -> str:
+    adds = []
+    for n in kpi_input_names(scn):
+        _, column, _ = scn.pm.locate(n)
+        typ = "Array(UInt32)" if column == "dists" else "Float64"
+        adds.append(
+            f"    ADD COLUMN IF NOT EXISTS {_kpi_col(scn, n)} {typ} "
+            f"MATERIALIZED {column}[{_q(n)}] CODEC(ZSTD(1))"
+        )
+    return (
+        "\n-- KPI input columns: each counter an available KPI reads, stored on its own (computed\n"
+        "-- on insert from the map; a missing key gives 0 or [], as reading the map does). Parts\n"
+        "-- written before a column was added compute it from the map when read, so results do\n"
+        "-- not change; `make materialize-kpi-columns` rewrites them to store it. A column whose\n"
+        "-- counter is no longer a KPI input stays (unused) until dropped by hand.\n"
+        "ALTER TABLE default.pm_1m\n" + ",\n".join(adds) + ";\n"
+    )
+
+
 def _sum_if(scn: Scenario, names: list[str]) -> str:
     terms = []
     for n in names:
-        terms.append(f"sumIf({_col(scn, n)}, meas_obj_class = {_q(_cls_of(scn, n))})")
+        terms.append(f"sumIf({_kpi_col(scn, n)}, meas_obj_class = {_q(_cls_of(scn, n))})")
     return " + ".join(terms)
 
 
@@ -205,10 +392,10 @@ def _den(scn: Scenario, f: KpiFactor) -> str:
 def _term(scn: Scenario, t: KpiTerm) -> str:
     """Weighted mean of (v1 + v2 ...) over the period; NULL when the weight sums to 0."""
     cond = f"meas_obj_class = {_q(_cls_of(scn, t.weight))}"
-    values = " + ".join(_col(scn, v) for v in t.values)
+    values = " + ".join(_kpi_col(scn, v) for v in t.values)
     if len(t.values) > 1:
         values = f"({values})"
-    w = _col(scn, t.weight)
+    w = _kpi_col(scn, t.weight)
     return f"sumIf({values} * {w}, {cond}) / nullIf(sumIf({w}, {cond}), 0)"
 
 
@@ -216,7 +403,7 @@ def _bin_share(scn: Scenario, b: KpiBinShare) -> str:
     _, _, m = scn.pm.locate(b.dist)
     width = 100.0 / (m.bin_count or 1)  # type: ignore[union-attr]
     cond = f"meas_obj_class = {_q(_cls_of(scn, b.dist))}"
-    col = _col(scn, b.dist)
+    col = _kpi_col(scn, b.dist)
 
     def above(pct: float) -> str:  # samples in the bins whose lower edge is >= pct
         first = round(pct / width) + 1  # arraySlice is 1-based
@@ -225,10 +412,48 @@ def _bin_share(scn: Scenario, b: KpiBinShare) -> str:
     return f"{above(b.num_min_pct)} / nullIf({above(b.den_min_pct)}, 0)"
 
 
+def _scaled(kpi: DerivedKpi, product: str) -> str:
+    return f"{kpi.scale!r} * (1.0 - {product})" if kpi.complement else f"{kpi.scale!r} * {product}"
+
+
+def _relation_kpi_expr(kpi: DerivedKpi) -> str:
+    """Factors over the relation's own measurements (the counters map of pm_relation_1m)."""
+    assert kpi.factors is not None
+
+    def total(names: list[str]) -> str:
+        return " + ".join(f"sum(src_counters[{_q(n)}])" for n in names)
+
+    parts = [f"({total(f.num)}) / nullIf({total(f.den or [])}, 0)" for f in kpi.factors]
+    return _scaled(kpi, " * ".join(parts))
+
+
+def _relation_kpi_view(scn: Scenario, kpis: list[DerivedKpi], suffix: str, minutes: int) -> str:
+    cols = ",\n    ".join(f"{_relation_kpi_expr(k)} AS {k.id}" for k in kpis)
+    one_min = _relation_1m_select(scn).replace("\n", "\n    ")
+    return f"""
+CREATE OR REPLACE VIEW default.kpi_relation_{suffix} AS
+SELECT
+    toStartOfInterval(begin_time, INTERVAL {minutes} MINUTE) AS bucket_start,
+    run_id,
+    any(src_gnb_id) AS gnb_id,
+    any(src_cell_id) AS cell_id,
+    any(src_target_cell_id) AS target_cell_id,
+    meas_obj_ldn,
+    count() AS rel_rops,
+    {cols}
+FROM (
+    SELECT begin_time, run_id, meas_obj_ldn, gnb_id AS src_gnb_id, cell_id AS src_cell_id,
+        target_cell_id AS src_target_cell_id, counters AS src_counters
+    FROM (
+    {one_min}))
+GROUP BY bucket_start, run_id, meas_obj_ldn;
+"""
+
+
 def _kpi_expr(scn: Scenario, kpi: DerivedKpi) -> str:
     if kpi.factors is not None:
         parts = [f"({_sum_if(scn, f.num)}) / nullIf({_den(scn, f)}, 0)" for f in kpi.factors]
-        return f"{kpi.scale!r} * " + " * ".join(parts)
+        return _scaled(kpi, " * ".join(parts))
     if kpi.terms is not None:
         return f"{kpi.scale!r} * (" + " + ".join(_term(scn, t) for t in kpi.terms) + ")"
     assert kpi.bin_share is not None
@@ -295,14 +520,20 @@ def kpi_sql(scn: Scenario, config_name: str) -> str:
     parts = [HEADER.format(config=config_name)]
     parts.append(
         "-- KPIs per cell (kpi_15m, kpi_1h; one cell: kpi_cell_15m, kpi_cell_1h with du_ldn and\n"
-        "-- cu_ldn) and per gNB (kpi_gnb_15m, kpi_gnb_1h) and period,\n"
+        "-- cu_ldn), per gNB (kpi_gnb_15m, kpi_gnb_1h) and per NRCellRelation (kpi_relation_15m,\n"
+        "-- kpi_relation_1h) and period,\n"
         "-- from summed counters (ratios of sums and weighted means over the period, never an\n"
         "-- average of per-minute ratios). NULL when a denominator or weight is 0 in the period.\n"
         + USAGE
     )
-    for level in ("cell", "gnb"):
+    parts.append(kpi_columns_sql(scn))
+    for level in ("cell", "gnb", "relation"):
         available = [k for k in kpis if k.level == level and _kpi_available(scn, k)[0]]
         if not available:
+            continue
+        if level == "relation":
+            for suffix, minutes in PERIODS:
+                parts.append(_relation_kpi_view(scn, available, suffix, minutes))
             continue
         for suffix, minutes in PERIODS:
             parts.append(_kpi_view(scn, level, available, suffix, minutes))

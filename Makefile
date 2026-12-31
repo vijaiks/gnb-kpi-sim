@@ -76,7 +76,7 @@ DATA_API_ARGS = $(DATA_API_RELEASE) deploy/helm/data-api \
 .PHONY: help install lock lint format test test-slow test-all versions check-context template up-dev migrate verify-dev \
 	grafana-port-forward down docker-build kind-load ch-port-forward backfill-local pm-check \
 	backfill-dev dashboards gen-sql register-schemas schema-check sim-up sim-ctl sim-replay data-api-up data-api-port-forward data-api-openapi rapp-sleeping-cell rapp-energy-saving score-rapp score-es action-log topology-republish rapp-actions-drop pipeline-check drop-run replay-errors verify-run kafka-consumers kafka-reattach \
-	test-integration e2e golden-check golden-update cluster-dev wait-ingested
+	test-integration e2e golden-check golden-update cluster-dev wait-ingested materialize-kpi-columns
 
 help: ## List targets
 	@grep -hE '^[a-z0-9-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-22s %s\n", $$1, $$2}'
@@ -282,6 +282,9 @@ wait-ingested: check-context ## Wait until RUN_ID has finished and is fully inge
 
 drop-run: check-context ## Delete RUN_ID (pm_1m, sim_runs, ran_events, topology, rapp_actions); waits for run end + lag 0 (TIMEOUT s, default 120), else refuses
 	deploy/scripts/drop-run.sh $(EXPECTED_CONTEXT) $(CH_NS) $(RUN_ID) $(TIMEOUT)
+
+materialize-kpi-columns: check-context ## Store the KPI input columns (kpi__*) in runs written before make migrate added them (RUN_ID, default every run; skips runs that have them)
+	deploy/scripts/materialize-kpi-columns.sh $(EXPECTED_CONTEXT) $(CH_NS) $(if $(filter command line,$(origin RUN_ID)),$(RUN_ID),)
 
 test-integration: check-context ## Run tests/integration against the kind-dev ClickHouse (throwaway db gnb_it)
 	deploy/scripts/test-integration.sh $(EXPECTED_CONTEXT) $(CH_NS)

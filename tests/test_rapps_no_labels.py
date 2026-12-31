@@ -72,6 +72,28 @@ def test_client_refuses_paths_outside_the_rapp_allowlist() -> None:
             client._get(path)
 
 
+def test_client_reads_relations_and_the_allowlist_still_blocks_faults() -> None:
+    from rapps.common.client import ALLOWED_PREFIXES
+
+    assert "/v1/relations" in ALLOWED_PREFIXES
+    assert not [p for p in ALLOWED_PREFIXES if "fault" in p]
+    seen: list[httpx.Request] = []
+
+    def handler(r: httpx.Request) -> httpx.Response:
+        seen.append(r)
+        return httpx.Response(200, json={"items": [{"meas_obj_ldn": "x"}], "next_page_token": None})
+
+    client = DataApiClient(
+        http=httpx.Client(base_url="http://api", transport=httpx.MockTransport(handler))
+    )
+    t0 = datetime(2026, 1, 5, 8, tzinfo=UTC)
+    items = list(client.relations("r1", t0, t0 + timedelta(hours=1), target_cell_id="c002"))
+    assert items == [{"meas_obj_ldn": "x"}]
+    assert seen[0].url.path == "/v1/relations"
+    q = dict(seen[0].url.params)
+    assert q["target_cell_id"] == "c002" and q["granularity"] == "1m" and "cell_id" not in q
+
+
 def test_no_rapp_names_the_faults_endpoint_or_labels() -> None:
     for f in rapp_files():
         offending = [

@@ -27,6 +27,7 @@ uv run python -m sim.tools.fp_probe   # does this CPU reproduce the reference fl
 make cluster-dev         # kind cluster dev (deploy/kind/dev.yaml, pinned node image); no-op if it exists
 make up-dev             # Strimzi + Kafka, Apicurio, Redis, ClickHouse (ns data); Grafana (ns obs); idempotent
 make migrate            # apply clickhouse/migrations/*.sql; applied files are skipped (re-runnable)
+make materialize-kpi-columns   # store the KPI input columns in runs written before the migration (RUN_ID optional; re-runnable)
 make register-schemas   # schema versions of schemas/registry.json in Apicurio, BACKWARD rule on (re-runnable)
 make verify-dev         # prove Grafana can query ClickHouse (read-only)
 make template           # render all releases locally, no cluster changes
@@ -102,7 +103,7 @@ make replay-errors                   # re-ingest server-class errors from pm_kaf
 
 ```bash
 make schema-check       # schema compatibility vs BASE (default main) in a throwaway Apicurio
-make gen-sql            # regenerate migrations 006/007 (rollups, KPI views) from the config
+make gen-sql            # regenerate migrations 006/007 (rollups, relation views, KPI columns and views) from the config
 ```
 
 ## Dashboards and port-forwards

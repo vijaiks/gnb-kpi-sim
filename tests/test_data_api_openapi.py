@@ -31,6 +31,7 @@ def test_document_paths_and_problem_responses() -> None:
         "/v1/topology",
         "/v1/pm",
         "/v1/pm/latest",
+        "/v1/relations",
         "/v1/kpi",
         "/v1/faults",
         "/v1/actions",

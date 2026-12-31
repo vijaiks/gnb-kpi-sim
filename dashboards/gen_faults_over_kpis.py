@@ -386,6 +386,79 @@ panels += [
     ),
 ]
 y += 8
+# Handovers toward the selected cell, per source relation, over the dashboard time range (the
+# period: pick it with the time picker). Sources = the cells whose topology neighbour list holds
+# the cell; filtering on their CU DNs (cell_ldn) is pushed down to the pm_1m sort key, so only
+# those cells' granules are read, and target_ldn keeps their relation toward this cell.
+REL_REQ, REL_SUCC = "counters['MM.HoExeIntraReq']", "counters['MM.HoExeIntraSucc']"
+relations_sql = (
+    'SELECT cell_id AS "Source cell",\n'
+    f'    sum({REL_REQ}) AS "HO attempts",\n'
+    f'    sum({REL_SUCC}) AS "HO successes",\n'
+    '    "HO attempts" - "HO successes" AS "Failed HOs",\n'
+    '    100 * "HO successes" / nullIf("HO attempts", 0) AS "HO SR"\n'
+    "FROM default.pm_relation_1m(run_id = '${run}', from = $__fromTime, to = $__toTime)\n"
+    "WHERE cell_ldn IN (SELECT dn FROM default.topology FINAL WHERE run_id = '${run}'\n"
+    "        AND meas_obj_class = 'NRCellCU' AND has(neighbour_dns, '${cu_ldn}'))\n"
+    "    AND target_ldn = '${cu_ldn}'\n"
+    "GROUP BY cell_id, meas_obj_ldn\n"
+    'ORDER BY "Failed HOs" DESC, "Source cell"\n'
+    "LIMIT 10"
+)
+panels.append(
+    {
+        "id": 16,
+        "type": "table",
+        "title": "Handovers toward ${cell}: relations with the most failures",
+        "description": "Intra-gNB handovers from each neighbour toward this cell (NRCellRelation "
+        "MM.HoExeIntraReq / MM.HoExeIntraSucc, summed over the time range: pick the period with "
+        "the time picker). Failed = Req - Succ (TS 28.552 has no intra-gNB failure counter); "
+        "HO SR = relation_ho_success_rate (operator KPI, based on 28.554 6.6.1, per "
+        "NRCellRelation). Top 10 by failures.",
+        "gridPos": {"h": 8, "w": 24, "x": 0, "y": y},
+        "datasource": DS,
+        "targets": [
+            {
+                "refId": "A",
+                "datasource": DS,
+                "editorType": "sql",
+                "format": 1,
+                "queryType": "table",
+                "rawSql": relations_sql,
+            }
+        ],
+        "fieldConfig": {
+            "defaults": {"custom": {"align": "auto", "cellOptions": {"type": "auto"}}},
+            "overrides": [
+                {
+                    "matcher": {"id": "byName", "options": "Failed HOs"},
+                    "properties": [
+                        {"id": "custom.cellOptions", "value": {"type": "color-background"}},
+                        {
+                            "id": "thresholds",
+                            "value": {
+                                "mode": "absolute",
+                                "steps": [
+                                    {"color": "green", "value": None},
+                                    {"color": "orange", "value": 1},
+                                ],
+                            },
+                        },
+                    ],
+                },
+                {
+                    "matcher": {"id": "byName", "options": "HO SR"},
+                    "properties": [
+                        {"id": "unit", "value": "percent"},
+                        {"id": "decimals", "value": 1},
+                    ],
+                },
+            ],
+        },
+        "options": {"showHeader": True, "cellHeight": "sm"},
+    }
+)
+y += 8
 panels.append(
     {
         "id": 101,
